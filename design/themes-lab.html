@@ -200,14 +200,45 @@ const DIRS = {
       d_paper: '#EEDFBD', d_ink: '#2A1C10', d_accent: '#2A4A7E', d_mark: '#A3261B', d_chrome: '#E2CB9C', d_gilt: '#B4882F', d_plank: '#5A3A22',
       n_paper: '#1F1812', n_ink: '#F2E4C4', n_accent: '#A3B9E2', n_mark: '#E98C6C', n_chrome: '#3B2E20', n_gilt: '#C49B4B', n_plank: '#3A2416' },
   },
+  // Personal Looks (mock, 2026-11-20): image tiles from own-shelf-assets v1-candidates, copied to design/personal/.
+  // `grain` is how much of the paper tile shows through a wash of the page colour; `chromeGrain` the same for the bars.
+  lotus: {
+    name: 'Lotus & peach', short: 'personal, mock',
+    blurb: 'Lotus paper and peach-tooled leather. Laid paper with faint lotuses for the page, oxblood leather tooled with peaches for the bars, a lotus between sections, a vine in the title corner, a peach for the reading ribbon, the horse-and-pig bookends at the end of each shelf, a peach on "The end."',
+    d: { font: 'Cormorant Garamond', grain: 0.7, chromeGrain: 0.9, orn: true,
+      d_paper: '#EBD7BA', d_ink: '#2A1B12', d_accent: '#2F5A3A', d_mark: '#8E2B22', d_chrome: '#753322', d_gilt: '#C49A45', d_plank: '#4B2C19',
+      n_paper: '#2A2017', n_ink: '#F6ECD8', n_accent: '#A9CBA2', n_mark: '#E8967E', n_chrome: '#4A1E14', n_gilt: '#B98F45', n_plank: '#3A2416' },
+  },
+  hue: {
+    name: 'Perfume River', short: 'personal, mock (Huế)',
+    blurb: 'Huế on the Perfume River. Vellum with one faint river line for the page (night is a darkened copy), seigaiha waves for the bars under a wash, Huế purple for the ribbon and initials, a sun over waves between sections, a flag on checkpoints, a lily in the title corner, Thiên Mụ pagoda on "The end."',
+    d: { font: 'EB Garamond', grain: 0.75, chromeGrain: 0.45, orn: true, paperImg: 'vellum-river',
+      d_paper: '#EFDFC6', d_ink: '#1D2626', d_accent: '#255650', d_mark: '#6A3468', d_chrome: '#D9CDB2', d_gilt: '#A9843A', d_plank: '#3E3A30',
+      n_paper: '#1C2224', n_ink: '#F3EEE2', n_accent: '#97C8BD', n_mark: '#CFA6D4', n_chrome: '#2B261B', n_gilt: '#C4A256', n_plank: '#2E2924' },
+  },
 };
+// The personal Looks' image tiles: file per mode, and the tile's darkest 1% (sampled in Chrome) for the "with grain" check.
+const IMG = {
+  'paper-lotus':  { day: ['paper-lotus-day.jpg', '#E0CAAB'], night: ['paper-lotus-night.jpg', '#271D13'] },
+  'vellum-river': { day: ['vellum-river-day.jpg', '#DDCAB0'], night: ['vellum-river-night.jpg', '#151B1D'] },
+  'washi-petals': { day: ['washi-petals-day.jpg', '#E2C2A7'], night: ['washi-petals-night.jpg', '#1E1515'] },
+  'leather-peach': { day: ['leather-peach.webp', '#652413'], night: ['leather-peach.webp', '#652413'] },
+  'waves':        { day: ['waves-day.webp', '#8B8A6C'], night: ['waves-night.webp', '#231D13'] },
+};
+const ORN = n => `url("personal/ornaments/${n}.svg")`;
+// An image tile under a wash of `col` at (1 − k): k = 1 shows the tile as drawn, k = 0 hides it.
+function imgTexture(kind, k, mode, col) {
+  const [file, dark] = IMG[kind][mode], a = Math.round((1 - k) * 100);
+  return { css: `linear-gradient(color-mix(in srgb,${col} ${a}%,transparent),color-mix(in srgb,${col} ${a}%,transparent)),url("personal/textures/${file}")`,
+           peaks: [[dark, k]], desc: `${file} ${k}` };
+}
 const DIR_IDS = Object.keys(DIRS);
 const BASE = { font: 'EB Garamond', grain: 0.5, chromeGrain: 0.6, orn: true, covers: true, edging: true, waves: true, bokashi: 0.5, roll: 18,
   d_paper: '#F3EAD7', d_ink: '#2E2119', d_accent: '#2F5A43', d_mark: '#8E2F2A', d_chrome: '#5C3B24', d_gilt: '#D9B864', d_plank: '#5C3B24',
   n_paper: '#1E1A16', n_ink: '#EFE4CC', n_accent: '#9CC8A8', n_mark: '#E2826F', n_chrome: '#4A3020', n_gilt: '#D9B864', n_plank: '#4A3020' };
 const defaults = dir => Object.assign({ dir }, BASE, DIRS[dir].d);
 
-const CHROME_NAME = { leather: 'Leather', ukiyoe: 'Indigo (bars)', scroll: 'Roll (bars)' };
+const CHROME_NAME = { leather: 'Leather', ukiyoe: 'Indigo (bars)', scroll: 'Roll (bars)', lotus: 'Peach leather (bars)', hue: 'Waves (bars)' };
 const COLOR_KEYS = [['paper', 'Page'], ['ink', 'Text'], ['accent', 'Accent'], ['mark', 'Ribbon, initials'], ['chrome', c => CHROME_NAME[c.dir]], ['gilt', 'Gilt'], ['plank', 'Shelf boards']];
 const notToday = c => c.dir !== 'today';
 const SCHEMA = [
@@ -215,14 +246,17 @@ const SCHEMA = [
   { k: 'font', t: 'select', l: 'Heading font', o: FONTS.map(f => [f[0], f[0]]), when: notToday },
   ['Texture and ornament'],
   { k: 'grain', t: 'range', l: 'Paper grain', min: 0, max: 1, step: 0.05, when: notToday,
-    hint: c => ({ leather: 'Vellum: soft mottling and a fine grain.', ukiyoe: 'Washi: fibres and a fine grain.', scroll: 'Parchment: blotchy mottling.' })[c.dir] },
-  { k: 'chromeGrain', t: 'range', l: c => ({ leather: 'Leather grain', ukiyoe: 'Woodblock grain', scroll: 'Roll mottling' })[c.dir], min: 0, max: 1, step: 0.05, when: notToday },
+    hint: c => ({ leather: 'Vellum: soft mottling and a fine grain.', ukiyoe: 'Washi: fibres and a fine grain.', scroll: 'Parchment: blotchy mottling.', lotus: 'Lotus paper tile through a wash of the page colour.', hue: 'Paper tile through a wash of the page colour.' })[c.dir] },
+  { k: 'paperImg', t: 'select', l: 'Paper', o: [['vellum-river', 'Vellum, river line'], ['washi-petals', 'Washi with petals']], when: c => c.dir === 'hue' },
+  { k: 'chromeGrain', t: 'range', l: c => ({ leather: 'Leather grain', ukiyoe: 'Woodblock grain', scroll: 'Roll mottling', lotus: 'Leather tile', hue: 'Wave tile' })[c.dir], min: 0, max: 1, step: 0.05, when: notToday },
   { k: 'bokashi', t: 'range', l: 'Bokashi', min: 0, max: 1, step: 0.05, when: c => c.dir === 'ukiyoe', hint: 'How much the indigo lightens toward the foot of each bar.' },
   { k: 'roll', t: 'range', l: 'Rolled edges', min: 0, max: 32, step: 1, u: ' px', when: c => c.dir === 'scroll', hint: 'Width of the curl at each side (narrower on phones).' },
   { k: 'orn', t: 'check', l: 'Ornament', when: notToday,
     hint: c => ({ leather: 'Illuminated first letter, gilt fillets on the bars, double gilt rules and fleuron, double ring on section numbers, the spine rail with raised bands.',
       ukiyoe: 'Seals on section numbers, a wave fan for the fleuron, the 終 (end) seal on "The end."',
-      scroll: 'Wooden rod ends on the bars, a large rubric first letter, a wax seal on "The end."' })[c.dir] },
+      scroll: 'Wooden rod ends on the bars, a large rubric first letter, a wax seal on "The end."',
+      lotus: 'Lotus divider, corner vine, peach ribbon, bookends, a peach on "The end."',
+      hue: 'Wave-sun divider, checkpoint flag, lily corner, Thiên Mụ on "The end."' })[c.dir] },
   { k: 'covers', t: 'check', l: c => ({ leather: 'Leather covers', ukiyoe: 'Bound covers' })[c.dir], when: c => c.dir === 'leather' || c.dir === 'ukiyoe',
     hint: c => ({ leather: 'Leather grain on every cloth binding.', ukiyoe: 'A paper title slip and stitches on the spine, instead of gilt rules.' })[c.dir] },
   { k: 'edging', t: 'check', l: 'Shelf edging', when: c => c.dir === 'leather', hint: 'A scalloped leather strip, gilt-tooled, under each shelf board.' },
@@ -372,11 +406,17 @@ function tokens(dir, c) {
         : mix(t.chrome, '#FFFFFF', day ? 0.4 : 0.1);
       t.chromeInk = inkOn([t.chrome, t.chromeHi], day ? mix(t.paper, '#FFFFFF', 0.5) : t.ink, day ? t.ink : t.paper);
       t.display = FONT_STACK(c.font);
-      const kinds = { leather: ['vellum', 'leather'], ukiyoe: ['washi', 'woodblock'], scroll: ['parchment', 'roll'] }[dir];
+      const kinds = { leather: ['vellum', 'leather'], ukiyoe: ['washi', 'woodblock'], scroll: ['parchment', 'roll'], lotus: ['paper-lotus', 'leather-peach'], hue: [c.paperImg, 'waves'] }[dir];
+      if (IMG[kinds[0]]) {
+        t.paperTex = imgTexture(kinds[0], c.grain, mode, t.paper); t.chromeTex = imgTexture(kinds[1], c.chromeGrain, mode, t.chrome);
+        t.chromeHi = dir === 'hue' ? t.chrome : mix(t.chrome, '#FFFFFF', day ? 0.1 : 0.07);
+        t.chromeInk = inkOn([t.chrome, mix(t.chrome, IMG[kinds[1]][mode][1], c.chromeGrain)], day ? mix(t.paper, '#FFFFFF', 0.5) : t.ink, day ? t.ink : t.paper);
+      } else {
       t.paperTex = texture(kinds[0], c.grain, mode, t); t.paperTex.desc = c.grain > 0 ? `${kinds[0]} ${c.grain}` : 'none';
       t.chromeTex = texture(kinds[1], c.chromeGrain, mode, t); t.chromeTex.desc = c.chromeGrain > 0 ? `${kinds[1]} ${c.chromeGrain}` : 'none';
+      }
       t.plankTex = texture('wood', 0.8, mode, t); t.plankTex.desc = 'wood 0.8';
-      t.home = dir === 'leather' ? [t.chrome, t.chromeInk] : [t.buoy, t.sheet];
+      t.home = dir === 'leather' || dir === 'lotus' ? [t.chrome, t.chromeInk] : [t.buoy, t.sheet];
       t.add = dir === 'ukiyoe' ? [t.buoy, t.sheet] : [t.sea, t.sheet];
     }
     out[mode] = t;
@@ -519,6 +559,33 @@ ${L} .cover:not(.nb)::before{top:0;bottom:0;left:3px;right:auto;width:11px;heigh
   background:linear-gradient(90deg,transparent 7px,color-mix(in srgb,var(--bt) 75%,transparent) 7px 8px,transparent 8px),repeating-linear-gradient(180deg,transparent 0 30px,color-mix(in srgb,var(--bt) 85%,transparent) 30px 32px) 0 6px/100% calc(100% - 12px) no-repeat}
 ${L} .cover:not(.nb)::after{display:none}
 ${L} .cover:not(.nb) .c-t{align-self:flex-start;max-width:100%;background:#F6F1E4;color:#1F1D1A;padding:.38rem .45rem .42rem;border:1px solid rgba(0,0,0,.22);font-size:1.02rem;line-height:1.15;-webkit-line-clamp:4}
+`;
+  }
+  if (dir === 'lotus' || dir === 'hue') {
+    s += band(dir === 'lotus' ? 'linear-gradient(180deg,rgba(255,255,255,.07),rgba(0,0,0,.22)),var(--chrome-tex),var(--chrome)' : 'var(--chrome-tex),var(--chrome)', 'normal',
+      '0 1px 0 color-mix(in srgb,var(--gilt) 50%,transparent),0 6px 14px -6px rgba(20,8,2,.45)') + `
+${L} #bar .badge{background:var(--gilt);color:#1A0F08}
+${L} #hbar{background:color-mix(in srgb,var(--chrome) 70%,#000)}
+${L} #hbar .fill{background:var(--buoy)}
+${L} .cp{border-style:solid;border-color:var(--rule)}
+${L} .leg .n{border-color:var(--buoy);color:var(--buoy)}
+${L} p.hp.first::first-letter{color:var(--buoy);font-size:3.6em;line-height:.82;padding:.06em .1em 0 0}
+${L} .home{background:${dir === 'lotus' ? 'transparent;color:var(--chrome-ink);box-shadow:inset 0 0 0 1.5px var(--gilt)' : 'var(--buoy);color:var(--sheet)'}}
+`;
+    if (c.orn) s += `
+${L} .leg .orn{color:transparent;background:${ORN(dir === 'lotus' ? 'divider-lotus' : 'wave-sun')} center/${dir === 'lotus' ? '58px 23px' : '30px 28px'} no-repeat;min-width:60px}
+${L} .hero{position:relative}
+${L} .hero::after{content:"";position:absolute;right:-.4rem;top:-.6rem;width:${dir === 'lotus' ? '58px;height:63px' : '40px;height:50px'};background:${ORN(dir === 'lotus' ? 'corner-vine' : 'lily')} center/contain no-repeat;opacity:.8;pointer-events:none}
+${L} .land::after{content:"";position:absolute;right:1.2rem;top:1rem;width:${dir === 'lotus' ? '44px;height:53px' : '36px;height:58px'};background:${ORN(dir === 'lotus' ? 'peach' : 'thien-mu-tower')} center/contain no-repeat}
+`;
+    if (c.orn && dir === 'lotus') s += `
+${L} .bookmark use{display:none}
+${L} svg.bookmark{background:${ORN('bookmark-peach')} center/contain no-repeat}
+${L} #hbar .bookmark{width:11px;height:30px;top:-3px}
+${L} .shelf-row .books::after{content:"";flex:none;align-self:flex-end;width:52px;height:43px;margin-left:.4rem;background:${ORN('bookends-horse-pig')} bottom/contain no-repeat}
+`;
+    if (c.orn && dir === 'hue') s += `
+${L} .cp .dot{background:${ORN('checkpoint-flag')} center/18px 23px no-repeat;color:transparent;border-color:transparent}
 `;
   }
   if (dir === 'scroll') {
