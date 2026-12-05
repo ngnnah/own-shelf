@@ -548,7 +548,7 @@ function detect(){
   if(!s){det.textContent='';$('#fTitle').placeholder='Detected automatically';return;}
   const d=finalize(s.blocks,{title:s.title,hint:s.hint,author:s.author,written:s.written,source:s.source,verbatim:!!s.kindle});
   const c={li:0,img:0,h:0};d.blocks.forEach(b=>{if(c[b.t]!==undefined)c[b.t]++;});const kh=d.blocks.filter(b=>b.kh).length;
-  det.innerHTML=`Found <b>${esc(d.title)}</b>${d.author?` by <b>${esc(d.author)}</b>`:''}${d.written?`, written <b>${esc(d.written)}</b>`:''} · ${d.words.toLocaleString()} words · ${d.sections.length} section${d.sections.length===1?'':'s'}${c.li?` · ${c.li} list items`:''}${c.img?` · ${c.img} image${c.img>1?'s':''}`:''}${d.notes.length?` · ${d.notes.length} notes`:''}${kh?` · ${plural(kh,'Kindle highlight')}`:''}`;
+  det.innerHTML=`Found <b>${esc(d.title)}</b>${d.author?` by <b>${esc(d.author)}</b>`:''}${d.written?`, written <b>${esc(d.written)}</b>`:''} · ${d.words.toLocaleString()} words · ${d.sections.length} section${d.sections.length===1?'':'s'}${c.li?` · ${c.li} list items`:''}${c.img?` · ${c.img} image${c.img>1?'s':''}`:''}${d.notes.length?` · ${d.notes.length} notes`:''}${kh?` · ${plural(kh,'Kindle highlight')}`:''}${s.note?`<br>${esc(s.note)}.`:''}`;
   $('#fTitle').placeholder=d.title;$('#fAuthor').placeholder=d.author||'Optional';$('#fWritten').placeholder=d.written||'e.g. July 2023';
 }
 $('#impGo').onclick=async()=>{
@@ -1460,6 +1460,23 @@ function readable(html,url){
 }
 const LINK_ERR={'pdf.js missing':"The PDF reader didn't load. Try again, or paste the text instead.",'no text':"Couldn't read any text from that PDF.",
   'readability missing':"The article reader didn't load. Try again.",'no article':"Couldn't find an article on that page. Copy the text and paste it instead."};
+const ARCHIVE='https://web.archive.org/web/';
+const REFUSALS=new Set([401,403,429,451,503]);
+const sameSite=(a,b)=>{try{return new URL(a).hostname.replace(/^www\./,'')===new URL(b).hostname.replace(/^www\./,'');}catch(e){return false;}};
+// One call to the helper. A failure throws the helper's message; .refused is set when the site itself answered with a
+// refusal (not a redirect loop, a miss or an unreachable site).
+async function helperGet(base,token,target){
+  let r;
+  try{r=await fetch(base+'/?url='+encodeURIComponent(target),{headers:{Authorization:'Bearer '+token}});}
+  catch(e){throw new Error('The link import helper didn’t answer. Check its URL in Settings.');}
+  if(!r.ok){
+    let m='';try{m=(await r.json()).error;}catch(e){}
+    const err=new Error(m||`The link import helper answered ${r.status}.`);
+    err.status=r.status;err.refused=r.status===502&&REFUSALS.has(+((/^The site answered (\d{3})/.exec(m||''))||[])[1]);
+    throw err;
+  }
+  return r;
+}
 async function importLink(raw){
   const url=firstUrl(raw);
   if(!url){impErr('That doesn’t look like a web link.');return false;}
@@ -1470,11 +1487,18 @@ async function importLink(raw){
   $('#impErr').classList.add('hidden');pending=null;$('#dzHint').textContent='Fetching '+host+'…';$('#linkGo').disabled=true;
   try{
     const token=await fb.auth.currentUser.getIdToken();
-    let r;
-    try{r=await fetch(base+'/?url='+encodeURIComponent(url),{headers:{Authorization:'Bearer '+token}});}
-    catch(e){throw new Error('The link import helper didn’t answer. Check its URL in Settings.');}
-    if(!r.ok){let m='';try{m=(await r.json()).error;}catch(e){}throw new Error(m||`The link import helper answered ${r.status}.`);}
-    const final=r.headers.get('X-Final-URL')||url,type=(r.headers.get('Content-Type')||'').toLowerCase(),buf=await r.arrayBuffer();
+    let r,snap=null;
+    try{r=await helperGet(base,token,url);}
+    catch(e){
+      if(!e.refused) throw e;
+      // The site turned the helper away: try the Internet Archive's newest copy ('2' = the latest capture, 'id_' = the original HTML)
+      try{r=await helperGet(base,token,ARCHIVE+'2id_/'+url);}
+      catch(e2){throw new Error(`${e.message} ${e2.status===502&&/answered 404/.test(e2.message)?'The Internet Archive has no copy of it either.':'The Internet Archive’s copy didn’t load either.'} Copy the text and paste it instead.`);}
+      const ts=(/\/web\/(\d{14})id_\//.exec(r.headers.get('X-Final-URL')||'')||[])[1];
+      snap={ts,note:'From the Internet Archive’s copy'+(ts?' of '+published(`${ts.slice(0,4)}-${ts.slice(4,6)}-${ts.slice(6,8)}T12:00:00`):'')};
+    }
+    const final=snap?url:r.headers.get('X-Final-URL')||url; // an archived page keeps the original link as its base and source
+    const type=(r.headers.get('Content-Type')||'').toLowerCase(),buf=await r.arrayBuffer();
     let res;
     if(/application\/pdf/.test(type)){
       let name='';try{name=decodeURIComponent(new URL(final).pathname.split('/').pop());}catch(e){}
@@ -1482,6 +1506,11 @@ async function importLink(raw){
     }
     else if(/text\/(plain|markdown)/.test(type)) res={blocks:mdToBlocks(decodeBody(buf,type)),hint:'',author:'',source:final};
     else res=readable(decodeBody(buf,type),final);
+    if(snap){
+      res.note=snap.note;
+      // a site that refuses the helper often refuses pictures from other pages too (MIT Alumni): its own pictures load from the archive
+      if(snap.ts) for(const b of res.blocks||[]) if(b.t==='img'&&sameSite(b.src,url)) b.src=`${ARCHIVE}${snap.ts}im_/${b.src}`;
+    }
     pending=Object.assign({name:host},res);renderPending();detect();return true;
   }catch(e){console.error(e);pending=null;renderPending();impErr(LINK_ERR[e.message]||e.message);return false;}
   finally{$('#linkGo').disabled=false;}
