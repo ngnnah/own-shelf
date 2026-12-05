@@ -70,6 +70,7 @@ function fakes(WORKER){
       if(ar.html) return new Response(ar.html,{status:200,headers:{'Content-Type':'text/html; charset=utf-8','X-Final-URL':ar.final}});
       return new Response(JSON.stringify({error:ar.error}),{status:ar.status,headers:{'Content-Type':'application/json'}});
     }
+    if(window.__page) return new Response(window.__page,{status:200,headers:{'Content-Type':'text/html; charset=utf-8','X-Final-URL':link}}); // a made-up page for any link
     if(w) return new Response(JSON.stringify({error:w.error}),{status:w.status,headers:{'Content-Type':'application/json'}});
     const title=link.split('/').pop().split('-').map(w=>w[0].toUpperCase()+w.slice(1)).join(' ');
     const para=n=>`<p>${'The nets are strung between two poles on the ridge, and the fog that rolls in from the sea leaves its water on them. '.repeat(3)} (${n})</p>`;
@@ -365,6 +366,69 @@ await t.run(async()=>{
   ok('a redirect loop: its own error, one call, no archive',(await text('#impErr'))==='That link redirects too many times.'&&(await fetched()).length===before+1);
   await cancelAdd();
   await t.page.evaluate(()=>{window.__worker=null;window.__archive=null;});
+
+  /* ---------- the completeness check under "Found…": the page's text inside the article that didn't come through ---------- */
+  const P=n=>`<p>${'The nets are strung between two poles on the ridge, and the fog that rolls in from the sea leaves its water on them. '.repeat(2)}(${n})</p>`;
+  const NOTE1='Editor’s note from the keepers’ school: the tanks below the ridge were rebuilt in the spring of that year.',NOTE2='A second note, from the water board: tank sizes are given in litres throughout this piece.';
+  const CLUTTER='Example Ridge Gazette is a made-up paper. Reprinting without permission is not allowed.';
+  const pageOf=(notes,clutter)=>`<!doctype html><html><head><title>Ridge Notes</title></head><body><header>Site menu</header><main><article><h1>Ridge Notes</h1><p>By Wren Margin</p>${[1,2,3].map(P).join('')}${notes[0]?`<div class="supplemental">${notes[0]}</div>`:''}${[4,5].map(P).join('')}${notes[1]?`<div class="supplemental">${notes[1]}</div>`:''}${[6,7].map(P).join('')}${clutter?`<div class="supplemental closing">${clutter}</div>`:''}</article></main><footer>Footer</footer></body></html>`;
+  const review=async(html,link)=>{
+    await t.page.evaluate(h=>{window.__page=h;},html);
+    await openAdd();await t.page.$eval('#link',(e,l)=>{e.value=l;},link);await tap('#linkGo');
+    await until(l=>document.querySelector('#det').textContent.includes('Found'),link);
+  };
+  const missBox=()=>t.page.$eval('#detMiss',e=>({line:(e.querySelector('summary')||e.querySelector('.miss-ok')||{}).textContent||'',items:[...e.querySelectorAll('li span')].map(s=>s.textContent),open:!!(e.querySelector('details')||{}).open,adds:e.querySelectorAll('li button').length,all:!!e.querySelector('#missAll')}));
+  // the text blocks of the book added last, in order
+  const bodyOf=()=>t.page.evaluate(()=>{const id=[...window.__docs.keys()].filter(k=>/^users\/u1\/books\/[^/]+$/.test(k)).at(-1);
+    const d=[...window.__docs].filter(([k])=>k.startsWith(id+'/')).map(([,v])=>v).find(v=>v&&v.blocks);return (d?d.blocks:[]).map(b=>b.text||'');});
+  ok('the made-up page: missingText also flags the closing note, after the article (which the review leaves out)',JSON.stringify(await t.page.evaluate(h=>{const a=importArticle(new DOMParser().parseFromString(h,'text/html'));return missingText(a.page,a.blocks).map(g=>g.span);},pageOf([NOTE1,NOTE2],CLUTTER)))===JSON.stringify(['in','in','after']));
+  await t.page.setViewport({width:390,height:844,deviceScaleFactor:2});
+  await review(pageOf([NOTE1,NOTE2],CLUTTER),'https://example.com/ridge-notes');
+  let m=await missBox();
+  ok('a page with two passages left out inside the article: the line counts them, folded open',m.line==='2 passages on the page didn’t come through'&&m.open&&m.adds===2&&m.all||console.log('  got',m));
+  ok('…the list holds only those two, in page order (the closing note after the article is clutter)',JSON.stringify(m.items)===JSON.stringify([NOTE1,NOTE2])||console.log('  got',m.items));
+  await t.shot('review-missing-390',{clip:{x:0,y:0,width:390,height:844}});
+  await t.page.$eval('#detMiss li:nth-child(2) button',e=>e.click());
+  m=await missBox();
+  ok('Add on the second: the line drops to one passage, and the list to the other',m.line==='1 passage on the page didn’t come through'&&JSON.stringify(m.items)===JSON.stringify([NOTE1])&&!m.all&&m.open||console.log('  got',m));
+  ok('…the words count in the "Found" line grew',/ words/.test(await text('#det')));
+  await t.page.$eval('#detMiss li button',e=>e.click());
+  m=await missBox();
+  ok('Add on the last one: the line says everything came through',m.line==='All the page’s text came through.'&&!m.items.length||console.log('  got',m));
+  await t.page.click('#impGo');await t.reader();
+  let b=await bodyOf();const at=s=>b.findIndex(x=>x.includes(s));
+  ok('the book holds both in page order: the first after paragraph 3, the second after 5, the closing clutter out',at('Editor’s note')===at('(3)')+1&&at('(4)')===at('Editor’s note')+1&&at('A second note')===at('(5)')+1&&at('(6)')===at('A second note')+1&&!b.some(x=>x.includes('made-up paper'))||console.log('  got',b.map(s=>s.slice(0,18))));
+  await home();
+  await review(pageOf([NOTE1,NOTE2],''),'https://example.com/ridge-notes-two');
+  ok('nothing is added unless he taps: the passages stay out of the page until then',(await missBox()).items.length===2);
+  await t.page.$eval('#missAll',e=>e.click());
+  m=await missBox();
+  ok('Add all: the line says everything came through',m.line==='All the page’s text came through.'||console.log('  got',m));
+  await t.page.click('#impGo');await t.reader();
+  b=await bodyOf();
+  ok('…and both are in the book, in page order',at('Editor’s note')===at('(3)')+1&&at('A second note')===at('(5)')+1||console.log('  got',b.map(s=>s.slice(0,18))));
+  await home();
+  await review(pageOf([],CLUTTER),'https://example.com/ridge-notes-clean');
+  m=await missBox();
+  ok('a clean page (only clutter after the article): one quiet line, no list',m.line==='All the page’s text came through.'&&!m.items.length&&!m.open||console.log('  got',m));
+  await cancelAdd();
+  await openAdd();
+  await pasteInto({'text/plain':'A pasted note\n\n'+'Morning fog sits low over the harbour. '.repeat(8)});
+  await until(()=>document.querySelector('#det').textContent.includes('Found'));
+  ok('a paste has no such line',(await text('#detMiss'))==='');
+  await t.page.evaluate(()=>{window.__page=null;});
+  await cancelAdd();
+  /* no sideways scroll at 375 and 320 px, day and night, with the list shown */
+  for(const [w,look,theme] of [[375,'','light'],[320,'','dark'],[375,'scroll','dark'],[320,'scroll','light']]){
+    await t.page.setViewport({width:w,height:780,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+    await t.page.evaluate((l,th)=>{if(l) document.documentElement.dataset.look=l; else delete document.documentElement.dataset.look;document.documentElement.dataset.theme=th;window.__page=null;},look,theme);
+    await review(pageOf([NOTE1,NOTE2],CLUTTER),'https://example.com/ridge-notes-'+w+look+theme);
+    const r=await t.page.evaluate(()=>({sw:document.documentElement.scrollWidth,dlg:(d=>d.scrollWidth-d.clientWidth)(document.querySelector('#importM .dlg')),li:[...document.querySelectorAll('#detMiss li')].every(l=>l.getBoundingClientRect().right<=innerWidth)}));
+    ok(`${w} px, ${look||'default'} Look, ${theme}: the list fits, no sideways scroll`,r.sw<=w&&r.dlg<=0&&r.li||console.log('  got',r));
+    await t.shot(`review-missing-${w}-${look||'default'}-${theme}`);
+    await cancelAdd();
+  }
+  await t.page.evaluate(()=>{delete document.documentElement.dataset.look;delete document.documentElement.dataset.theme;window.__page=null;});
 
   /* ---------- local mode: a link explains that link import needs sign-in, as ?add= does ---------- */
   await open({out:true});
