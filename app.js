@@ -75,13 +75,21 @@ if(!prefs.byShelf){prefs.byShelf=1;prefs.group='shelf';if(prefs.view==='list'){p
 const LOOKS={classic:{name:'Classic'},leather:{name:'Leather & vellum',font:'IM+Fell+English:ital@0;1'},ukiyoe:{name:'Ukiyo-e',font:'Zen+Old+Mincho:wght@400;500;600;700;900'},scroll:{name:'Scroll',font:'IM+Fell+English:ital@0;1'}};
 const LOOK_DEFAULT='leather';
 const lookOf=()=>LOOKS[prefs.look]?prefs.look:LOOK_DEFAULT;
+const LOOK_BLURB={classic:'Library green',leather:'Navy leather, gilt',ukiyoe:'Washi and indigo',scroll:'Parchment, curled edges'};
+// Settings → Look cards: one radio per Look; the grid's .n is night, so each card draws its Look in the mode on screen
+function markLookCards(look){
+  const g=document.getElementById('sLook');if(!g) return;
+  const dt=document.documentElement.dataset.theme;
+  g.classList.toggle('n',dt==='dark'||(dt!=='light'&&matchMedia('(prefers-color-scheme: dark)').matches));
+  g.querySelectorAll('.lk').forEach(b=>{const on=b.dataset.look===look;b.setAttribute('aria-checked',on);b.tabIndex=on?0:-1;});
+}
 function applyLook(){
   const look=lookOf(),root=document.documentElement,f=LOOKS[look].font;
   if(look==='classic') root.removeAttribute('data-look'); else root.setAttribute('data-look',look);
   if(f&&!document.querySelector(`link[data-look-font="${f}"]`)){
     const l=document.createElement('link');l.rel='stylesheet';l.dataset.lookFont=f;l.href=`https://fonts.googleapis.com/css2?family=${f}&display=swap`;document.head.append(l);
   }
-  const sel=document.getElementById('sLook');if(sel) sel.value=look;
+  markLookCards(look);
   // the browser's bar takes the Look's chrome (the bands at the top), in the mode on screen; Classic keeps index.html's
   const chrome=look==='classic'?'':getComputedStyle(root).getPropertyValue('--chrome').trim();
   for(const [m,c] of THEME_COLORS) m.content=chrome||c;
@@ -115,14 +123,22 @@ function show(view){
   ['#bar','#rail','#scrub','#reader'].forEach(s=>$(s).classList.toggle('hidden',view!=='reader'));
   hideTool();closeDrawers();lsStop(); // leaving the reader, opening another book or signing out stops Listen
 }
-async function goShelf(){
+// Addresses: the root for the shelf, ?shelf=<id> for one shelf alone, ?book=<id> while reading (ids are base-36 or
+// 's'+base-36, encoded anyway). Opening a book pushes its address, so the browser's Back and Forward move between the
+// shelf and a book (popstate, below); a book pushed from the shelf is marked, and the reader's own back button then
+// steps Back instead of piling up entries. keepUrl: the address already says where we are (popstate).
+let shelfOnly=null; // the id of the shelf shown alone (?shelf=), else null
+const appUrl=(k,id)=>location.pathname+(k?'?'+k+'='+encodeURIComponent(id):'');
+const shelfUrl=()=>appUrl(shelfOnly&&'shelf',shelfOnly);
+const fullUrl=(k,id)=>location.origin+appUrl(k,id);
+async function goShelf(keepUrl){
   saveCards(); // an open note box or word card is saved, as by a tap outside
   if(DOC){ST.pos=scrollY;await saveState(true);}
   resetFind();
   DOC=null;ST=null;HL=[];show('shelf');ls.set('last',null);renderShelf();window.scrollTo(0,0);
-  if(location.hash) history.replaceState(null,'',location.pathname+location.search);
+  if(keepUrl!==true) history.replaceState(null,'',shelfUrl());
 }
-$('#bHome').onclick=goShelf;
+$('#bHome').onclick=()=>{if(history.state&&history.state.own==='shelf-book') history.back(); else goShelf();};
 
 /* ================= shelf ================= */
 // Category shelves (Arrange by Shelf), one per book. The list ([{id, name}] in order) is settings:app's `shelves`; until
@@ -161,8 +177,9 @@ function bookHTML(m){
 }
 function renderShelf(){
   const all=META;
-  const hl=all.reduce((a,m)=>a+m.hl,0), fin=all.filter(m=>m.finished).length;
-  $('#stats').innerHTML=all.length?`<b>${all.length}</b> ${all.length===1?'text':'texts'} · <b>${hl}</b> highlights · <b>${fin}</b> finished`:'Nothing here yet';
+  const shown=shelfOnly&&shelves().some(x=>x.id===shelfOnly)?all.filter(m=>shelfOf(m)===shelfOnly):all; // a shelf shown alone counts its own books
+  const hl=shown.reduce((a,m)=>a+m.hl,0), fin=shown.filter(m=>m.finished).length;
+  $('#stats').innerHTML=all.length?`<b>${shown.length}</b> ${shown.length===1?'text':'texts'} · <b>${hl}</b> highlights · <b>${fin}</b> finished`:'Nothing here yet';
   $('#ctrl').classList.toggle('hidden',!all.length);
   const cont=[...all].filter(m=>!m.finished&&m.progress>0.01).sort((a,b)=>b.opened-a.opened)[0];
   $('#contWrap').innerHTML=cont?`<div class="cont"><span class="cv" style="background:${cover(cont.id)[0]}"></span><div class="ct"><small>Continue reading</small><b>${esc(cont.title)}</b><span>${Math.round(cont.progress*100)}%${cont.words?` · about ${Math.max(1,Math.round(cont.words*(1-cont.progress)/230))} min left`:''}</span></div><button class="btn" data-open="${cont.id}">Continue</button></div>`:'';
@@ -174,6 +191,8 @@ function renderShelf(){
     return;
   }
   const list=filtered();
+  if(shelfOnly&&!shelves().some(x=>x.id===shelfOnly)){shelfOnly=null;history.replaceState(null,'',shelfUrl());} // its shelf was deleted
+  if(shelfOnly){$('#ctrl').classList.add('hidden');body.innerHTML=shelfOnlyHTML(list);return;}
   if(!list.length){body.innerHTML=`<div class="empty">Nothing on the shelf matches “${esc($('#q').value)}”.</div>`;return;}
   if(prefs.view==='list'){
     const cols=[['title','Title'],['author','Author'],['shelf','Shelf'],['written','Written'],['words','Length'],['added','Added'],['progress','Progress'],['hl','Highlights']];
@@ -199,6 +218,14 @@ function renderShelf(){
   const ord=[...groups.entries()].sort((a,b)=>{const A=a[1].k,B=b[1].k;if(prefs.group==='author'||prefs.group==='title') return A<B?-1:A>B?1:0; return B-A;});
   const inner=m=>prefs.group==='added'?-m.added:prefs.group==='written'?-(+(m.writtenSort||'0').replace(/-/g,'')):-(+(m.writtenSort||'0').replace(/-/g,''));
   body.innerHTML=ord.map(([label,g])=>`<section class="shelf-row"><h3 class="shelf-label">${esc(label)}<small>${g.items.length}</small></h3><div class="books">${g.items.sort(prefs.group==='title'?(a,b)=>sortTitle(a).localeCompare(sortTitle(b)):(a,b)=>inner(a)-inner(b)).map(bookHTML).join('')}</div><div class="plank"></div></section>`).join('');
+}
+// A shelf link (?shelf=): that shelf alone, in the Shelves layout whatever the view, with a way back to all shelves.
+// Its name opens the same dialog (rename, Copy link); nothing drags here.
+function shelfOnlyHTML(list){
+  const s=shelves().find(x=>x.id===shelfOnly),q=$('#q').value.trim(),l=list.filter(m=>shelfOf(m)===shelfOnly).sort((a,b)=>b.added-a.added);
+  return `<button class="btn ghost so-back" data-all-shelves>← All shelves</button><section class="shelf-row so" data-shelf="${esc(s.id)}"><h3 class="shelf-label">`+
+    `<button class="sl-name" data-shelf-edit="${esc(s.id)}" aria-label="${esc(s.name)}: rename, copy link or delete">${esc(s.name)}</button>${l.length?`<small>${l.length}</small>`:''}</h3>`+
+    `<div class="books">${l.length?l.map(bookHTML).join(''):`<p class="sl-hint">${q?`Nothing on this shelf matches “${esc(q)}”.`:'No books on this shelf yet.'}</p>`}</div><div class="plank"></div></section>`;
 }
 // Arranged by shelf: Unsorted first while it holds books (a new shelf's books are in view), then every shelf in order.
 // A collapsed shelf is a slim strip, its name and count on a bare board, and still takes a dropped book. While
@@ -247,6 +274,7 @@ $('#shelf').addEventListener('click',e=>{
   const o=e.target.closest('[data-open]'); if(o){openBook(o.dataset.open);return;}
   const ed=e.target.closest('[data-edit]'); if(ed){openDetails(ed.dataset.edit);return;}
   if(e.target.closest('[data-add]')){resumeImport();return;}
+  if(e.target.closest('[data-all-shelves]')){shelfOnly=null;history.pushState({},'',appUrl());renderShelf();window.scrollTo(0,0);return;}
   const ti=e.target.closest('[data-tile]'); if(ti){pickTile(ti.dataset.tile);return;}
   const fo=e.target.closest('[data-fold]'); if(fo){foldShelf(fo.dataset.fold,fo);return;}
   const se=e.target.closest('[data-shelf-edit]'); if(se){openShelf(se.dataset.shelfEdit);return;}
@@ -280,7 +308,7 @@ const shErr=m=>{$('#shErr').textContent=m||'';$('#shErr').classList.toggle('hidd
 function openShelf(id){
   const s=shelves().find(x=>x.id===id);shId=s?id:null;
   $('#shH').textContent=s?'Shelf':'New shelf';$('#shName').value=s?s.name:'';$('#shSave').textContent=s?'Save':'Add shelf';
-  ['#shSub','#shMove','#shDel'].forEach(x=>$(x).classList.toggle('hidden',!s));shErr('');shMoves();shWas=$('#shName').value;openModal('#shelfM');
+  ['#shSub','#shMove','#shLink','#shDel'].forEach(x=>$(x).classList.toggle('hidden',!s));shErr('');shMoves();shWas=$('#shName').value;openModal('#shelfM');
   if(!s) $('#shName').focus();
 }
 function shMoves(){const l=shelves(),i=l.findIndex(s=>s.id===shId);$('#shUp').disabled=i<=0;$('#shDown').disabled=i<0||i===l.length-1;}
@@ -296,6 +324,7 @@ $('#shSave').onclick=()=>{
   const id='s'+Date.now().toString(36)+Math.random().toString(36).slice(2,5);saveShelves([...l,{id,name}]);
   const row=document.querySelector(`#shelfBody [data-shelf="${id}"]`);if(row) row.scrollIntoView({block:'nearest',behavior:'smooth'});
 };
+$('#shCopy').onclick=()=>{if(shId) copyText(fullUrl('shelf',shId),'Link copied');};
 $('#shName').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('#shSave').click();}});
 // nothing is lost (the books go to Unsorted), so a second tap instead of a typed "yes". The shelf goes to the Trash
 // with its place; its books keep its id, so Undo or Restore puts it back there and they show on it again.
@@ -311,7 +340,7 @@ $('#shDel').onclick=e=>{
 // events: preventing touchmove is what stops iOS scrolling.
 // In the Grid view a cover in the tray drags onto a shelf's tile (or ← Unsorted) the same way.
 let DRAG=null,dragClick=false;
-const dragOn=()=>prefs.view==='grid'||prefs.group==='shelf'&&prefs.view==='shelves';
+const dragOn=()=>!shelfOnly&&(prefs.view==='grid'||prefs.group==='shelf'&&prefs.view==='shelves');
 // el: a cover, or a shelf's name (not while searching, when some shelves are hidden). src fades; look is what's lifted.
 function dragStart(el,x,y,touch,pid){
   let d;
@@ -540,7 +569,7 @@ function detect(){
   if(!s){det.textContent='';$('#fTitle').placeholder='Detected automatically';return;}
   const d=finalize(s.blocks,{title:s.title,hint:s.hint,author:s.author,written:s.written,source:s.source,verbatim:!!s.kindle});
   const c={li:0,img:0,h:0};d.blocks.forEach(b=>{if(c[b.t]!==undefined)c[b.t]++;});const kh=d.blocks.filter(b=>b.kh).length;
-  det.innerHTML=`Found <b>${esc(d.title)}</b>${d.author?` by <b>${esc(d.author)}</b>`:''}${d.written?`, written <b>${esc(d.written)}</b>`:''} · ${d.words.toLocaleString()} words · ${d.sections.length} section${d.sections.length===1?'':'s'}${c.li?` · ${c.li} list items`:''}${c.img?` · ${c.img} image${c.img>1?'s':''}`:''}${d.notes.length?` · ${d.notes.length} notes`:''}${kh?` · ${plural(kh,'Kindle highlight')}`:''}`;
+  det.innerHTML=`Found <b>${esc(d.title)}</b>${d.author?` by <b>${esc(d.author)}</b>`:''}${d.written?`, written <b>${esc(d.written)}</b>`:''} · ${d.words.toLocaleString()} words · ${d.sections.length} section${d.sections.length===1?'':'s'}${c.li?` · ${c.li} list items`:''}${c.img?` · ${c.img} image${c.img>1?'s':''}`:''}${d.notes.length?` · ${d.notes.length} notes`:''}${kh?` · ${plural(kh,'Kindle highlight')}`:''}${s.note?`<br>${esc(s.note)}.`:''}`;
   $('#fTitle').placeholder=d.title;$('#fAuthor').placeholder=d.author||'Optional';$('#fWritten').placeholder=d.written||'e.g. July 2023';
 }
 $('#impGo').onclick=async()=>{
@@ -683,11 +712,13 @@ $('#dRemove').onclick=async e=>{
   await DB.del('meta:'+id);META=META.filter(x=>x.id!==id);
   closeModal('#detM');movedToTrash(tr);if(open) goShelf(); else renderShelf();
 };
+$('#dCopyLink').onclick=()=>{if(detId) copyText(fullUrl('book',detId),'Link copied');};
 $('#barTitle').onclick=()=>DOC&&openDetails(DOC.id);
 
 /* ================= reader ================= */
 let blockIndex={},order={},secOf={};
 async function openBook(id,opts){
+  const fromShelf=onShelf(),nav=opts&&opts.nav;
   $('#busy').classList.remove('hidden');
   const d=await DB.get('doc:'+id);
   if(!d){$('#busy').classList.add('hidden');toast("Couldn't find that text");return;}
@@ -697,8 +728,13 @@ async function openBook(id,opts){
   DOC=d;ST=st;ST.done=ST.done||[];HL=ST.hl||[];ST.opened=Date.now();landSeen=false;lastTick=Date.now();
   show('reader');buildReader();$('#busy').classList.add('hidden');
   ls.set('last',id);
+  if(nav!=='none'&&new URLSearchParams(location.search).get('book')!==id){
+    if(nav==='replace') history.replaceState(null,'',appUrl('book',id));
+    else history.pushState({own:fromShelf?'shelf-book':'book'},'',appUrl('book',id));
+  }
   const h=opts&&opts.hl&&HL.find(x=>x.id===opts.hl);
-  requestAnimationFrame(()=>{if(h)jumpTo(h);else window.scrollTo(0,ST.pos||0);lastH=0;onScroll();});
+  requestAnimationFrame(()=>{if(!DOC||DOC.id!==id) return; // Back before the first frame
+    if(h)jumpTo(h);else window.scrollTo(0,ST.pos||0);lastH=0;onScroll();});
   saveState();
 }
 function inlineHTML(b,plain){
@@ -716,6 +752,7 @@ function inlineHTML(b,plain){
     if(act.some(m=>m.k==='code')) s=`<code>${s}</code>`;
     if(act.some(m=>m.k==='i')) s=`<em>${s}</em>`;
     if(act.some(m=>m.k==='b')) s=`<strong>${s}</strong>`;
+    if(act.some(m=>m.k==='u')) s=`<u>${s}</u>`;
     const wd=wds.find(w=>w.s<=a&&w.e>=z);if(wd) s=`<span class="wd" data-w="${esc(wd.id)}" data-ws="${wd.s}">${s}</span>`;
     let cov=null;hs.forEach(x=>{if(x.s<=a&&x.e>=z)cov=x.h;});
     if(cov) s=`<mark class="hl c-${cov.color}${cov.note?' noted':''}" data-h="${cov.id}">${s}</mark>`;
@@ -906,9 +943,14 @@ thumb.addEventListener('pointerup',endScrub);thumb.addEventListener('pointercanc
 /* bar actions */
 $('#bFocus').onclick=e=>{const on=document.body.classList.toggle('focus');e.currentTarget.setAttribute('aria-pressed',on);onScroll();};
 $('#bSize').onclick=()=>{prefs.size=(prefs.size+1)%SIZES.length;savePrefs();applyPrefs();lastH=0;onScroll();toast(['Smaller','Regular','Larger'][prefs.size]+' text');};
-$('#sLook').innerHTML=Object.entries(LOOKS).map(([k,l])=>`<option value="${k}">${l.name}</option>`).join('');
-$('#sLook').value=lookOf();
-$('#sLook').onchange=e=>{prefs.look=e.target.value;savePrefs();applyLook();};
+$('#sLook').innerHTML=Object.entries(LOOKS).map(([k,l])=>`<button type="button" class="lk" role="radio" data-look="${k}" aria-checked="false"><span class="lk-pic" aria-hidden="true"><span class="lk-band"></span><span class="lk-t">Aa</span><span class="lk-books"><i></i><i></i><i></i></span><span class="lk-plank"></span></span><span class="lk-name">${l.name}</span><span class="lk-d">${LOOK_BLURB[k]}</span><span class="lk-tick" aria-hidden="true">✓</span></button>`).join('');
+markLookCards(lookOf());
+$('#sLook').onclick=e=>{const b=e.target.closest('.lk');if(!b) return;prefs.look=b.dataset.look;savePrefs();applyLook();};
+$('#sLook').onkeydown=e=>{
+  const d={ArrowRight:1,ArrowDown:1,ArrowLeft:-1,ArrowUp:-1}[e.key];if(!d) return;
+  const bs=[...e.currentTarget.querySelectorAll('.lk')],i=bs.indexOf(document.activeElement);if(i<0) return;
+  e.preventDefault();const n=bs[(i+d+bs.length)%bs.length];bs.forEach(b=>b.tabIndex=b===n?0:-1);n.focus();
+};
 $('#bTheme').onclick=()=>{const dark=matchMedia('(prefers-color-scheme: dark)').matches;const cur=prefs.theme==='auto'?(dark?'dark':'light'):prefs.theme;prefs.theme=cur==='dark'?'light':'dark';savePrefs();applyPrefs();};
 $('#bToc').onclick=()=>{renderToc();openDrawer('#toc');};
 $('#bHl').onclick=()=>openDrawer('#drawer');
@@ -1048,28 +1090,71 @@ function growTa(ta,max=Infinity,end=ta.selectionEnd===ta.value.length){
   ta.style.height='auto';ta.style.height=Math.min(max,ta.scrollHeight+ta.offsetHeight-ta.clientHeight)+'px';
   ta.scrollTop=end?ta.scrollHeight:st;
 }
-let noteTarget=null,noteAt=null; // the highlight whose note is open
-function openNote(h,rect){
-  saveCards(); // another note or the word card open: saved first
-  noteTarget=h;const nb=$('#noteBox'),sheet=asSheet(nb,$('#noteTa'));
-  nb.classList.remove('hidden');$('#noteTa').value=h.note||'';growNote();
-  noteAt=placeCard(nb,sheet||!rect?null:{x:rect.left,y:Math.min(innerHeight-220,Math.max(70,rect.top))});
-  setTimeout(()=>$('#noteTa').focus(),30);
+let noteTarget=null,noteAt=null; // the highlight whose note is open (noteAt: unused now; the box is placed by placeNote)
+// The editor (#noteTa) is a contenteditable; the note is Markdown. noteHTML / editorToNote come from parse.js (looked up at
+// call time); the fallbacks keep plain text. `value` reads and writes it as Markdown, as the old textarea's did.
+const toHTML=s=>(globalThis.noteHTML||(x=>esc(x).replace(/\n/g,'<br>')))(s);
+const toNote=h=>(globalThis.editorToNote||(x=>{const t=document.createElement('textarea');t.innerHTML=x.replace(/<div[^>]*><br\s*\/?><\/div>/gi,'<div></div>').replace(/<br\s*\/?>/gi,'\n').replace(/<(div|p)[^>]*>/gi,'\n').replace(/<[^>]+>/g,'');return t.value.replace(/^\n/,'');}))(h);
+const NED=$('#noteTa');
+Object.defineProperty(NED,'value',{get:()=>toNote(NED.innerHTML),set:v=>{NED.innerHTML=toHTML(v);}});
+NED.addEventListener('paste',e=>{e.preventDefault();const t=(e.clipboardData||window.clipboardData).getData('text/plain');document.execCommand('insertText',false,t);});
+const fmtState=()=>document.querySelectorAll('#noteBox .fmt button').forEach(b=>{let on=false;try{on=document.queryCommandState(b.dataset.cmd);}catch(_){}b.setAttribute('aria-pressed',on&&document.activeElement===NED?'true':'false');});
+document.querySelectorAll('#noteBox .fmt button').forEach(b=>{
+  b.addEventListener('pointerdown',e=>e.preventDefault()); // the editor keeps its selection and the keyboard
+  b.addEventListener('mousedown',e=>e.preventDefault());
+  b.addEventListener('click',()=>{NED.focus();document.execCommand(b.dataset.cmd);fmtState();});
+});
+NED.addEventListener('keydown',e=>{
+  const c=(e.metaKey||e.ctrlKey)&&!e.altKey&&{b:'bold',i:'italic',u:'underline'}[e.key.toLowerCase()];
+  if(c){e.preventDefault();document.execCommand(c);fmtState();}
+});
+document.addEventListener('selectionchange',()=>{if(noteTarget) fmtState();});
+// The box: a sheet on a phone (all but the top 12% of the visible area, which shows the dimmed page to tap) (asSheet's rule), sized to the visible area so the bar sits above the keyboard;
+// a tall panel at the right on a wide screen with a mouse. Inline styles are for the sheet only.
+function placeNote(){
+  const nb=$('#noteBox'),s=nb.style,sheet=nb.classList.contains('sheet');
+  const vv=window.visualViewport,vt=vv?vv.offsetTop:0,vl=vv?vv.offsetLeft:0,vh=vv?vv.height:innerHeight,vw=vv?vv.width:innerWidth;
+  if(!sheet){s.cssText='';Object.assign(s,{top:vt+16+'px',bottom:'auto',height:Math.max(200,vh-32)+'px'});return;}
+  const gap=Math.round(vh*.12); // the dimmed page left to tap
+  Object.assign(s,{left:vl+'px',top:vt+gap+'px',width:vw+'px',height:vh-gap+'px',transform:'none',bottom:'auto',maxHeight:'none'});
 }
-function growNote(end){if($('#noteBox').classList.contains('sheet')) growTa($('#noteTa'),Infinity,end);}
-$('#noteTa').addEventListener('input',()=>growNote());
-function closeNote(){$('#noteBox').classList.add('hidden');noteTarget=null;}
-$('#noteCancel').onclick=closeNote;
-// Save, a tap outside and Escape save the note; a cleared one goes to the Trash. Nothing changed: it just closes.
+const caretIntoView=()=>{const sel=getSelection();if(!sel.rangeCount||!NED.contains(sel.anchorNode)) return;
+  const r=sel.getRangeAt(0).cloneRange();r.collapse(false);const c=r.getClientRects()[0],b=NED.getBoundingClientRect();
+  if(c&&c.bottom>b.bottom-4) NED.scrollTop+=c.bottom-b.bottom+8;else if(c&&c.top<b.top) NED.scrollTop-=b.top-c.top+8;};
+function openNote(h){
+  saveCards(); // another note or the word card open: saved first
+  noteTarget=h;const nb=$('#noteBox');
+  const sheet=coarse||innerWidth<600;nb.classList.toggle('sheet',sheet);nb.classList.toggle('panel',!sheet);
+  $('#noteQuote').textContent=segText(h).replace(/\n\n/g,' … ').replace(/\s+/g,' ').trim();
+  nb.classList.remove('hidden');noteOrig=h.note||'';NED.value=noteOrig;NED.scrollTop=0;placeNote();
+  setTimeout(()=>{NED.focus();const r=document.createRange();r.selectNodeContents(NED);r.collapse(false);const sel=getSelection();sel.removeAllRanges();sel.addRange(r);NED.scrollTop=NED.scrollHeight;fmtState();},30);
+}
+function growNote(){} // the editor fills the box and scrolls itself
+// Autosave: about 1 s after typing stops the note is stored as it is (the box stays open, the editor untouched; only the
+// highlight's blocks are redrawn). An emptied note isn't stored until the box closes, where it goes to the Trash.
+let noteOrig='',noteTimer=0; // noteOrig: the note as it was on opening, which Undo puts back
+function autosaveNote(){
+  clearTimeout(noteTimer);noteTimer=0;
+  const h=noteTarget;if(!h) return;
+  const v=NED.value.trim();if(!v||v===(h.note||'')) return;
+  h.note=v;commit();rerender(h.segs.map(s=>s.pid));
+}
+NED.addEventListener('input',()=>{if(!NED.textContent&&NED.innerHTML) NED.innerHTML='';caretIntoView();fmtState();clearTimeout(noteTimer);noteTimer=setTimeout(autosaveNote,1000);});
+function closeNote(){clearTimeout(noteTimer);noteTimer=0;$('#noteBox').classList.add('hidden');noteTarget=null;}
+// Done, a tap outside, the quote and Escape close the box and keep the note. Changed since opening: "Note saved · Undo"
+// (Undo puts the old note back); a cleared one goes to the Trash. Nothing changed: it just closes.
 function saveNote(){
   const h=noteTarget;if(!h) return;
-  const old=h.note||'',v=$('#noteTa').value.trim();closeNote();
-  if(v===old) return;
+  const old=noteOrig,v=NED.value.trim(),pids=h.segs.map(s=>s.pid);closeNote();
+  if(v===old){if((h.note||'')!==old){h.note=old;commit();rerender(pids);}return;}
   h.note=v;
   const tr=old&&!v&&DOC?toTrash('note',{bookId:DOC.id,title:DOC.title,hlId:h.id,text:old,quote:quoteOf(h),color:h.color}):null;
-  commit();rerender(h.segs.map(s=>s.pid));if(tr)movedToTrash(tr);else toast(v?'Note saved':'Note cleared');
+  commit();rerender(pids);
+  if(tr) movedToTrash(tr);
+  else toast(v?'Note saved':'Note cleared',{label:'Undo',run:()=>{if(!HL.includes(h)) return;h.note=old;commit();rerender(pids);toast('Undone');}});
 }
 $('#noteSave').onclick=saveNote;
+$('#noteQuote').onclick=saveNote; // the quoted passage at the top of the sheet is a place to tap to close
 
 /* highlights drawer & export */
 let filter='all';
@@ -1082,7 +1167,7 @@ function renderDrawer(){
   $('#drFilters').querySelectorAll('.chip').forEach(b=>b.onclick=()=>{filter=b.dataset.f;renderDrawer();});
   $('#drGroupRow').classList.toggle('hidden',!HL.length);
   const list=sorted().filter(keep);
-  const card=h=>`<div class="hcard" style="border-left-color:var(--${h.color}S)" data-id="${h.id}"><div class="sec">${esc(secName(h))}</div><p class="q" tabindex="0">${esc(segText(h)).replace(/\n\n/g,' <span style="color:var(--muted)">¶</span> ')}</p>${h.note?`<div class="nt">${esc(h.note)}</div>`:''}<div class="acts"><button data-a="note">${h.note?'Edit note':'Add note'}</button><button data-a="del">Remove</button></div></div>`;
+  const card=h=>`<div class="hcard" style="border-left-color:var(--${h.color}S)" data-id="${h.id}"><div class="sec">${esc(secName(h))}</div><p class="q" tabindex="0">${esc(segText(h)).replace(/\n\n/g,' <span style="color:var(--muted)">¶</span> ')}</p>${h.note?`<div class="nt">${noteHTML(h.note)}</div>`:''}<div class="acts"><button data-a="note">${h.note?'Edit note':'Add note'}</button><button data-a="del">Remove</button></div></div>`;
   $('#drList').innerHTML=!list.length?`<div class="empty">No highlights yet.<br>Select any passage and pick a color.</div>`
     :prefs.hlGroup==='color'?byColor(list).map(([c,l])=>colorHead(c,l.length)+l.map(card).join('')).join(''):list.map(card).join('');
   $('#drList').querySelectorAll('.hcard').forEach(card=>{
@@ -1113,7 +1198,7 @@ function exportText(){
     return o.trim()+'\n';
   }
   let o=`Highlights: ${DOC.title}${DOC.author?' — '+DOC.author:''}\n\n`;
-  list.forEach((h,i)=>{o+=`${i+1}. “${segText(h).replace(/\n\n/g,' … ')}”\n`;if(h.note)o+=`   Note: ${h.note}\n`;o+='\n';});
+  list.forEach((h,i)=>{o+=`${i+1}. “${segText(h).replace(/\n\n/g,' … ')}”\n`;if(h.note)o+=`   Note: ${noteText(h.note).replace(/\n/g,'\n         ')}\n`;o+='\n';});
   return o.trim()+'\n';
 }
 function copyText(t,msg){
@@ -1173,7 +1258,7 @@ function renderExport(books,fmt){
       o+=b.doc.title.toUpperCase()+'\n';const ml=metaLine(b.doc);if(ml.length)o+=ml.join(' · ')+'\n';o+='\n';
       let n=0;
       exportGroups(b.entries).forEach(g=>{if(g.head)o+=`— ${g.head}\n\n`;
-        g.entries.forEach(e=>{o+=`${++n}. “${e.text.join(' … ')}”\n`;if(e.note)o+=`   Note: ${e.note}\n`;o+='\n';});});
+        g.entries.forEach(e=>{o+=`${++n}. “${e.text.join(' … ')}”\n`;if(e.note)o+=`   Note: ${noteText(e.note).replace(/\n/g,'\n         ')}\n`;o+='\n';});});
       o+='\n';
     });
     return o.trim()+'\n';
@@ -1185,7 +1270,7 @@ function renderExport(books,fmt){
     if(ml.length) body+=`<p class="meta">${ml.map(x=>/^https?:/.test(x)?`<a href="${esc(x)}">${esc(x)}</a>`:esc(x)).join(' · ')}</p>`;
     exportGroups(b.entries).forEach(g=>{
       if(g.head) body+=`<h${multi?3:2}>${g.color?`<i class="sw" style="background:${COLORHEX[g.color]||'#999'}"></i>`:''}${esc(g.head)}</h${multi?3:2}>`;
-      g.entries.forEach(e=>{body+=`<blockquote style="border-color:${COLORHEX[e.color]||'#999'}">${e.text.map(p=>`<p>${esc(p)}</p>`).join('')}</blockquote>${e.note?`<p class="note"><b>Note</b> ${esc(e.note)}</p>`:''}`;});
+      g.entries.forEach(e=>{body+=`<blockquote style="border-color:${COLORHEX[e.color]||'#999'}">${e.text.map(p=>`<p>${esc(p)}</p>`).join('')}</blockquote>${e.note?`<p class="note"><b>Note</b> ${noteHTML(e.note)}</p>`:''}`;});
     });
     body+='</article>';
   });
@@ -1447,6 +1532,23 @@ function readable(html,url){
 }
 const LINK_ERR={'pdf.js missing':"The PDF reader didn't load. Try again, or paste the text instead.",'no text':"Couldn't read any text from that PDF.",
   'readability missing':"The article reader didn't load. Try again.",'no article':"Couldn't find an article on that page. Copy the text and paste it instead."};
+const ARCHIVE='https://web.archive.org/web/';
+const REFUSALS=new Set([401,403,429,451,503]);
+const sameSite=(a,b)=>{try{return new URL(a).hostname.replace(/^www\./,'')===new URL(b).hostname.replace(/^www\./,'');}catch(e){return false;}};
+// One call to the helper. A failure throws the helper's message; .refused is set when the site itself answered with a
+// refusal (not a redirect loop, a miss or an unreachable site).
+async function helperGet(base,token,target){
+  let r;
+  try{r=await fetch(base+'/?url='+encodeURIComponent(target),{headers:{Authorization:'Bearer '+token}});}
+  catch(e){throw new Error('The link import helper didn’t answer. Check its URL in Settings.');}
+  if(!r.ok){
+    let m='';try{m=(await r.json()).error;}catch(e){}
+    const err=new Error(m||`The link import helper answered ${r.status}.`);
+    err.status=r.status;err.refused=r.status===502&&REFUSALS.has(+((/^The site answered (\d{3})/.exec(m||''))||[])[1]);
+    throw err;
+  }
+  return r;
+}
 async function importLink(raw){
   const url=firstUrl(raw);
   if(!url){impErr('That doesn’t look like a web link.');return false;}
@@ -1457,11 +1559,18 @@ async function importLink(raw){
   $('#impErr').classList.add('hidden');pending=null;$('#dzHint').textContent='Fetching '+host+'…';$('#linkGo').disabled=true;
   try{
     const token=await fb.auth.currentUser.getIdToken();
-    let r;
-    try{r=await fetch(base+'/?url='+encodeURIComponent(url),{headers:{Authorization:'Bearer '+token}});}
-    catch(e){throw new Error('The link import helper didn’t answer. Check its URL in Settings.');}
-    if(!r.ok){let m='';try{m=(await r.json()).error;}catch(e){}throw new Error(m||`The link import helper answered ${r.status}.`);}
-    const final=r.headers.get('X-Final-URL')||url,type=(r.headers.get('Content-Type')||'').toLowerCase(),buf=await r.arrayBuffer();
+    let r,snap=null;
+    try{r=await helperGet(base,token,url);}
+    catch(e){
+      if(!e.refused) throw e;
+      // The site turned the helper away: try the Internet Archive's newest copy ('2' = the latest capture, 'id_' = the original HTML)
+      try{r=await helperGet(base,token,ARCHIVE+'2id_/'+url);}
+      catch(e2){throw new Error(`${e.message} ${e2.status===502&&/answered 404/.test(e2.message)?'The Internet Archive has no copy of it either.':'The Internet Archive’s copy didn’t load either.'} Copy the text and paste it instead.`);}
+      const ts=(/\/web\/(\d{14})id_\//.exec(r.headers.get('X-Final-URL')||'')||[])[1];
+      snap={ts,note:'From the Internet Archive’s copy'+(ts?' of '+published(`${ts.slice(0,4)}-${ts.slice(4,6)}-${ts.slice(6,8)}T12:00:00`):'')};
+    }
+    const final=snap?url:r.headers.get('X-Final-URL')||url; // an archived page keeps the original link as its base and source
+    const type=(r.headers.get('Content-Type')||'').toLowerCase(),buf=await r.arrayBuffer();
     let res;
     if(/application\/pdf/.test(type)){
       let name='';try{name=decodeURIComponent(new URL(final).pathname.split('/').pop());}catch(e){}
@@ -1469,6 +1578,11 @@ async function importLink(raw){
     }
     else if(/text\/(plain|markdown)/.test(type)) res={blocks:mdToBlocks(decodeBody(buf,type)),hint:'',author:'',source:final};
     else res=readable(decodeBody(buf,type),final);
+    if(snap){
+      res.note=snap.note;
+      // a site that refuses the helper often refuses pictures from other pages too (MIT Alumni): its own pictures load from the archive
+      if(snap.ts) for(const b of res.blocks||[]) if(b.t==='img'&&sameSite(b.src,url)) b.src=`${ARCHIVE}${snap.ts}im_/${b.src}`;
+    }
     pending=Object.assign({name:host},res);renderPending();detect();return true;
   }catch(e){console.error(e);pending=null;renderPending();impErr(LINK_ERR[e.message]||e.message);return false;}
   finally{$('#linkGo').disabled=false;}
@@ -1540,7 +1654,7 @@ async function openNotebook(){
   const books=(await Promise.all(META.filter(m=>m.hl>0).map(async m=>{const [d,s]=await Promise.all([DB.get('doc:'+m.id),DB.get('state:'+m.id)]);return d&&s?{doc:d,hl:s.hl||[]}:null;}))).filter(Boolean);
   if(run!==NB.run) return;
   sortLoaded(books);
-  NB.items=books.flatMap(({doc,hl})=>entriesFor(doc,hl).map(e=>Object.assign(e,{book:doc.id,title:doc.title,hay:nbFold([...e.text,e.note,doc.title,doc.author].join(' '))})))
+  NB.items=books.flatMap(({doc,hl})=>entriesFor(doc,hl).map(e=>Object.assign(e,{book:doc.id,title:doc.title,hay:nbFold([...e.text,noteText(e.note),doc.title,doc.author].join(' '))})))
     .sort((a,b)=>(b.at||0)-(a.at||0));
   const bk=[...new Map(NB.items.map(e=>[e.book,e.title]))].sort((a,b)=>a[1].localeCompare(b[1]));
   $('#nbBook').innerHTML='<option value="">All books</option>'+bk.map(([id,t])=>`<option value="${id}">${esc(t)}</option>`).join('');
@@ -1557,7 +1671,7 @@ function renderNotebook(){
   const chip=(f,label,sw)=>counts[f]||NB.f===f?`<button class="chip" aria-pressed="${NB.f===f}" data-f="${f}">${sw?`<i style="background:var(--${f}S)"></i>`:''}${label} ${counts[f]||0}</button>`:'';
   $('#nbChips').innerHTML=`<button class="chip" aria-pressed="${NB.f==='all'}" data-f="all">All ${base.length}</button>`+chip('note','With note')+BY_MEANING.map(c=>chip(c,esc(meaning(c)),true)).join('');
   const list=base.filter(e=>NB.f==='all'||(NB.f==='note'?e.note:e.color===NB.f));
-  const card=e=>`<div class="hcard" style="border-left-color:var(--${e.color}S)" tabindex="0" data-book="${e.book}" data-hl="${e.id}"><div class="sec"><b>${esc(e.title)}</b>${e.section?` · ${esc(e.section)}`:''}</div><p class="q">${e.text.map(esc).join(' <span style="color:var(--muted)">¶</span> ')}</p>${e.note?`<div class="nt">${esc(e.note)}</div>`:''}</div>`;
+  const card=e=>`<div class="hcard" style="border-left-color:var(--${e.color}S)" tabindex="0" data-book="${e.book}" data-hl="${e.id}"><div class="sec"><b>${esc(e.title)}</b>${e.section?` · ${esc(e.section)}`:''}</div><p class="q">${e.text.map(esc).join(' <span style="color:var(--muted)">¶</span> ')}</p>${e.note?`<div class="nt">${noteHTML(e.note)}</div>`:''}</div>`;
   $('#nbList').innerHTML=!list.length?'<div class="empty">Nothing matches.</div>'
     :prefs.hlGroup==='color'?byColor(list).map(([c,l])=>colorHead(c,l.length)+l.map(card).join('')).join(''):list.map(card).join('');
 }
@@ -1724,40 +1838,96 @@ function cpPick(key){CP.topic=CP.topic===key?'':key;CP.shown=100;renderEntries()
 /* ---------- end of topics and search ---------- */
 
 /* ---------- commonplace: the entry sheet ---------- */
-let EN=null; // the open entry sheet: {e: the entry, or null for a new one}
+let EN=null; // the open entry sheet: {e: the entry (null until a new one is first saved), orig: {text,date} as opened (null: new), last: as last saved, t: autosave timer}
 const ENTRY_MAX=800*1024; // bytes of text one entry may hold (a Firestore document is 1 MiB)
-const growEntry=end=>{if($('#entryBox').classList.contains('sheet')) growTa($('#enTa'),Infinity,end);};
+// The note editor's room: on a phone (asSheet's rule) the screen but its top 12%, where the dimmed page shows and a tap
+// closes the sheet; with a mouse a tall panel. Follows the visible area (keyboard, pan, resize). Inline styles: sheet only.
+function placeEntry(){
+  const box=$('#entryBox'),s=box.style,sheet=coarse||innerWidth<600;
+  box.classList.toggle('sheet',sheet);box.classList.toggle('panel',!sheet);
+  const vv=window.visualViewport,vt=vv?vv.offsetTop:0,vl=vv?vv.offsetLeft:0,vh=vv?vv.height:innerHeight,vw=vv?vv.width:innerWidth;
+  if(!sheet){s.cssText='';return;}
+  const strip=Math.round(vh*.12);
+  Object.assign(s,{left:vl+'px',top:vt+strip+'px',width:vw+'px',height:vh-strip+'px',transform:'none',bottom:'auto',maxHeight:'none'});
+}
 // Opens an entry, or a new one (e null) holding text and date (YYYY-MM-DD; today when none), as the note box opens.
 function openEntry(e,{text='',date=''}={}){
   saveCards(); // another sheet open: saved first
   if(EN&&!$('#entryBox').classList.contains('hidden')) return; // an entry sheet that can't be saved (a bad date) stays open, with its toast
-  EN={e:e||null};const box=$('#entryBox'),ta=$('#enTa'),sheet=asSheet(box,ta);
-  ta.value=e?e.text:text;$('#enDate').value=ymdHuman(e?e.date:date||ymd());
-  $('#enDel').classList.toggle('hidden',!e);box.classList.remove('hidden');growEntry();
-  EN.at=placeCard(box,null);
-  setTimeout(()=>ta.focus(),30);
+  const box=$('#entryBox'),ta=$('#enTa'),d=e?e.date:date||ymd();
+  EN={e:e||null,orig:e?{text:e.text,date:e.date}:null,last:e?{text:e.text.replace(/\s+$/,''),date:e.date}:null,t:0};
+  ta.value=e?e.text:text;$('#enDate').value=ymdHuman(d);
+  $('#enDel').classList.toggle('hidden',!e);box.classList.remove('hidden');placeEntry();ta.scrollTop=0;
+  setTimeout(()=>{ta.focus();if(!ta.selectionStart&&!ta.selectionEnd) ta.setSelectionRange(ta.value.length,ta.value.length);},30); // the caret goes to the end unless it already moved
 }
-function closeEntry(){$('#entryBox').classList.add('hidden');EN=null;}
-// Save, a tap outside and Escape: the entry is written (an unchanged one just closes, a new empty one is dropped). A date
-// parseDate can't read, or text over the limit, keeps the sheet open with a toast and writes nothing.
+function closeEntry(){clearTimeout(EN&&EN.t);$('#entryBox').classList.add('hidden');EN=null;}
+// Writes what the sheet holds when it differs from the last save: a new entry is created once it has text. A date
+// parseDate can't read, or text over the limit, writes nothing; loud: it says so (a close), else it waits quietly.
+// → false when it couldn't (the sheet stays open on a close).
+function autosaveEntry(loud){
+  if(!EN) return true;
+  clearTimeout(EN.t);
+  const v=$('#enTa').value.replace(/\s+$/,''),shown=$('#enDate').value.trim();
+  const date=shown?parseDate(shown):(EN.e?EN.e.date:ymd());
+  if(!EN.e&&!v.trim()) return true;
+  if(!date){if(loud) toast('Write the date like November 5, 2026');return false;}
+  if(new TextEncoder().encode(v).length>ENTRY_MAX){if(loud) toast('Too long for one entry. Add it to the shelf as a book instead.');return false;}
+  if(EN.last&&v===EN.last.text&&date===EN.last.date) return true;
+  const n=EN.e||{id:newEntryId(),added:Date.now()};
+  Object.assign(n,{text:v,date});EN.e=n;EN.last={text:v,date};putEntry(n);renderEntries();
+  $('#enDel').classList.remove('hidden');
+  return true;
+}
+// Done, Escape, a tap outside and the top strip: saved, then closed. Changed since it opened: "Entry saved · Undo" puts
+// back what it was (a new entry: removes it).
 function saveEntry(){
   if(!EN) return;
-  const e=EN.e,v=$('#enTa').value.replace(/\s+$/,''),shown=$('#enDate').value.trim();
-  const date=shown?parseDate(shown):(e?e.date:ymd());
-  if(!date){toast('Write the date like November 5, 2026');return;}
-  if(new TextEncoder().encode(v).length>ENTRY_MAX){toast('Too long for one entry. Add it to the shelf as a book instead.');return;}
-  closeEntry();
-  if(!e&&!v.trim()) return;
-  if(e&&v===e.text.replace(/\s+$/,'')&&date===e.date) return;
-  const n=e||{id:newEntryId(),added:Date.now()};
-  Object.assign(n,{text:v,date});putEntry(n);renderEntries();toast('Entry saved');
+  if(!autosaveEntry(true)) return;
+  const {e,orig}=EN;closeEntry();
+  if(!e||(orig&&e.text.replace(/\s+$/,'')===orig.text.replace(/\s+$/,'')&&e.date===orig.date)) return;
+  toast('Entry saved',{label:'Undo',run:()=>{
+    if(!orig){if(ENTRIES) ENTRIES.delete(e.id);entryTouched(e.id,null);DB.del('entry:'+e.id);}
+    else{Object.assign(e,{text:orig.text,date:orig.date});putEntry(e);}
+    renderEntries();}});
 }
+// A change in the text or the date: saved 1 s after typing stops.
+function entryEdited(){if(!EN) return;clearTimeout(EN.t);EN.t=setTimeout(()=>autosaveEntry(false),1000);}
 $('#cpNew').onclick=()=>openEntry(null);
-$('#enSave').onclick=saveEntry;$('#enCancel').onclick=closeEntry;
+$('#enSave').onclick=saveEntry;
 $('#enDel').onclick=()=>{const e=EN&&EN.e;closeEntry();if(e) deleteEntry(e);};
-$('#enTa').addEventListener('input',()=>growEntry());
-// follows the visible area, as the note box does (keyboard, pan, resize)
-function keepEntryInView(){const box=$('#entryBox');if(!EN||box.classList.contains('hidden')) return;const end=showsEnd($('#enTa'));EN.at=placeCard(box,EN.at);growEntry(end);}
+$('#enTa').addEventListener('input',entryEdited);$('#enDate').addEventListener('input',entryEdited);
+// B, I and U wrap the selection (or the word at the caret) in **…**, *…*, <u>…</u>, or unwrap it when it already is.
+function wrapEntry(kind){
+  const ta=$('#enTa'),v=ta.value,u=kind==='u',o=u?'<u>':kind,c=u?'</u>':kind;
+  let s=ta.selectionStart,e=ta.selectionEnd;
+  if(s===e){const w=/[\p{L}\p{N}_]/u;while(s>0&&w.test(v[s-1]))s--;while(e<v.length&&w.test(v[e]))e++;}
+  while(s<e&&/\s/.test(v[s]))s++;while(e>s&&/\s/.test(v[e-1]))e--;
+  const sel=v.slice(s,e);
+  // already wrapped? by markers just outside the selection (1), or inside it (2). For * and **, runs of stars count: an
+  // odd run holds an italic, a run of two or more a bold (***x*** holds both).
+  const run=(str,i,d)=>{let n=0;while(str[i+d*n]==='*')n++;return n;},has=m=>kind==='**'?m>=2:m%2===1;
+  const near=Math.min(run(v,s-1,-1),run(v,e,1)),far=Math.min(run(sel,0,1),run(sel,sel.length-1,-1));
+  const un=u?(v.slice(s-3,s)==='<u>'&&v.slice(e,e+4)==='</u>'?1:sel.length>7&&sel.startsWith('<u>')&&sel.endsWith('</u>')?2:0)
+    :s<e&&has(near)?1:sel.length>2*far&&has(far)?2:0;
+  let a=s,b=e,rep=o+sel+c,from=s+o.length,to=from+sel.length;
+  if(un===1){a=s-o.length;b=e+c.length;rep=sel;from=a;to=a+sel.length;}
+  else if(un===2){rep=sel.slice(o.length,sel.length-c.length);from=s;to=s+rep.length;}
+  ta.focus();ta.setSelectionRange(a,b);
+  if(!document.execCommand('insertText',false,rep)){ta.setRangeText(rep,a,b,'end');ta.dispatchEvent(new Event('input',{bubbles:true}));}
+  ta.setSelectionRange(from,to);
+}
+$('#entryBox').addEventListener('click',e=>{if(e.target.closest('.dq')) setTimeout(entryEdited);}); // a date quick pick or the calendar
+$('#entryBox').addEventListener('change',e=>{if(e.target.closest('.dq')) setTimeout(entryEdited);});
+document.querySelectorAll('#entryBox .fmt button').forEach(b=>{
+  b.addEventListener('pointerdown',e=>e.preventDefault()); // the field keeps its selection and the keyboard
+  b.addEventListener('mousedown',e=>e.preventDefault());
+  b.addEventListener('click',()=>wrapEntry(b.dataset.w));
+});
+$('#enTa').addEventListener('keydown',e=>{
+  const k=(e.metaKey||e.ctrlKey)&&!e.altKey&&{b:'**',i:'*',u:'u'}[e.key.toLowerCase()];
+  if(k){e.preventDefault();wrapEntry(k);}
+});
+function keepEntryInView(){if(!EN||$('#entryBox').classList.contains('hidden')) return;placeEntry();}
 window.visualViewport?.addEventListener('resize',keepEntryInView);window.visualViewport?.addEventListener('scroll',keepEntryInView);
 /* ---------- end of the entry sheet ---------- */
 
@@ -1776,7 +1946,7 @@ $('#enTa').addEventListener('paste',e=>{
   if(!EN||EN.e||ta.value||!cd) return;
   const t=cd.getData('text/plain');if(!t.trim()) return;
   e.preventDefault();
-  const {date,text}=pastedDate(t);ta.value=text;if(date) $('#enDate').value=ymdHuman(date);growEntry();
+  const {date,text}=pastedDate(t);ta.value=text;if(date) $('#enDate').value=ymdHuman(date);entryEdited();
 });
 // ⌘V / Ctrl+V on the tab outside any field, with no sheet or dialog open.
 document.addEventListener('paste',e=>{
@@ -2055,7 +2225,7 @@ wbHead.addEventListener('pointerup',endWbDrag);wbHead.addEventListener('pointerc
 const showsEnd=ta=>ta.selectionEnd===ta.value.length&&ta.scrollTop+ta.clientHeight>=ta.scrollHeight-2;
 function keepCardsInView(){
   const nb=$('#noteBox');
-  if(!nb.classList.contains('hidden')){const end=showsEnd($('#noteTa'));noteAt=placeCard(nb,noteAt);growNote(end);}
+  if(!nb.classList.contains('hidden')){const end=NED.scrollTop+NED.clientHeight>=NED.scrollHeight-2;placeNote();if(end) NED.scrollTop=NED.scrollHeight;}
   if(CARD){const end=showsEnd($('#wbDef'));CARD.at=placeCard($('#wordBox'),CARD.at);growCard(end);}
 }
 window.visualViewport?.addEventListener('resize',keepCardsInView);window.visualViewport?.addEventListener('scroll',keepCardsInView);
@@ -2181,7 +2351,7 @@ const factQ=f=>{const c=factCloze(f);return c?esc(c.before)+`<span class="f-gap"
 const factFrom=f=>[wordBook(f),f.section].filter(Boolean).join(' · ');
 const factHTML=f=>`<article class="wcard fcard" data-id="${esc(f.id)}"><div class="w-head"><span class="f-tag">Fact</span><button class="w-del" data-a="del" aria-label="Delete this fact card">Delete</button></div>`+
   `<button class="w-ex" data-book="${esc(f.bookId)}" data-hl="${esc(f.hlId)}" data-pid="${esc(f.pid)}"><span class="w-q">${factQ(f)}</span><span class="w-bk">${esc(factFrom(f))}</span></button>`+
-  (f.note?`<p class="f-note">${esc(f.note)}</p>`:'')+'</article>';
+  (f.note?`<p class="f-note">${noteHTML(f.note)}</p>`:'')+'</article>';
 // A word: its meaning, the dictionary's examples, synonyms and antonyms, then the sentences from your reading.
 const wordHTML=w=>{
   const xs=w.examples||[];
@@ -2200,7 +2370,7 @@ function listWords(){
   const terms=nbFold($('#wdQ').value).split(/\s+/).filter(Boolean),book=$('#wdBook').value;
   const list=mine.filter(w=>{
     const f=isFact(w);if(book&&!(f?w.bookId===book:(w.examples||[]).some(x=>x.bookId===book))) return false;
-    const h=nbFold((f?[w.text,w.note,wordBook(w),w.section]:[w.term,w.def,...(w.syn||[]),...(w.ant||[]),...(w.examples||[]).map(x=>x.text)]).join(' '));return terms.every(t=>h.includes(t));
+    const h=nbFold((f?[w.text,noteText(w.note),wordBook(w),w.section]:[w.term,w.def,...(w.syn||[]),...(w.ant||[]),...(w.examples||[]).map(x=>x.text)]).join(' '));return terms.every(t=>h.includes(t));
   }).sort((a,b)=>(b.added||0)-(a.added||0));
   $('#wdList').innerHTML=list.length?list.map(w=>isFact(w)?factHTML(w):wordHTML(w)).join(''):'<div class="empty">Nothing matches.</div>';
   $('#wdList').querySelectorAll('.wcard[data-id]').forEach(c=>wdSeen?.observe(c));
@@ -2301,7 +2471,7 @@ function sortLoaded(books){
       const h=byId.get(e.id),segs=h.segs.filter(g=>blocks[g.pid]).map(g=>({pid:g.pid,s:g.s,e:g.e,b:blocks[g.pid]}));
       let text='';const toks=[];
       segs.forEach((g,k)=>{if(k) text+=' ';const t=g.b.text.slice(g.s,g.e),o=text.length;wordsIn(t).forEach(w=>toks.push({a:o+w.s,z:o+w.e,k,s:g.s+w.s,e:g.s+w.e}));text+=t;});
-      return {key:doc.id+'|'+h.id,bookId:doc.id,title:doc.title,section:e.section,h,segs,text,toks,hay:nbFold([text,h.note,doc.title,doc.author].join(' '))};
+      return {key:doc.id+'|'+h.id,bookId:doc.id,title:doc.title,section:e.section,h,segs,text,toks,hay:nbFold([text,noteText(h.note),doc.title,doc.author].join(' '))};
     });
   });
   if($('#nbPanelWd').classList.contains('hidden')) return;
@@ -2336,7 +2506,7 @@ function sortCardHTML(it,places){
   q+=esc(t.slice(at));
   const info=(taps.length?`<span>Saved: ${esc(taps.map(x=>x.term).join(', '))}</span><button class="sc-link" data-st="undo">Undo</button>`:'')+(b?'<button class="sc-link" data-st="clear">Clear blank</button>':'');
   return `<article class="wcard scard" data-k="${esc(it.key)}"><div class="sec"><b>${esc(it.title)}</b>${it.section?` · ${esc(it.section)}`:''}${skipped?' · Skipped':''}</div>`+
-    `<p class="st-text">${q}</p>${it.h.note?`<p class="f-note">${esc(it.h.note)}</p>`:''}`+
+    `<p class="st-text">${q}</p>${it.h.note?`<p class="f-note">${noteHTML(it.h.note)}</p>`:''}`+
     `<div class="sc-foot"><span class="sc-info">${info}</span><span class="sc-acts">${taps.length||skipped?'':'<button class="btn ghost" data-st="skip">Skip</button>'}<button class="btn" data-st="fact">Fact</button></span></div></article>`;
 }
 function sortClick(e,card){
@@ -2711,7 +2881,7 @@ function syFact(f,now){
   const c=factCloze(f),t=String(f.text||'');
   const text=c?esc(c.before)+(SY.shown?`<b class="sy-fill">${esc(c.phrase)}</b>`:'<span class="sy-gap" aria-label="blank">_____</span>')+esc(c.after):esc(t);
   const front=`<p class="sy-ask">${c?'What’s missing?':'Remember this?'}</p><p class="sy-sent sy-fact${t.length>160?' long':''}">${text}</p>`;
-  const back=(f.note?`<p class="sy-note">${esc(f.note)}</p>`:'')+`<p class="sy-book"><b>${esc(wordBook(f))}</b>${f.section?`<span>${esc(f.section)}</span>`:''}</p>`;
+  const back=(f.note?`<p class="sy-note">${noteHTML(f.note)}</p>`:'')+`<p class="sy-book"><b>${esc(wordBook(f))}</b>${f.section?`<span>${esc(f.section)}</span>`:''}</p>`;
   syCard(f,now,front,back,c?'Show answer':f.note?'Show note':'Show source');
 }
 // the card, its back once shown (with Delete in the top corner), and the button that shows it or the three ratings
@@ -2803,8 +2973,10 @@ async function start(store){
   SETTINGS=(await DB.get('settings:app'))||{};syDirty=false;
   purgeTrash();
   const last=ls.get('last',null);
+  shelfOnly=null; // a book or shelf link from another account or session isn't kept
+  if(!incoming&&/[?&](book|shelf)=/.test(location.search)) history.replaceState(null,'',location.pathname);
   if(incoming){show('shelf');renderShelf();runIncoming();}
-  else if(last&&META.find(m=>m.id===last)) openBook(last); else {show('shelf');renderShelf();}
+  else if(last&&META.find(m=>m.id===last)) openBook(last,{nav:'replace'}); else {show('shelf');renderShelf();}
 }
 const startLocal=()=>start(makeLocal({onError:()=>toast('Storage is full — some changes may not be saved')}));
 function startCloud(user){
@@ -2872,11 +3044,12 @@ $('#signOut').onclick=signOut;
 /* ================= deep links: ?add=, ?url=, ?text= (iOS Shortcut, Android share), ?study=1 ================= */
 function readDeepLink(){
   const raw=new URLSearchParams(location.search);const v=raw.get('add')||raw.get('url')||raw.get('text')||'';
-  if(!v.trim()){if(raw.has('study'))incoming={study:true};return;}
+  if(!v.trim()){if(raw.has('study'))incoming={study:true};else if(raw.get('book')||raw.get('shelf'))incoming={route:true};return;}
   const url=firstUrl(v);incoming=url?{url}:{text:v};
 }
 async function runIncoming(){
   const x=incoming;incoming=null;if(!x) return;
+  if(x.route){await applyRoute();return;} // the address stays, as it's the page's own
   const q=new URLSearchParams(location.search);['add','url','text','title','study'].forEach(k=>q.delete(k));
   history.replaceState(null,'',location.pathname+(q.toString()?'?'+q:'')+location.hash);
   if(x.study){openStudy();return;}
@@ -2886,6 +3059,31 @@ async function runIncoming(){
 // A link fetched in a fresh Add dialog and its book added straight away (a deep link, the shelf's Paste); an error
 // stays in the dialog.
 async function addLink(url){openImport();$('#link').value=url;if(await importLink(url)) $('#impGo').click();}
+
+/* ================= direct links: ?book=<id>, ?shelf=<id>, and the browser's Back and Forward ================= */
+// The address bar says where we are: apply it. A removed book, a shelf that's gone or another account's link says so
+// and shows the shelf. It runs for a link at boot (after sign-in, as the address stays until then) and on popstate.
+async function applyRoute(){
+  const q=new URLSearchParams(location.search),b=q.get('book');let s=q.get('shelf');
+  if(b){
+    if(DOC&&DOC.id===b) return;
+    if(META.some(m=>m.id===b)) await openBook(b,{nav:'none'});
+    else toast("That book isn’t on your shelf");
+    if(DOC&&DOC.id===b) return;
+    history.replaceState(null,'',shelfUrl());
+    if(DOC) await goShelf(true); else if(onShelf()) renderShelf();
+    return;
+  }
+  if(s&&!shelves().some(x=>x.id===s)){toast("That shelf isn’t on your shelf");s=null;history.replaceState(null,'',location.pathname);}
+  shelfOnly=s||null;
+  if(DOC) await goShelf(true); else if(onShelf()) renderShelf();
+}
+// Back or Forward with a dialog open closes it first (as Escape does: Details saves), then moves.
+addEventListener('popstate',()=>{
+  if(!DB) return;
+  document.querySelectorAll('.modal:not(.hidden)').forEach(dismiss);
+  applyRoute();
+});
 
 /* ================= keep changes when the tab is hidden or closed ================= */
 function persist(){syFlush();(async()=>{if(DOC&&ST){ST.pos=scrollY;await saveState(true);}if(DB) await DB.flush();})();}

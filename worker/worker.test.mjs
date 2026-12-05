@@ -13,6 +13,7 @@ ok('valid token',(await verifyToken(await tok(good),'upwind-reader',{getKeysImpl
 for(const [n,p] of [['expired',{...good,exp:now-5}],['wrong aud',{...good,aud:'x'}],['wrong iss',{...good,iss:'x'}]]){let r='ok';try{await verifyToken(await tok(p),'upwind-reader',{getKeysImpl:gk})}catch(e){r=e.message}ok('rejects '+n,r!=='ok');}
 let t=await tok(good);t=t.slice(0,-4)+'AAAA';let r='ok';try{await verifyToken(t,'upwind-reader',{getKeysImpl:gk})}catch(e){r=e.message}ok('rejects bad signature',r!=='ok');
 ok('blocks localhost',!!checkTarget('http://localhost/x'));ok('blocks 10.x',!!checkTarget('http://10.0.0.1/'));ok('blocks 169.254',!!checkTarget('http://169.254.169.254/'));ok('blocks ftp',!!checkTarget('ftp://a.com'));ok('allows https',checkTarget('https://paulgraham.com/greatwork.html')===null);
+ok('allows the Internet Archive’s latest-copy link, original-HTML form',checkTarget('https://web.archive.org/web/2id_/https://alum.mit.edu/slice/x')===null&&checkTarget('https://web.archive.org/web/20261021054101im_/https://alum.mit.edu/a.jpg')===null);
 const env={FIREBASE_PROJECT_ID:'upwind-reader',ALLOWED_ORIGINS:'https://ngnnah.github.io',ALLOWED_EMAILS:'me@x.com'};
 const mk=(o,a,u='https://example.com/a')=>new Request('https://w.dev/?url='+encodeURIComponent(u),{headers:{Origin:o,Authorization:'Bearer '+a}});
 const fakeFetch=async(u)=>u.includes('/r')?new Response('',{status:302,headers:{Location:'http://127.0.0.1/'}}):new Response('<html><body>hi</body></html>',{headers:{'Content-Type':'text/html'}});

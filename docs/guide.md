@@ -41,6 +41,8 @@ The Notebook gathers what you saved from every book.
 
 On the shelf, **Shelves** sort books into categories such as Travel or History. Drag a book onto a shelf. **Grid** view shows Unsorted books in a tray at the top and one tile per shelf, so you can sort many books fast.
 
+**Links.** Every book and shelf has its own address. In **Book details** or a shelf's dialog (tap the shelf's name), tap **Copy link**. Opening a link takes you straight to that book, or shows that shelf alone with **← All shelves** to get back. The browser's Back and Forward move between the shelf and the book you opened. A link only works on a device signed in to the same shelf.
+
 ## Stay safe
 
 - **Undo.** After you remove a book, highlight, note, word or shelf, a message offers **Undo** for a few seconds.

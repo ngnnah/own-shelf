@@ -30,6 +30,7 @@ own-shelf turns what you bring in into a book on your shelf. This page covers th
 
 ## Limits
 
+- A site that refuses the helper (a 401, 403, 429, 451 or 503 answer, often bot protection) is tried once more through the Internet Archive's newest copy of the page. The review step says "From the Internet Archive's copy of <date>", the book's source stays your link, and the site's own pictures load from the archive. When the archive has no copy, you get the site's error and the advice to paste.
 - Pages that need your login, or load their text with scripts, import partly or not at all. Copy and paste them.
 - Extraction is a guess. Check the review step; some pages lose a box or keep a stray line.
 - Adding a book that is already on your shelf opens the existing one instead of making a copy. Kindle exports are the exception: a newer one merges new highlights in.

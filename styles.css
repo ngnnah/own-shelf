@@ -426,14 +426,30 @@ body.focus .fn-card .hp{opacity:1}
 #tool.docked .sw{flex:1 1 0;width:auto;height:44px}
 /* the note box and the word card stay inside the visible area (max-height set in app.js): as a flex column, a long
    or dragged-taller field gives way and scrolls, and the buttons stay in view */
-#noteBox{position:fixed;z-index:61;display:flex;flex-direction:column;overflow:auto;width:min(340px,calc(100vw - 24px));background:var(--sheet);border-radius:18px;padding:.9rem;box-shadow:0 14px 40px rgba(40,24,12,.3);border:1px solid var(--rule)}
-#noteBox>*,#wordBox>*,#wbBody>*,#entryBox>*{flex:none}
-#noteBox textarea,#entryBox textarea{flex:0 1 auto;min-height:90px;font:1rem/1.45 var(--body);resize:vertical}
-#noteBox .row,#entryBox .row{display:flex;justify-content:flex-end;gap:.5rem;margin-top:.6rem}
-#noteBox .btn,#entryBox .btn{padding:.5rem 1rem;font-size:.9rem}
-/* on a phone: a sheet across the screen, docked above the keyboard; its fields grow with their text (app.js) */
-#noteBox.sheet,#wordBox.sheet,#entryBox.sheet{width:min(640px,calc(100vw - 16px - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px)))}
-#noteBox.sheet textarea,#wordBox.sheet textarea,#entryBox.sheet textarea{resize:none}
+#noteBox{position:fixed;z-index:61;display:flex;flex-direction:column;background:var(--sheet);padding:.9rem;box-shadow:0 14px 40px rgba(40,24,12,.3);border:1px solid var(--rule)}
+#entryBox>*,#wordBox>*,#wbBody>*{flex:none}
+#entryBox textarea{flex:0 1 auto;min-height:90px;font:1rem/1.45 var(--body);resize:vertical}
+#entryBox .row{display:flex;justify-content:flex-end;gap:.5rem;margin-top:.6rem}
+#entryBox .btn{padding:.5rem 1rem;font-size:.9rem}
+/* the note editor: a quoted passage, the editing area filling the rest, a bar with B I U and Done */
+#noteBox>*{flex:none}
+#noteQuote{max-height:5.6em;overflow:auto;font:italic .92rem/1.4 var(--body);color:var(--muted,#7a6a5a);border-left:3px solid var(--rule);padding-left:.7rem;margin-bottom:.7rem;overflow-wrap:anywhere}
+#noteQuote:empty{display:none}
+#noteTa{flex:1 1 auto;min-height:90px;overflow:auto;font:1rem/1.45 var(--body);white-space:pre-wrap;overflow-wrap:anywhere;outline:none;-webkit-user-select:text;user-select:text}
+#noteTa:empty::before{content:attr(data-ph);color:var(--muted,#9a8a7a);pointer-events:none}
+#noteBox .row{display:flex;align-items:center;gap:.5rem;margin-top:.6rem}
+#noteBox .fmt{display:flex;gap:.3rem;margin-right:auto}
+#noteBox .fmt button{width:44px;height:44px;border-radius:12px;border:1.5px solid var(--rule);background:var(--paper);color:var(--ink);font:1.05rem var(--body);cursor:pointer}
+#noteBox .fmt button[aria-pressed="true"]{background:var(--ink);color:var(--paper)}
+#noteBox .btn{padding:.5rem 1rem;font-size:.9rem}
+/* wide screen with a mouse: a tall panel beside the text */
+#noteBox.panel{top:16px;right:16px;bottom:16px;width:min(440px,calc(100vw - 24px));border-radius:18px}
+#noteBox.panel #noteQuote{max-height:9em}
+/* on a phone: the whole screen (app.js sizes it to the visible area, above the keyboard) */
+#noteBox.sheet{border-radius:18px 18px 0 0;border:0;padding:.8rem calc(env(safe-area-inset-right,0px) + .9rem) calc(env(safe-area-inset-bottom,0px) + .6rem) calc(env(safe-area-inset-left,0px) + .9rem);box-shadow:0 0 0 100vmax rgba(30,20,10,.38)}
+/* the word card and the entry sheet: a sheet across the screen, docked above the keyboard; fields grow with their text (app.js) */
+#wordBox.sheet,#entryBox.sheet{width:min(640px,calc(100vw - 16px - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px)))}
+#wordBox.sheet textarea,#entryBox.sheet textarea{resize:none}
 
 /* drawers */
 .drawer{position:fixed;z-index:50;top:0;bottom:0;width:min(420px,100vw);background:var(--sheet);display:flex;flex-direction:column;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);box-shadow:0 0 40px rgba(40,24,12,.14);visibility:hidden;transition:transform .3s cubic-bezier(.2,.8,.2,1),visibility 0s .3s}
@@ -815,9 +831,16 @@ body.focus .hp.ls-block{opacity:1}
 /* ===== end of the Commonplace list ===== */
 
 /* ===== Commonplace: the entry sheet ===== */
-#entryBox{position:fixed;z-index:61;display:flex;flex-direction:column;overflow:auto;width:min(480px,calc(100vw - 24px));background:var(--sheet);border-radius:18px;padding:.85rem .9rem .9rem;box-shadow:0 14px 40px rgba(40,24,12,.3);border:1px solid var(--rule)}
-#entryBox textarea{min-height:140px}
-#entryBox.sheet textarea{min-height:90px}
+#entryBox{position:fixed;z-index:61;display:flex;flex-direction:column;background:var(--sheet);padding:.85rem .9rem .9rem;box-shadow:0 14px 40px rgba(40,24,12,.3);border:1px solid var(--rule)}
+#entryBox>*{flex:none}
+#entryBox textarea{flex:1 1 auto;min-height:90px;resize:none;font:1rem/1.45 var(--body)}
+#entryBox .row{display:flex;align-items:center;gap:.5rem;margin-top:.6rem}
+#entryBox .btn{padding:.5rem 1rem;font-size:.9rem;margin-left:auto}
+#entryBox .fmt{display:flex;gap:.3rem}
+#entryBox .fmt button{width:44px;height:44px;border-radius:12px;border:1.5px solid var(--rule);background:var(--paper);color:var(--ink);font:1.05rem var(--body);cursor:pointer}
+/* a mouse: a tall panel at the right; a phone: the screen but its top strip, where the dimmed page shows (app.js sizes it) */
+#entryBox.panel{top:16px;right:16px;bottom:16px;width:min(440px,calc(100vw - 24px));border-radius:18px}
+#entryBox.sheet{width:auto;border-radius:18px 18px 0 0;border-bottom:0;box-shadow:0 0 0 100vmax rgba(20,12,6,.42);padding:.85rem calc(env(safe-area-inset-right,0px) + .9rem) calc(env(safe-area-inset-bottom,0px) + .6rem) calc(env(safe-area-inset-left,0px) + .9rem)}
 .en-head{display:flex;align-items:baseline;gap:.2rem .6rem;margin-bottom:.55rem}
 .en-head h2{font:600 1.5rem/1.15 var(--display);margin:0}
 .en-date{margin-top:.6rem}
@@ -988,3 +1011,37 @@ body.focus .hp.ls-block{opacity:1}
   -webkit-mask:linear-gradient(#000 0 0) 0 0/100% 4px no-repeat,radial-gradient(circle at 8px 4px,#000 6.5px,transparent 7px) 0 0/16px 12px repeat-x;
   mask:linear-gradient(#000 0 0) 0 0/100% 4px no-repeat,radial-gradient(circle at 8px 4px,#000 6.5px,transparent 7px) 0 0/16px 12px repeat-x}
 /* end looks */
+
+/* Settings → Look: a grid of cards, each a small shelf drawn in its own Look. Hand-written, outside the generated block:
+   the Looks' CSS keys on html[data-look], so a card carries its own flat tokens (values from design/looks.json, no textures)
+   and resets every token the page's Look could leak in. .n is the mode on screen (set by applyLook). */
+.lk-grid{display:grid;grid-template-columns:1fr 1fr;gap:.7rem;margin:.4rem 0 0}
+@media (max-width:339px){.lk-grid{grid-template-columns:1fr}}
+.lk{all:unset;box-sizing:border-box;position:relative;display:grid;gap:.1rem;padding:.4rem .4rem .6rem;border-radius:14px;background:var(--sheet);color:var(--ink);box-shadow:inset 0 0 0 1px var(--rule);cursor:pointer;min-height:44px;min-width:0;-webkit-tap-highlight-color:transparent}
+.lk:focus-visible{outline:2.5px solid var(--sea);outline-offset:2px}
+.lk[aria-checked="true"]{box-shadow:inset 0 0 0 3px var(--sea)}
+.lk[data-look="classic"]{--paper:#F3EAD7;--sheet:#FBF6EA;--ink:#2E2119;--muted:#6B5A48;--sea:#2F5A43;--buoy:#8E2F2A;--rule:#DCCBA8;--wave:#C9B48A;--plank:#5C3B24;--chrome:#FBF6EA;--gilt:#DCCBA8;--display:"EB Garamond",Georgia,serif}
+.lk-grid.n .lk[data-look="classic"]{--paper:#1E1A16;--sheet:#29221C;--ink:#EFE4CC;--muted:#B5A68C;--sea:#9CC8A8;--buoy:#E2826F;--rule:#3D332A;--wave:#6E5B3C;--plank:#4A3020;--chrome:#29221C;--gilt:#3D332A}
+.lk[data-look="leather"]{--paper:#F1E3C4;--sheet:#F9F2E4;--ink:#2A1B10;--muted:#665746;--sea:#2C5236;--buoy:#8E1B2B;--rule:#E6CF9C;--wave:#DFC382;--plank:#4B2C19;--chrome:#1E2A3A;--gilt:#D4AF5A}
+.lk-grid.n .lk[data-look="leather"]{--paper:#1A1310;--sheet:#251E19;--ink:#EBDCBB;--muted:#ACA088;--sea:#A9CBA2;--buoy:#C4524F;--rule:#3A2C1B;--wave:#5D4726;--plank:#3A2416;--chrome:#18202E;--gilt:#B98F45}
+.lk[data-look="ukiyoe"]{--paper:#F2EDE1;--sheet:#F9F7F2;--ink:#1D1B19;--muted:#5D5A55;--sea:#23466F;--buoy:#A93226;--rule:#E2D2AE;--wave:#D9C08D;--plank:#2E2A26;--chrome:#203A3A;--gilt:#C9A55A}
+.lk-grid.n .lk[data-look="ukiyoe"]{--paper:#121826;--sheet:#1E232F;--ink:#EAE3D2;--muted:#A9A69E;--sea:#9CB9DE;--buoy:#EF7F64;--rule:#363532;--wave:#5E543F;--plank:#2E2924;--chrome:#13284A;--gilt:#C8A862}
+.lk[data-look="scroll"]{--paper:#EBDAB3;--sheet:#F6EEDD;--ink:#2A1C10;--muted:#645541;--sea:#2A4A7E;--buoy:#A3261B;--rule:#D6BB81;--wave:#C9A761;--plank:#5A3A22;--chrome:#E2CB9C;--gilt:#B4882F}
+.lk-grid.n .lk[data-look="scroll"]{--paper:#1F1812;--sheet:#2B231C;--ink:#F2E4C4;--muted:#B3A78F;--sea:#A3B9E2;--buoy:#E98C6C;--rule:#40321D;--wave:#644F2A;--plank:#3A2416;--chrome:#3B2E20;--gilt:#C49B4B}
+.lk[data-look="leather"],.lk[data-look="scroll"]{--display:"IM Fell English","EB Garamond",Georgia,serif}
+.lk[data-look="ukiyoe"]{--display:"Zen Old Mincho","Hiragino Mincho ProN","Yu Mincho","EB Garamond",Georgia,serif}
+.lk-pic{position:relative;height:84px;border-radius:9px;overflow:hidden;background:var(--paper);display:block;box-shadow:inset 0 0 0 1px rgba(0,0,0,.12)}
+.lk-band{position:absolute;inset:0 0 auto 0;height:16px;background:var(--chrome);border-bottom:1px solid var(--gilt)}
+.lk-t{position:absolute;left:10px;top:22px;font:600 1.5rem/1 var(--display);color:var(--ink)}
+.lk-books{position:absolute;right:10px;bottom:13px;display:flex;gap:3px;align-items:flex-end}
+.lk-books i{display:block;width:12px;height:30px;border-radius:2px 3px 3px 2px;background:var(--sea)}
+.lk-books i:nth-child(2){height:38px;background:var(--buoy)}.lk-books i:nth-child(3){height:26px;background:var(--wave)}
+.lk-plank{position:absolute;left:0;right:0;bottom:0;height:13px;background:linear-gradient(rgba(255,255,255,.05),rgba(0,0,0,.24)) var(--plank)}
+.lk-name{font:600 .95rem/1.2 var(--ui);padding:.35rem .3rem 0}
+.lk-d{font:400 .78rem/1.3 var(--ui);color:var(--muted);padding:0 .3rem}
+.lk-tick{position:absolute;top:.8rem;right:.8rem;width:22px;height:22px;border-radius:50%;background:var(--sea);color:var(--sheet);font:700 13px/22px var(--ui);text-align:center;display:none}
+.lk[aria-checked="true"] .lk-tick{display:block}
+/* direct links: Copy link rows in Details and the shelf dialog; a shelf shown alone */
+.set-row.lnk{align-items:center;justify-content:space-between;font:600 .92rem var(--ui);color:var(--muted)}
+#shelfM .set-row.lnk{margin-top:.8rem}
+.so-back{margin:0 0 1rem}
