@@ -253,9 +253,23 @@ function gridHTML(list){
     (gridPick?'<button class="g-back" data-tile="" data-shelf="">← Unsorted</button>':'')+`<span>${esc(name)}</span>${l.length?`<small>${l.length}</small>`:''}</h3>`+
     (l.length?`<div class="books">${l.map(bookHTML).join('')}</div>`:`<p class="sl-hint g-hint">${gridPick?'No books on this shelf yet.':'Every book is on a shelf. Tap one to see its books here.'}</p>`)+
     `<div class="plank"></div></section><div class="g-tiles">${shelves().map(s=>{const b=by.get(s.id);
-      return `<button class="g-tile" data-tile="${esc(s.id)}" data-shelf="${esc(s.id)}" aria-pressed="${s.id===gridPick}" aria-label="${esc(s.name)}, ${b.length?plural(b.length,'book'):'empty'}"><span class="g-name">${esc(s.name)}</span>${b.length?`<small>${b.length}</small>`:''}`+
-        `<span class="g-minis">${b.length?b.slice(0,4).map(mini).join(''):'<span class="sl-hint">Drag books here</span>'}</span></button>`;}).join('')}</div>`;
+      return `<div class="g-cell"><button class="g-tile" data-tile="${esc(s.id)}" data-shelf="${esc(s.id)}" aria-pressed="${s.id===gridPick}" aria-label="${esc(s.name)}, ${b.length?plural(b.length,'book'):'empty'}"><span class="g-name">${esc(s.name)}</span>${b.length?`<small>${b.length}</small>`:''}`+
+        `<span class="g-minis">${b.length?b.slice(0,4).map(mini).join(''):'<span class="sl-hint">Drag books here</span>'}</span></button>`+
+        `<button class="g-more" data-shelf-edit="${esc(s.id)}" aria-label="${esc(s.name)}: rename, move or delete" title="Rename, move or delete">⋯</button></div>`;}).join('')}</div>`;
 }
+// A tile's own dialog (#shelfM, as a shelf's name opens in the Shelves view): its ⋯ (a sibling laid over the tile's
+// corner: a button can't hold one), a right-click, or a ~500 ms touch hold, whose click is then swallowed. A tap still
+// puts the shelf in the tray, and only covers drag, so the hold doesn't fight a drag or a drop.
+let tileHold=null,tileHeld=false;const tileBody=$('#shelfBody');
+tileBody.addEventListener('contextmenu',e=>{const ti=e.target.closest('.g-tile');if(!ti||DRAG) return;e.preventDefault();if(!tileHeld) openShelf(ti.dataset.tile);});
+tileBody.addEventListener('touchstart',e=>{
+  clearTimeout(tileHold&&tileHold.t);tileHold=null;tileHeld=false;
+  const ti=e.target.closest('.g-tile'),p=e.touches[0];if(!ti||e.touches.length!==1) return;
+  tileHold={x:p.clientX,y:p.clientY,t:setTimeout(()=>{tileHeld=true;openShelf(ti.dataset.tile);},500)};
+},{passive:true});
+document.addEventListener('touchmove',e=>{const p=tileHold&&e.touches[0];if(p&&Math.hypot(p.clientX-tileHold.x,p.clientY-tileHold.y)>10){clearTimeout(tileHold.t);tileHold=null;}},{passive:true});
+['touchend','touchcancel'].forEach(t=>document.addEventListener(t,e=>{if(!tileHold) return;clearTimeout(tileHold.t);tileHold=null;if(tileHeld&&e.cancelable) e.preventDefault();}));
+tileBody.addEventListener('click',e=>{if(tileHeld&&e.target.closest('.g-tile')){tileHeld=false;e.stopPropagation();e.preventDefault();}},true);
 // A tile shows its shelf in the tray, scrolled into view; the focus stays on it
 function pickTile(id){
   const key=document.activeElement&&document.activeElement.matches('.g-tile');gridPick=id===gridPick?'':id;renderShelf();
@@ -309,7 +323,9 @@ const shErr=m=>{$('#shErr').textContent=m||'';$('#shErr').classList.toggle('hidd
 function openShelf(id){
   const s=shelves().find(x=>x.id===id);shId=s?id:null;
   $('#shH').textContent=s?'Shelf':'New shelf';$('#shName').value=s?s.name:'';$('#shSave').textContent=s?'Save':'Add shelf';
-  ['#shSub','#shMove','#shLink','#shDel'].forEach(x=>$(x).classList.toggle('hidden',!s));$('#shDelPick').classList.add('hidden');shErr('');shMoves();shWas=$('#shName').value;openModal('#shelfM');
+  ['#shSub','#shMove','#shLink','#shDel'].forEach(x=>$(x).classList.toggle('hidden',!s));$('#shDelPick').classList.add('hidden');shErr('');
+  const del=$('#shDel');if(del.dataset.armed){clearTimeout(+del.dataset.armed);delete del.dataset.armed;del.textContent=del.dataset.orig;} // a first tap doesn't carry over
+  shMoves();shWas=$('#shName').value;openModal('#shelfM');
   if(!s) $('#shName').focus();
 }
 function shMoves(){const l=shelves(),i=l.findIndex(s=>s.id===shId);$('#shUp').disabled=i<=0;$('#shDown').disabled=i<0||i===l.length-1;}
@@ -446,7 +462,7 @@ $('#shelf').addEventListener('click',e=>{if(dragClick){dragClick=false;e.stopPro
 // its books (again: none of them); nothing drags. The bar's Delete moves them all to the Trash with one Undo; Cancel or
 // Escape ends it, and so does leaving the shelf. The picks are ids, so they survive a search or a redraw.
 const bin=$('#bin'),binMenu=$('#binMenu');
-let PICK=null,binHeld=0; // PICK: the picked ids in select mode, else null. binHeld: when a long press opened the menu
+let PICK=null,binHeld=false; // PICK: the picked ids in select mode, else null. binHeld: a long press opened the menu
 // Removes books from the shelf: only their shelf entries go; content and state stay until the Trash lets go of them.
 // Any with highlights: "yes" typed first (ask: that question's title and button). → their Trash entries, or null.
 async function trashBooks(ids,ask){
@@ -465,11 +481,12 @@ async function trashBooks(ids,ask){
 async function binDrop(id){const trs=await trashBooks([id]);if(trs){renderShelf();movedToTrash(trs[0]);}}
 function binMenuOpen(){binMenu.classList.remove('hidden');bin.setAttribute('aria-expanded','true');binMenu.querySelector('button').focus({preventScroll:true});}
 function binMenuClose(back){if(binMenu.classList.contains('hidden')) return;binMenu.classList.add('hidden');bin.setAttribute('aria-expanded','false');if(back) bin.focus({preventScroll:true});}
-bin.onclick=()=>{if(Date.now()-binHeld<900) return;binMenuClose();openTrash();};
+bin.onclick=()=>{if(binHeld){binHeld=false;return;}binMenuClose();openTrash();}; // the click that may end a long press isn't a tap
 bin.addEventListener('contextmenu',e=>{e.preventDefault();if(!DRAG) binMenuOpen();});
-bin.addEventListener('touchstart',e=>{const p=e.touches[0];clearTimeout(bin.t);bin.at=[p.clientX,p.clientY];bin.t=setTimeout(()=>{binHeld=Date.now();binMenuOpen();},500);},{passive:true});
+bin.addEventListener('touchstart',e=>{const p=e.touches[0];clearTimeout(bin.t);binHeld=false;bin.at=[p.clientX,p.clientY];bin.t=setTimeout(()=>{binHeld=true;binMenuOpen();},500);},{passive:true});
 bin.addEventListener('touchmove',e=>{const p=e.touches[0];if(Math.hypot(p.clientX-bin.at[0],p.clientY-bin.at[1])>10) clearTimeout(bin.t);},{passive:true});
-['touchend','touchcancel'].forEach(t=>bin.addEventListener(t,e=>{clearTimeout(bin.t);if(Date.now()-binHeld<900&&e.cancelable) e.preventDefault();})); // no click after the hold
+['touchend','touchcancel'].forEach(t=>bin.addEventListener(t,e=>{clearTimeout(bin.t);if(binHeld&&e.cancelable) e.preventDefault();})); // no click after the hold
+bin.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse') binHeld=false;});
 binMenu.onclick=e=>{const b=e.target.closest('[data-bm]');if(!b) return;binMenuClose();if(b.dataset.bm==='pick') startPick(); else openTrash();};
 binMenu.addEventListener('keydown',e=>{
   if(e.key==='Escape'){e.stopPropagation();binMenuClose(true);return;}

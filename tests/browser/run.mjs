@@ -87,6 +87,12 @@
 //   links.mjs       direct links: ?book= and ?shelf= (one shelf alone, All shelves), the address bar following the book
 //                   opened, Back and Forward (past an open dialog, the reader's back button), Copy link in Details and in
 //                   a shelf's dialog, an unknown book or shelf, a link given before choosing local mode, ?book= offline
+//   trashbin.mjs    the bin on the shelf: covers dropped on it by mouse and finger (Shelves and Grid views, the toolbar
+//                   scrolled away; "yes" with highlights; Undo), a tap opening the Trash, its menu by right-click and
+//                   long press; Select books (covers, a shelf's name, search, Grid, List, the shelf alone; one "yes", one
+//                   Undo; Cancel, Escape); a shelf deleted with its books; a restored shelf of 15 books deleted and the
+//                   same backup restored again; a Grid tile's shelf dialog by ⋯, right-click and long press (screenshots
+//                   in out/trashbin/)
 // Every file also fails on any page error.
 //
 // Run: `npm install` once, then `npm run test:browser`. One file: `node tests/browser/search.mjs`.
@@ -115,7 +121,7 @@ import {fileURLToPath} from 'node:url';
 import {launch,quit} from './lib.mjs';
 
 const here=dirname(fileURLToPath(import.meta.url));
-const files=['smoke.mjs','notebook.mjs','search.mjs','notefilter.mjs','join.mjs','deletes.mjs','trash.mjs','undo.mjs','length.mjs','finish.mjs','shelf.mjs','shelves.mjs','grid.mjs','kindle.mjs','words.mjs','wordbox.mjs','notesheet.mjs','wordsheet.mjs','fastscroll.mjs','wordcard.mjs','study.mjs','progress.mjs','sort.mjs','migrate.mjs','linkimport.mjs','paste.mjs','setup.mjs','colours.mjs','signin.mjs','dialogs.mjs','overflow.mjs','listen.mjs','looks.mjs','commonplace.mjs','links.mjs'];
+const files=['smoke.mjs','notebook.mjs','search.mjs','notefilter.mjs','join.mjs','deletes.mjs','trash.mjs','undo.mjs','length.mjs','finish.mjs','shelf.mjs','shelves.mjs','grid.mjs','kindle.mjs','words.mjs','wordbox.mjs','notesheet.mjs','wordsheet.mjs','fastscroll.mjs','wordcard.mjs','study.mjs','progress.mjs','sort.mjs','migrate.mjs','linkimport.mjs','paste.mjs','setup.mjs','colours.mjs','signin.mjs','dialogs.mjs','overflow.mjs','listen.mjs','looks.mjs','commonplace.mjs','links.mjs','trashbin.mjs'];
 const jobs=Math.max(1,Math.floor(Number(process.env.TEST_JOBS))||4),live=jobs===1;
 const timesFile=join(here,'times.json'); // committed, so GitHub's shards balance too
 let last={};try{last=JSON.parse(readFileSync(timesFile,'utf8'));}catch{}
@@ -134,12 +140,12 @@ const sel=(...f)=>f.map(x=>x+'.mjs');
 const covers=[
   ['app.js','*'],['index.html','*'],['tests/browser/lib.mjs','*'],['tests/browser/run.mjs','*'],
   ['parse.js',sel('linkimport','kindle','paste','smoke','commonplace')],
-  ['store.js',sel('smoke','trash','shelves','commonplace','migrate')],
+  ['store.js',sel('smoke','trash','shelves','commonplace','migrate','trashbin')],
   ['vocab.js',sel('words','wordcard','wordsheet','study','progress','sort','notesheet','join','undo')],
   ['sw.js',sel('smoke')],['manifest.webmanifest',sel('smoke')],
   ['config.js',sel('setup','signin','paste')],
   ['textures/',sel('looks')],
-  ['styles.css',sel('overflow','looks','wordbox','notesheet','wordsheet','fastscroll','grid','shelves','colours','length','progress')],
+  ['styles.css',sel('overflow','looks','wordbox','notesheet','wordsheet','fastscroll','grid','shelves','colours','length','progress','trashbin')],
   ['legacy/app-artifact.html',sel('migrate')],
   ['legacy/test-fixture-rich-paste.html',sel('smoke','notebook','join','undo','words','wordcard','wordbox','notesheet','wordsheet','sort','paste','signin','setup','study')],
   ['tests/fixtures/kindle-notebook.html',sel('kindle','grid','colours','overflow','shelves','shelf')],
