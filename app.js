@@ -123,14 +123,22 @@ function show(view){
   ['#bar','#rail','#scrub','#reader'].forEach(s=>$(s).classList.toggle('hidden',view!=='reader'));
   hideTool();closeDrawers();lsStop(); // leaving the reader, opening another book or signing out stops Listen
 }
-async function goShelf(){
+// Addresses: the root for the shelf, ?shelf=<id> for one shelf alone, ?book=<id> while reading (ids are base-36 or
+// 's'+base-36, encoded anyway). Opening a book pushes its address, so the browser's Back and Forward move between the
+// shelf and a book (popstate, below); a book pushed from the shelf is marked, and the reader's own back button then
+// steps Back instead of piling up entries. keepUrl: the address already says where we are (popstate).
+let shelfOnly=null; // the id of the shelf shown alone (?shelf=), else null
+const appUrl=(k,id)=>location.pathname+(k?'?'+k+'='+encodeURIComponent(id):'');
+const shelfUrl=()=>appUrl(shelfOnly&&'shelf',shelfOnly);
+const fullUrl=(k,id)=>location.origin+appUrl(k,id);
+async function goShelf(keepUrl){
   saveCards(); // an open note box or word card is saved, as by a tap outside
   if(DOC){ST.pos=scrollY;await saveState(true);}
   resetFind();
   DOC=null;ST=null;HL=[];show('shelf');ls.set('last',null);renderShelf();window.scrollTo(0,0);
-  if(location.hash) history.replaceState(null,'',location.pathname+location.search);
+  if(keepUrl!==true) history.replaceState(null,'',shelfUrl());
 }
-$('#bHome').onclick=goShelf;
+$('#bHome').onclick=()=>{if(history.state&&history.state.own==='shelf-book') history.back(); else goShelf();};
 
 /* ================= shelf ================= */
 // Category shelves (Arrange by Shelf), one per book. The list ([{id, name}] in order) is settings:app's `shelves`; until
@@ -182,6 +190,8 @@ function renderShelf(){
     return;
   }
   const list=filtered();
+  if(shelfOnly&&!shelves().some(x=>x.id===shelfOnly)){shelfOnly=null;history.replaceState(null,'',shelfUrl());} // its shelf was deleted
+  if(shelfOnly){$('#ctrl').classList.add('hidden');body.innerHTML=shelfOnlyHTML(list);return;}
   if(!list.length){body.innerHTML=`<div class="empty">Nothing on the shelf matches “${esc($('#q').value)}”.</div>`;return;}
   if(prefs.view==='list'){
     const cols=[['title','Title'],['author','Author'],['shelf','Shelf'],['written','Written'],['words','Length'],['added','Added'],['progress','Progress'],['hl','Highlights']];
@@ -207,6 +217,14 @@ function renderShelf(){
   const ord=[...groups.entries()].sort((a,b)=>{const A=a[1].k,B=b[1].k;if(prefs.group==='author'||prefs.group==='title') return A<B?-1:A>B?1:0; return B-A;});
   const inner=m=>prefs.group==='added'?-m.added:prefs.group==='written'?-(+(m.writtenSort||'0').replace(/-/g,'')):-(+(m.writtenSort||'0').replace(/-/g,''));
   body.innerHTML=ord.map(([label,g])=>`<section class="shelf-row"><h3 class="shelf-label">${esc(label)}<small>${g.items.length}</small></h3><div class="books">${g.items.sort(prefs.group==='title'?(a,b)=>sortTitle(a).localeCompare(sortTitle(b)):(a,b)=>inner(a)-inner(b)).map(bookHTML).join('')}</div><div class="plank"></div></section>`).join('');
+}
+// A shelf link (?shelf=): that shelf alone, in the Shelves layout whatever the view, with a way back to all shelves.
+// Its name opens the same dialog (rename, Copy link); nothing drags here.
+function shelfOnlyHTML(list){
+  const s=shelves().find(x=>x.id===shelfOnly),q=$('#q').value.trim(),l=list.filter(m=>shelfOf(m)===shelfOnly).sort((a,b)=>b.added-a.added);
+  return `<button class="btn ghost so-back" data-all-shelves>← All shelves</button><section class="shelf-row so" data-shelf="${esc(s.id)}"><h3 class="shelf-label">`+
+    `<button class="sl-name" data-shelf-edit="${esc(s.id)}" aria-label="${esc(s.name)}: rename, copy link or delete">${esc(s.name)}</button>${l.length?`<small>${l.length}</small>`:''}</h3>`+
+    `<div class="books">${l.length?l.map(bookHTML).join(''):`<p class="sl-hint">${q?`Nothing on this shelf matches “${esc(q)}”.`:'No books on this shelf yet.'}</p>`}</div><div class="plank"></div></section>`;
 }
 // Arranged by shelf: Unsorted first while it holds books (a new shelf's books are in view), then every shelf in order.
 // A collapsed shelf is a slim strip, its name and count on a bare board, and still takes a dropped book. While
@@ -255,6 +273,7 @@ $('#shelf').addEventListener('click',e=>{
   const o=e.target.closest('[data-open]'); if(o){openBook(o.dataset.open);return;}
   const ed=e.target.closest('[data-edit]'); if(ed){openDetails(ed.dataset.edit);return;}
   if(e.target.closest('[data-add]')){resumeImport();return;}
+  if(e.target.closest('[data-all-shelves]')){shelfOnly=null;history.pushState({},'',appUrl());renderShelf();window.scrollTo(0,0);return;}
   const ti=e.target.closest('[data-tile]'); if(ti){pickTile(ti.dataset.tile);return;}
   const fo=e.target.closest('[data-fold]'); if(fo){foldShelf(fo.dataset.fold,fo);return;}
   const se=e.target.closest('[data-shelf-edit]'); if(se){openShelf(se.dataset.shelfEdit);return;}
@@ -288,7 +307,7 @@ const shErr=m=>{$('#shErr').textContent=m||'';$('#shErr').classList.toggle('hidd
 function openShelf(id){
   const s=shelves().find(x=>x.id===id);shId=s?id:null;
   $('#shH').textContent=s?'Shelf':'New shelf';$('#shName').value=s?s.name:'';$('#shSave').textContent=s?'Save':'Add shelf';
-  ['#shSub','#shMove','#shDel'].forEach(x=>$(x).classList.toggle('hidden',!s));shErr('');shMoves();shWas=$('#shName').value;openModal('#shelfM');
+  ['#shSub','#shMove','#shLink','#shDel'].forEach(x=>$(x).classList.toggle('hidden',!s));shErr('');shMoves();shWas=$('#shName').value;openModal('#shelfM');
   if(!s) $('#shName').focus();
 }
 function shMoves(){const l=shelves(),i=l.findIndex(s=>s.id===shId);$('#shUp').disabled=i<=0;$('#shDown').disabled=i<0||i===l.length-1;}
@@ -304,6 +323,7 @@ $('#shSave').onclick=()=>{
   const id='s'+Date.now().toString(36)+Math.random().toString(36).slice(2,5);saveShelves([...l,{id,name}]);
   const row=document.querySelector(`#shelfBody [data-shelf="${id}"]`);if(row) row.scrollIntoView({block:'nearest',behavior:'smooth'});
 };
+$('#shCopy').onclick=()=>{if(shId) copyText(fullUrl('shelf',shId),'Link copied');};
 $('#shName').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('#shSave').click();}});
 // nothing is lost (the books go to Unsorted), so a second tap instead of a typed "yes". The shelf goes to the Trash
 // with its place; its books keep its id, so Undo or Restore puts it back there and they show on it again.
@@ -319,7 +339,7 @@ $('#shDel').onclick=e=>{
 // events: preventing touchmove is what stops iOS scrolling.
 // In the Grid view a cover in the tray drags onto a shelf's tile (or ← Unsorted) the same way.
 let DRAG=null,dragClick=false;
-const dragOn=()=>prefs.view==='grid'||prefs.group==='shelf'&&prefs.view==='shelves';
+const dragOn=()=>!shelfOnly&&(prefs.view==='grid'||prefs.group==='shelf'&&prefs.view==='shelves');
 // el: a cover, or a shelf's name (not while searching, when some shelves are hidden). src fades; look is what's lifted.
 function dragStart(el,x,y,touch,pid){
   let d;
@@ -691,11 +711,13 @@ $('#dRemove').onclick=async e=>{
   await DB.del('meta:'+id);META=META.filter(x=>x.id!==id);
   closeModal('#detM');movedToTrash(tr);if(open) goShelf(); else renderShelf();
 };
+$('#dCopyLink').onclick=()=>{if(detId) copyText(fullUrl('book',detId),'Link copied');};
 $('#barTitle').onclick=()=>DOC&&openDetails(DOC.id);
 
 /* ================= reader ================= */
 let blockIndex={},order={},secOf={};
 async function openBook(id,opts){
+  const fromShelf=onShelf(),nav=opts&&opts.nav;
   $('#busy').classList.remove('hidden');
   const d=await DB.get('doc:'+id);
   if(!d){$('#busy').classList.add('hidden');toast("Couldn't find that text");return;}
@@ -705,8 +727,13 @@ async function openBook(id,opts){
   DOC=d;ST=st;ST.done=ST.done||[];HL=ST.hl||[];ST.opened=Date.now();landSeen=false;lastTick=Date.now();
   show('reader');buildReader();$('#busy').classList.add('hidden');
   ls.set('last',id);
+  if(nav!=='none'&&new URLSearchParams(location.search).get('book')!==id){
+    if(nav==='replace') history.replaceState(null,'',appUrl('book',id));
+    else history.pushState({own:fromShelf?'shelf-book':'book'},'',appUrl('book',id));
+  }
   const h=opts&&opts.hl&&HL.find(x=>x.id===opts.hl);
-  requestAnimationFrame(()=>{if(h)jumpTo(h);else window.scrollTo(0,ST.pos||0);lastH=0;onScroll();});
+  requestAnimationFrame(()=>{if(!DOC||DOC.id!==id) return; // Back before the first frame
+    if(h)jumpTo(h);else window.scrollTo(0,ST.pos||0);lastH=0;onScroll();});
   saveState();
 }
 function inlineHTML(b,plain){
@@ -2816,8 +2843,10 @@ async function start(store){
   SETTINGS=(await DB.get('settings:app'))||{};syDirty=false;
   purgeTrash();
   const last=ls.get('last',null);
+  shelfOnly=null; // a book or shelf link from another account or session isn't kept
+  if(!incoming&&/[?&](book|shelf)=/.test(location.search)) history.replaceState(null,'',location.pathname);
   if(incoming){show('shelf');renderShelf();runIncoming();}
-  else if(last&&META.find(m=>m.id===last)) openBook(last); else {show('shelf');renderShelf();}
+  else if(last&&META.find(m=>m.id===last)) openBook(last,{nav:'replace'}); else {show('shelf');renderShelf();}
 }
 const startLocal=()=>start(makeLocal({onError:()=>toast('Storage is full — some changes may not be saved')}));
 function startCloud(user){
@@ -2885,11 +2914,12 @@ $('#signOut').onclick=signOut;
 /* ================= deep links: ?add=, ?url=, ?text= (iOS Shortcut, Android share), ?study=1 ================= */
 function readDeepLink(){
   const raw=new URLSearchParams(location.search);const v=raw.get('add')||raw.get('url')||raw.get('text')||'';
-  if(!v.trim()){if(raw.has('study'))incoming={study:true};return;}
+  if(!v.trim()){if(raw.has('study'))incoming={study:true};else if(raw.get('book')||raw.get('shelf'))incoming={route:true};return;}
   const url=firstUrl(v);incoming=url?{url}:{text:v};
 }
 async function runIncoming(){
   const x=incoming;incoming=null;if(!x) return;
+  if(x.route){await applyRoute();return;} // the address stays, as it's the page's own
   const q=new URLSearchParams(location.search);['add','url','text','title','study'].forEach(k=>q.delete(k));
   history.replaceState(null,'',location.pathname+(q.toString()?'?'+q:'')+location.hash);
   if(x.study){openStudy();return;}
@@ -2899,6 +2929,31 @@ async function runIncoming(){
 // A link fetched in a fresh Add dialog and its book added straight away (a deep link, the shelf's Paste); an error
 // stays in the dialog.
 async function addLink(url){openImport();$('#link').value=url;if(await importLink(url)) $('#impGo').click();}
+
+/* ================= direct links: ?book=<id>, ?shelf=<id>, and the browser's Back and Forward ================= */
+// The address bar says where we are: apply it. A removed book, a shelf that's gone or another account's link says so
+// and shows the shelf. It runs for a link at boot (after sign-in, as the address stays until then) and on popstate.
+async function applyRoute(){
+  const q=new URLSearchParams(location.search),b=q.get('book');let s=q.get('shelf');
+  if(b){
+    if(DOC&&DOC.id===b) return;
+    if(META.some(m=>m.id===b)) await openBook(b,{nav:'none'});
+    else toast("That book isn’t on your shelf");
+    if(DOC&&DOC.id===b) return;
+    history.replaceState(null,'',shelfUrl());
+    if(DOC) await goShelf(true); else if(onShelf()) renderShelf();
+    return;
+  }
+  if(s&&!shelves().some(x=>x.id===s)){toast("That shelf isn’t on your shelf");s=null;history.replaceState(null,'',location.pathname);}
+  shelfOnly=s||null;
+  if(DOC) await goShelf(true); else if(onShelf()) renderShelf();
+}
+// Back or Forward with a dialog open closes it first (as Escape does: Details saves), then moves.
+addEventListener('popstate',()=>{
+  if(!DB) return;
+  document.querySelectorAll('.modal:not(.hidden)').forEach(dismiss);
+  applyRoute();
+});
 
 /* ================= keep changes when the tab is hidden or closed ================= */
 function persist(){syFlush();(async()=>{if(DOC&&ST){ST.pos=scrollY;await saveState(true);}if(DB) await DB.flush();})();}
