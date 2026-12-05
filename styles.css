@@ -206,7 +206,7 @@ body.dragging,body.dragging *{cursor:grabbing!important;-webkit-user-select:none
 .tbl tbody tr:hover td{background:color-mix(in srgb,var(--sea) 6%,transparent)}
 .tbl .tt{display:flex;align-items:center;gap:.7rem;font:600 1.08rem/1.25 var(--display)}
 .tbl .tt i{width:12px;height:18px;border-radius:2px 4px 4px 2px;flex:none}
-.tbl .tt i.nb,.g-mini.nb{background:repeating-linear-gradient(180deg,transparent 0 3px,rgba(74,110,165,.45) 3px 4px) #F5EFDF;box-shadow:inset 0 0 0 1px rgba(60,45,25,.3)}
+.tbl .tt i.nb,.g-mini.nb,.lib-b>i.nb{background:repeating-linear-gradient(180deg,transparent 0 3px,rgba(74,110,165,.45) 3px 4px) #F5EFDF;box-shadow:inset 0 0 0 1px rgba(60,45,25,.3)}
 .tbl .mut{color:var(--muted)}
 .tbl .c-words{white-space:nowrap}
 .pbar{display:inline-block;width:70px;height:6px;border-radius:9px;background:var(--rule);vertical-align:middle;margin-right:.4rem;overflow:hidden}
@@ -219,6 +219,18 @@ body.dragging,body.dragging *{cursor:grabbing!important;-webkit-user-select:none
    four columns still don't fit (320 px, long words), the table scrolls in its own box, not the page */
 .tbl .tt{overflow-wrap:anywhere;min-width:7rem}
 #shelfBody:has(>.tbl){overflow-x:auto}
+/* searching the library: one list of books, ranked, each with up to two snippets drawn as the in-book search's hits */
+.lib-sum{font:400 1.05rem var(--display);color:var(--muted);margin:0 0 .9rem;min-height:1.5em}
+.lib-list{max-width:48rem}
+.lib-r{background:var(--sheet);border:1.5px solid var(--rule);border-radius:18px;padding:.3rem;margin-bottom:.8rem}
+.lib-b{display:grid;grid-template-columns:auto minmax(0,1fr);gap:.1rem .8rem;align-items:center;width:100%;border:0;background:transparent;text-align:left;padding:.55rem .7rem;border-radius:14px;color:var(--ink);cursor:pointer}
+.lib-b:hover,.lib-hit:hover{background:color-mix(in srgb,var(--sea) 6%,transparent)}
+.lib-b>i{grid-row:span 2;width:20px;height:30px;border-radius:2px 5px 5px 2px;box-shadow:inset 3px 0 0 rgba(0,0,0,.18)}
+.lib-t{font:600 1.2rem/1.25 var(--display);overflow-wrap:anywhere}
+.lib-a{font:400 .85rem/1.4 var(--ui);color:var(--muted);overflow-wrap:anywhere}
+.lib-n{color:var(--sea);font-weight:600}
+.lib-b b{font-weight:inherit;background:var(--findT);border-radius:3px;padding:0 .08em}
+.lib-hit{font-size:1rem;overflow-wrap:anywhere}
 
 /* ================= MODALS ================= */
 .modal{position:fixed;inset:0;z-index:100;display:grid;place-items:center;padding:1rem;background:rgba(30,20,12,.45)}
