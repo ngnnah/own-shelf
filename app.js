@@ -177,8 +177,9 @@ function bookHTML(m){
 }
 function renderShelf(){
   const all=META;
-  const hl=all.reduce((a,m)=>a+m.hl,0), fin=all.filter(m=>m.finished).length;
-  $('#stats').innerHTML=all.length?`<b>${all.length}</b> ${all.length===1?'text':'texts'} · <b>${hl}</b> highlights · <b>${fin}</b> finished`:'Nothing here yet';
+  const shown=shelfOnly&&shelves().some(x=>x.id===shelfOnly)?all.filter(m=>shelfOf(m)===shelfOnly):all; // a shelf shown alone counts its own books
+  const hl=shown.reduce((a,m)=>a+m.hl,0), fin=shown.filter(m=>m.finished).length;
+  $('#stats').innerHTML=all.length?`<b>${shown.length}</b> ${shown.length===1?'text':'texts'} · <b>${hl}</b> highlights · <b>${fin}</b> finished`:'Nothing here yet';
   $('#ctrl').classList.toggle('hidden',!all.length);
   const cont=[...all].filter(m=>!m.finished&&m.progress>0.01).sort((a,b)=>b.opened-a.opened)[0];
   $('#contWrap').innerHTML=cont?`<div class="cont"><span class="cv" style="background:${cover(cont.id)[0]}"></span><div class="ct"><small>Continue reading</small><b>${esc(cont.title)}</b><span>${Math.round(cont.progress*100)}%${cont.words?` · about ${Math.max(1,Math.round(cont.words*(1-cont.progress)/230))} min left`:''}</span></div><button class="btn" data-open="${cont.id}">Continue</button></div>`:'';

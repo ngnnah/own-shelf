@@ -55,6 +55,7 @@ await t.run(async()=>{
   await settle();
   await page.goto(t.base+'?shelf=travel',{waitUntil:'networkidle0'});await onShelf();
   ok('?shelf= shows that shelf alone, with its book',(await rowsOn()).join()==='travel'&&(await page.$$('#shelfBody .book')).length===1&&(await t.text('#shelfBody')).includes('Salt and Sails'));
+  ok('the count under "Your shelf" counts that shelf only',/^1 text ·/.test((await t.text('#stats')).trim()));
   ok('the arrange and view controls are hidden, and a way back to all shelves shows',!(await vis('#ctrl'))&&(await vis('#shelfBody .so-back')));
   await t.shot('shelf-390');
   await page.click('[data-shelf-edit="travel"]');await page.waitForSelector('#shelfM:not(.hidden)');
