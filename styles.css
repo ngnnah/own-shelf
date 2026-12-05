@@ -811,11 +811,26 @@ body.focus .hp.ls-block{opacity:1}
 @media (max-width:440px){.bar-in .ib{padding-left:.3rem;padding-right:.3rem}}
 @media (max-width:360px){.bar-in .ib{padding-left:.16rem;padding-right:.16rem}.bar-in .home{padding-left:.55rem;padding-right:.7rem}}
 /* ===== Commonplace: the tab and its list (New entry, Paste, chips, months, cards) ===== */
-.cp-card{display:block;padding:.8rem 1rem;margin:.6rem 0;background:var(--sheet);border:1px solid var(--rule);border-radius:12px;cursor:pointer;overflow-wrap:anywhere}
+.cp-wrap{position:relative;margin:.6rem 0;border-radius:12px;overflow:hidden}
+.cp-card{position:relative;display:block;padding:.8rem 1rem;background:var(--sheet);border:1px solid var(--rule);border-radius:12px;cursor:pointer;overflow-wrap:anywhere;touch-action:pan-y;transition:transform .2s ease}
+.cp-card:focus-visible{outline-offset:-3px}
+.cp-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:.35rem}
+.cp-head .cp-day{margin:0}
+.cp-dots{font:700 1.3rem/1 var(--ui);background:none;border:0;color:var(--muted);cursor:pointer;padding:.15rem .5rem;margin:-.3rem -.5rem -.3rem 0;border-radius:8px;opacity:0}
+.cp-card:hover .cp-dots,.cp-dots:focus-visible,.cp-wrap.open .cp-dots{opacity:1}
+@media (hover:none){.cp-card:not(:focus-within) .cp-dots:not(:focus-visible){opacity:0}}
+.cp-acts{position:absolute;top:0;right:0;bottom:0;display:flex;width:max(0px,var(--dx,0px));visibility:hidden;border-radius:0 12px 12px 0;overflow:hidden}
+.cp-wrap.open .cp-acts{visibility:visible}
+.cp-act{flex:0 0 4.5rem;border:0;font:600 .88rem var(--ui);color:var(--sheet);background:var(--ink);cursor:pointer;padding:0}
+.cp-act.copy{background:var(--sea)}
+.cp-act.del{background:var(--buoy);flex:1 0 4.5rem}
+.cp-act:focus-visible{outline:2px solid var(--sheet);outline-offset:-4px}
+.cp-wrap.drag .cp-card{transition:none}
+@media (prefers-reduced-motion:reduce){.cp-card{transition:none}}
 .cp-top{display:flex;gap:.6rem;flex-wrap:wrap;margin:.2rem 0 .9rem}
 #cpList .cgh{margin:1.4rem 0 .5rem}
 #cpList .cgh:first-child{margin-top:.2rem}
-.cp-day{font:600 .78rem var(--ui);color:var(--muted);margin-bottom:.35rem;letter-spacing:.02em}
+.cp-day{font:600 .78rem var(--ui);color:var(--muted);letter-spacing:.02em}
 .cp-text{overflow:hidden}
 .cp-text:not(.open){max-height:14rem}
 .cp-text .hp{font-size:1.05rem;margin:0 0 .7em}
