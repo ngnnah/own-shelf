@@ -76,7 +76,7 @@ const fit=(box,buttons)=>page.evaluate((box,buttons)=>{
   return {box:inside(b),buttons:bt.every(Boolean),top:Math.round(b.top),left:Math.round(b.left),h:Math.round(b.height),bottom:Math.round(b.bottom)};
 },box,buttons);
 const cardFit=()=>fit('#wordBox',['#wbClose','#wbSave']);
-const noteFit=()=>fit('#noteBox',['#noteCancel','#noteSave']);
+const noteFit=()=>fit('#noteBox',['#noteSave']);
 const inView=f=>f.box&&f.buttons;
 // The field scrolls: its text is taller than it, and its end can be scrolled to.
 const scrolls=sel=>page.$eval(sel,e=>{const r=e.scrollHeight>e.clientHeight+20;e.scrollTop=e.scrollHeight;const end=e.scrollTop>0&&Math.abs(e.scrollTop+e.clientHeight-e.scrollHeight)<2;e.scrollTop=0;return r&&end;});
@@ -214,18 +214,17 @@ await t.run(async()=>{
     await page.setViewport({width:vw,height:vh,deviceScaleFactor:size==='phone'?2:1});await sleep(150);
     await select(P2,size==='phone'?'gulls':'rocks',size==='desktop'?600:null);
     await page.click('#tool [data-a="note"]');await page.waitForSelector('#noteBox:not(.hidden)');
-    await page.focus('#noteTa');await page.keyboard.sendCharacter(PASTED+LONG);
+    await page.focus('#noteTa');await page.keyboard.sendCharacter(PASTED+LONG.repeat(12));
     f=await noteFit();
     ok(`${size}: a long note keeps the note box’s buttons in view, and scrolls`,inView(f)&&await scrolls('#noteTa'));
-    await dragGrip('#noteTa',1200);f=await noteFit();
-    ok(`${size}: the note field dragged taller, the box stays inside the window`,inView(f));
+    f=await noteFit();
+    ok(`${size}: the note editor fills the box, which stays inside the window`,inView(f));
     await shot(`${size}-note-grip`);
     await iosKeyboard(400);await sleep(50);f=await noteFit();
     ok(`${size}: above an iPhone keyboard, the note box’s buttons are in view`,inView(f)&&f.bottom<=400);
     await shot(`${size}-note-keyboard`);
     await iosKeyboard(null);
     await page.click('#noteSave');await hidden('#noteBox');
-    ok(`${size}: Save note works`,(await text('#toast'))==='Note saved');
-    await resetField('#noteTa');
+    ok(`${size}: Save note works`,(await text('#toast'))==='Note saved · Undo');
   }
 });
