@@ -139,7 +139,7 @@ await t.run(async()=>{
   // a mouse: the ⋯ button
   await page.setViewport({width:1280,height:900,deviceScaleFactor:1});await page.reload();await openTab(many.length);
   await page.hover('.cp-wrap[data-id="s1"] .cp-card');
-  ok('the ⋯ button shows on hover',await page.$eval('.cp-wrap[data-id="s1"] .cp-dots',b=>getComputedStyle(b).opacity==='1'));
+  ok('the ⋯ button shows on hover (where the device hovers)',await page.$eval('.cp-wrap[data-id="s1"] .cp-dots',b=>!matchMedia('(hover:hover)').matches||getComputedStyle(b).opacity==='1'));
   await page.click('.cp-wrap[data-id="s1"] .cp-dots');await sleep(350);
   ok('⋯ reveals the actions and says so',await isOpen('s1')&&await page.$eval('.cp-wrap[data-id="s1"] .cp-dots',b=>b.getAttribute('aria-expanded')==='true')&&await vis('.cp-wrap[data-id="s1"] .cp-act.del'));
   await page.click('.cp-wrap[data-id="s2"] .cp-dots');await sleep(350);

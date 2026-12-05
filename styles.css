@@ -817,8 +817,8 @@ body.focus .hp.ls-block{opacity:1}
 .cp-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:.35rem}
 .cp-head .cp-day{margin:0}
 .cp-dots{font:700 1.3rem/1 var(--ui);background:none;border:0;color:var(--muted);cursor:pointer;padding:.15rem .5rem;margin:-.3rem -.5rem -.3rem 0;border-radius:8px;opacity:0}
-.cp-card:hover .cp-dots,.cp-dots:focus-visible,.cp-wrap.open .cp-dots{opacity:1}
-@media (hover:none){.cp-card:not(:focus-within) .cp-dots:not(:focus-visible){opacity:0}}
+.cp-dots:focus-visible,.cp-wrap.open .cp-dots{opacity:1}
+@media (hover:hover){.cp-card:hover .cp-dots{opacity:1}} /* not on a touch screen, where :hover sticks to the last tap */
 .cp-acts{position:absolute;top:0;right:0;bottom:0;display:flex;width:max(0px,var(--dx,0px));visibility:hidden;border-radius:0 12px 12px 0;overflow:hidden}
 .cp-wrap.open .cp-acts{visibility:visible}
 .cp-act{flex:0 0 4.5rem;border:0;font:600 .88rem var(--ui);color:var(--sheet);background:var(--ink);cursor:pointer;padding:0}
