@@ -199,8 +199,8 @@ export async function exportShelf(db, metas, shelves, studyLog) {
   return { app: 'upwind', version: 1, exported: new Date().toISOString(), books, words, entries, ...(shelves ? { shelves } : {}), ...(studyLog ? { studyLog } : {}) };
 }
 
-// Adds books that aren't on the shelf yet. For books already there, adds the
-// backup's highlights whose ids are missing and leaves everything else alone.
+// Adds books that aren't on the shelf yet (one in the Trash comes back with its stored content and state). For books
+// already there, adds the backup's highlights whose ids are missing and leaves everything else alone.
 // metaFor(doc, state) builds the shelf entry, so it always matches the content.
 // shelves: this shelf's current list. The backup's shelves missing by id join its end. A shelf never arranged (no
 // list in settings:app) takes the backup's names and order instead, plus those of its own shelves that hold books
@@ -228,8 +228,18 @@ export async function importShelf(db, data, existing, metaFor, shelves = []) {
     const id = b && b.doc && (b.doc.id || (b.meta && b.meta.id));
     if (!id || !Array.isArray(b.doc.blocks)) continue;
     if (!have.has(id)) {
-      const doc = { ...b.doc, id }, state = { hl: [], pos: 0, maxP: 0, done: [], ...(b.state || {}) };
-      await db.put('doc:' + id, doc); await db.put('state:' + id, state);
+      // Not on the shelf. A book in the Trash (only its shelf entry is gone) keeps its stored content and state, which
+      // may be newer than the backup's, and gains the backup's highlights missing by id; its content isn't written again.
+      const kept = await db.get('state:' + id), stored = kept && await db.get('doc:' + id);
+      let doc, state;
+      if (stored) {
+        doc = stored; state = { ...kept, hl: kept.hl || [] };
+        const ids = new Set(state.hl.map(h => h.id)), extra = ((b.state && b.state.hl) || []).filter(h => h && h.id && !ids.has(h.id));
+        if (extra.length) { state.hl = state.hl.concat(extra); await db.put('state:' + id, state); }
+      } else {
+        doc = { ...b.doc, id }; state = { hl: [], pos: 0, maxP: 0, done: [], ...(b.state || {}) };
+        await db.put('doc:' + id, doc); await db.put('state:' + id, state);
+      }
       const meta = metaFor(doc, state); await db.put('meta:' + id, meta);
       have.add(id); res.metas.push(meta); res.added++;
       continue;

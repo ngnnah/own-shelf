@@ -218,6 +218,33 @@ const errs=[];
   const E=makeLocal();await E.open();
   ok('restore: skips shelves without an id or name',(await importShelf(E,bad,[],metaFor,[])).shelves.length===2);
 }
+// a shelf deleted with its books (the shelf off the list; each book's shelf entry gone, its content and state kept, as
+// the Trash holds them), then the same backup restored: every book back on that shelf, nothing newer lost, no content
+// written again
+{
+  const metaFor=(d,s)=>({id:d.id,title:d.title,added:d.added,shelf:s.shelf||'',hl:(s.hl||[]).length});
+  const A=makeLocal();await A.open();const list=[{id:'travel',name:'Travel'},{id:'love',name:'Love Unseen'}];await A.put('settings:app',{shelves:list});
+  const ids=Array.from({length:15},(_,i)=>'L'+String(i).padStart(2,'0'));
+  for(const [i,id] of ids.entries()){const d={id,title:'Letter '+i,added:1e12+i,blocks:[{t:'p',id:'b0',text:'hi'}],sections:[]},st={hl:i===0?[{id:'h1'}]:[],shelf:'love'};await A.put('doc:'+id,d);await A.put('state:'+id,st);await A.put('meta:'+id,metaFor(d,st));}
+  const bk=JSON.parse(JSON.stringify(await exportShelf(A,null,list)));
+  await A.put('settings:app',{shelves:[list[0]]});for(const id of ids) await A.del('meta:'+id); // deleted with its books
+  const s0=await A.get('state:L00');s0.hl.push({id:'h2',note:'after the backup'});await A.put('state:L00',s0);
+  let docPuts=0;const put=A.put;A.put=(k,v)=>{if(k.startsWith('doc:'))docPuts++;return put(k,v);};
+  const r=await importShelf(A,bk,await A.all('meta:'),metaFor,[list[0]]);
+  const metas=(await A.all('meta:')).filter(m=>m.shelf==='love').sort((a,b)=>b.added-a.added);
+  ok('restore: books in the Trash all come back, counted as added',r.added===15&&r.metas.length===15&&metas.length===15);
+  ok('restore: … on their shelf, which is back on the list',(await A.get('settings:app')).shelves.map(s=>s.name).join()==='Travel,Love Unseen'&&r.shelves.length===2);
+  ok('restore: … in their order (newest added first)',metas.map(m=>m.title).join()===ids.map((_,i)=>'Letter '+i).reverse().join());
+  ok('restore: a book in the Trash keeps a highlight made after the backup',(await A.get('state:L00')).hl.map(h=>h.id).join()==='h1,h2'&&(await A.get('meta:L00')).hl===2);
+  ok('restore: … and its content isn\'t written again',docPuts===0);
+  const r2=await importShelf(A,bk,await A.all('meta:'),metaFor,(await A.get('settings:app')).shelves);
+  ok('restore: then again adds nothing',r2.added===0&&r2.merged===0&&!r2.shelves);
+  // a highlight the backup has and the stored state lost joins it
+  await A.del('meta:L01');const s1=await A.get('state:L01');await A.put('state:L01',{...s1,hl:[]});
+  const bk1=JSON.parse(JSON.stringify(bk));bk1.books.find(b=>b.doc.id==='L01').state.hl=[{id:'h7'}];
+  await importShelf(A,bk1,await A.all('meta:'),metaFor,(await A.get('settings:app')).shelves);
+  ok('restore: a book in the Trash gains the backup\'s missing highlights',(await A.get('state:L01')).hl.map(h=>h.id).join()==='h7'&&(await A.get('meta:L01')).shelf==='love');
+}
 // cloud: a backup's shelves restore into settings/app, which Firestore takes (no arrays in arrays)
 {
   const F=fakeFirestore();const C=makeCloud(F.fs,{},'u1',{onError:e=>errs.push(e),delay:10000});

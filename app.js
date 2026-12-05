@@ -122,6 +122,7 @@ function show(view){
   $('#study').classList.toggle('hidden',view!=='study');
   ['#bar','#rail','#scrub','#reader'].forEach(s=>$(s).classList.toggle('hidden',view!=='reader'));
   hideTool();closeDrawers();lsStop(); // leaving the reader, opening another book or signing out stops Listen
+  if(view!=='shelf'){endPick();binMenuClose();} // select mode and the bin's menu end with the shelf
 }
 async function goShelf(){
   saveCards(); // an open note box or word card is saved, as by a tap outside
@@ -288,7 +289,7 @@ const shErr=m=>{$('#shErr').textContent=m||'';$('#shErr').classList.toggle('hidd
 function openShelf(id){
   const s=shelves().find(x=>x.id===id);shId=s?id:null;
   $('#shH').textContent=s?'Shelf':'New shelf';$('#shName').value=s?s.name:'';$('#shSave').textContent=s?'Save':'Add shelf';
-  ['#shSub','#shMove','#shDel'].forEach(x=>$(x).classList.toggle('hidden',!s));shErr('');shMoves();shWas=$('#shName').value;openModal('#shelfM');
+  ['#shSub','#shMove','#shDel'].forEach(x=>$(x).classList.toggle('hidden',!s));$('#shDelPick').classList.add('hidden');shErr('');shMoves();shWas=$('#shName').value;openModal('#shelfM');
   if(!s) $('#shName').focus();
 }
 function shMoves(){const l=shelves(),i=l.findIndex(s=>s.id===shId);$('#shUp').disabled=i<=0;$('#shDown').disabled=i<0||i===l.length-1;}
@@ -307,9 +308,23 @@ $('#shSave').onclick=()=>{
 $('#shName').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('#shSave').click();}});
 // nothing is lost (the books go to Unsorted), so a second tap instead of a typed "yes". The shelf goes to the Trash
 // with its place; its books keep its id, so Undo or Restore puts it back there and they show on it again.
+// The first tap also offers, for a shelf that holds books, to move them to the Trash with it (#shDelAll).
 $('#shDel').onclick=e=>{
-  const l=shelves(),s=l.find(x=>x.id===shId);if(!s||!armed(e.currentTarget,'Tap again to delete')) return;
+  const l=shelves(),s=l.find(x=>x.id===shId),n=s?META.filter(m=>shelfOf(m)===s.id).length:0;if(!s) return;
+  if(!armed(e.currentTarget,'Tap again to delete')){
+    if(n){$('#shDelText').textContent=`Its ${plural(n,'book')} go${n===1?'es':''} to Unsorted. Or delete ${n===1?'it':'them'} too:`;$('#shDelAll').textContent=`Delete shelf and ${plural(n,'book')}`;$('#shDelPick').classList.remove('hidden');}
+    return;
+  }
   const tr=toTrash('shelf',{title:s.name,shelf:s,at:l.indexOf(s)});saveShelves(l.filter(x=>x!==s));closeModal('#shelfM');movedToTrash(tr);
+};
+// The shelf and its books to the Trash: one entry per book (each restorable alone) and the shelf's, which names them, so
+// its Undo or Restore brings them all back. Books with highlights: "yes" typed first.
+$('#shDelAll').onclick=async()=>{
+  const s=shelves().find(x=>x.id===shId);if(!s) return;
+  const ids=META.filter(m=>shelfOf(m)===s.id).map(m=>m.id),q=`${s.name} and its ${plural(ids.length,'book')}`;
+  const trs=await trashBooks(ids,{title:`Delete ${q}?`,label:'Delete shelf and books'});if(!trs) return;
+  const l=shelves(),tr=toTrash('shelf',{title:s.name,shelf:s,at:l.findIndex(x=>x.id===s.id),books:trs.map(x=>x.id)});
+  saveShelves(l.filter(x=>x.id!==s.id));closeModal('#shelfM');movedToTrash(tr,`Moved ${q} to Trash`);
 };
 
 // Dragging on the shelves (Arrange by Shelf, Shelves view): a cover onto another shelf, or a shelf by its name to
@@ -343,13 +358,13 @@ function lift(){
   // a book lifted from Grid's tray (smaller covers) stays its size: the ghost scales about its corner by the same ratio
   const k=r.width/g.getBoundingClientRect().width;if(!d.shelf&&k<.98){d.k=k;g.style.transformOrigin='0 0';}
   if(d.shelf){d.mark=document.createElement('div');d.mark.className='shelf-mark hidden';document.body.appendChild(d.mark);}
-  d.src.classList.add('lifted');document.body.classList.add('dragging');getSelection().removeAllRanges();
+  d.src.classList.add('lifted');document.body.classList.add('dragging');if(!d.shelf) document.body.classList.add('drag-book');getSelection().removeAllRanges(); // drag-book: the bin grows
   placeGhost();d.raf=requestAnimationFrame(dragScroll);
 }
 function placeGhost(){
   const d=DRAG;d.ghost.style.transform=`translate(${d.cx-d.dx}px,${d.cy-d.dy}px) rotate(${d.shelf?-1:-2}deg)${d.k?` scale(${d.k})`:''}`;
   if(d.shelf){placeMark();return;}
-  const el=document.elementFromPoint(d.cx,d.cy),row=el&&el.closest('#shelfBody :is(.shelf-row,.g-tile,.g-back)'),to=row&&row.dataset.shelf!==d.from?row:null;
+  const el=document.elementFromPoint(d.cx,d.cy),row=el&&el.closest('#shelfBody :is(.shelf-row,.g-tile,.g-back),#bin'),to=row&&row.dataset.shelf!==d.from?row:null;
   if(to!==d.over){if(d.over) d.over.classList.remove('drop');d.over=to;if(to) to.classList.add('drop');}
 }
 // A dragged shelf goes before the first named shelf whose middle is below the pointer, else last. d.order is the new
@@ -364,21 +379,21 @@ function placeMark(){
   const prev=at?at.previousElementSibling:named.at(-1),y=at?(prev?(box(prev).bottom+box(at).top)/2:box(at).top-6):box(prev).bottom+9,b=box($('#shelfBody'));
   Object.assign(d.mark.style,{left:b.left+'px',width:b.width+'px',top:Math.round(y-2)+'px'});
 }
-// up to 16 px a frame, faster the closer to the edge
+// up to 16 px a frame, faster the closer to the edge; not while over the bin, which sits in the bottom edge
 function dragScroll(){
   const d=DRAG;if(!d||!d.ghost) return;
-  const E=70,v=d.cy<E?d.cy-E:d.cy>innerHeight-E?d.cy-innerHeight+E:0;
+  const E=70,v=d.over&&d.over.id==='bin'?0:d.cy<E?d.cy-E:d.cy>innerHeight-E?d.cy-innerHeight+E:0;
   if(v){scrollBy(0,Math.round(16*Math.max(-1,Math.min(1,v/E))));placeGhost();}
   d.raf=requestAnimationFrame(dragScroll);
 }
 function dragStop(drop){
   const d=DRAG;DRAG=null;if(!d) return;clearTimeout(d.hold);if(!d.ghost) return;
-  cancelAnimationFrame(d.raf);d.ghost.remove();d.src.classList.remove('lifted');document.body.classList.remove('dragging');dragClick=true;
+  cancelAnimationFrame(d.raf);d.ghost.remove();d.src.classList.remove('lifted');document.body.classList.remove('dragging','drag-book');dragClick=true;
   if(d.mark){d.mark.remove();if(drop&&d.order) saveShelves(d.order);} // one write per drop
-  if(d.over){d.over.classList.remove('drop');if(drop) moveBook(d.id,d.over.dataset.shelf);}
+  if(d.over){d.over.classList.remove('drop');if(drop) d.over.id==='bin'?binDrop(d.id):moveBook(d.id,d.over.dataset.shelf);}
 }
 const shelfBody=$('#shelfBody');
-const grip=e=>e.target.closest('.cover,.sl-name');
+const grip=e=>!PICK&&e.target.closest('.cover,.sl-name'); // nothing drags in select mode
 shelfBody.addEventListener('pointerdown',e=>{const c=grip(e);if(c&&e.pointerType==='mouse'&&!e.button&&!DRAG&&dragOn()) dragStart(c,e.clientX,e.clientY,false);});
 addEventListener('pointermove',e=>{if(DRAG&&!DRAG.touch&&e.pointerType==='mouse'){if(e.buttons&1) dragTo(e.clientX,e.clientY); else dragStop(false);}}); // released outside the window: no drop
 addEventListener('pointerup',e=>{if(DRAG&&!DRAG.touch&&e.pointerType==='mouse') dragStop(true);});
@@ -400,6 +415,79 @@ shelfBody.addEventListener('contextmenu',e=>{if(DRAG) e.preventDefault();}); // 
 // the click that ends a drag doesn't open the book or the shelf's dialog; the next press or key starts afresh
 ['pointerdown','keydown'].forEach(t=>addEventListener(t,()=>{dragClick=false;},true));
 $('#shelf').addEventListener('click',e=>{if(dragClick){dragClick=false;e.stopPropagation();e.preventDefault();}},true);
+
+/* ================= the bin and select mode ================= */
+// The bin sits in the shelf screen's bottom corner, so it stays in reach mid-drag on a phone with the toolbar scrolled
+// away; while a book is dragged it grows, and under the book it turns oxblood. A book dropped on it is removed as Book
+// details' Remove does (typed "yes" when it has highlights). A tap opens the Trash; a right-click, a long press (iOS
+// sends no contextmenu) or the keyboard's menu key opens its menu: Select books, Open Trash.
+// Select books: a check on every cover; a tap on a cover picks it (and opens nothing), a tap on a shelf's name picks all
+// its books (again: none of them); nothing drags. The bar's Delete moves them all to the Trash with one Undo; Cancel or
+// Escape ends it, and so does leaving the shelf. The picks are ids, so they survive a search or a redraw.
+const bin=$('#bin'),binMenu=$('#binMenu');
+let PICK=null,binHeld=0; // PICK: the picked ids in select mode, else null. binHeld: when a long press opened the menu
+// Removes books from the shelf: only their shelf entries go; content and state stay until the Trash lets go of them.
+// Any with highlights: "yes" typed first (ask: that question's title and button). → their Trash entries, or null.
+async function trashBooks(ids,ask){
+  const ms=ids.map(id=>META.find(x=>x.id===id)).filter(Boolean);if(!ms.length) return null;
+  const marked=ms.filter(m=>m.hl),hls=new Map(await Promise.all(marked.map(async m=>[m.id,DOC&&DOC.id===m.id?HL:(((await DB.get('state:'+m.id))||{}).hl||[])])));
+  const hlN=m=>(hls.get(m.id)||[]).length||m.hl,ntN=m=>(hls.get(m.id)||[]).filter(h=>h.note).length,one=ms.length===1;
+  if(marked.length){
+    const loss=lossText(marked.reduce((a,m)=>a+hlN(m),0),marked.reduce((a,m)=>a+ntN(m),0));
+    const body=one?`This removes “${ms[0].title}” and its ${loss}.`:`This removes ${ms.length} books. ${marked.length===1?`“${marked[0].title}” has`:`${marked.length} of them have`} ${loss}.`;
+    if(!await confirmTyped(ask?ask.title:one?'Remove this book?':`Remove ${ms.length} books?`,`${body} ${TRASH_NOTE}`,ask?ask.label:one?'Remove book':`Remove ${ms.length} books`)) return null;
+  }
+  const trs=ms.map(m=>toTrash('book',{bookId:m.id,title:m.title,meta:m,hl:hlN(m),notes:ntN(m)})),gone=new Set(ms.map(m=>m.id));
+  gone.forEach(id=>DB.del('meta:'+id));META=META.filter(x=>!gone.has(x.id));
+  return trs;
+}
+async function binDrop(id){const trs=await trashBooks([id]);if(trs){renderShelf();movedToTrash(trs[0]);}}
+function binMenuOpen(){binMenu.classList.remove('hidden');bin.setAttribute('aria-expanded','true');binMenu.querySelector('button').focus({preventScroll:true});}
+function binMenuClose(back){if(binMenu.classList.contains('hidden')) return;binMenu.classList.add('hidden');bin.setAttribute('aria-expanded','false');if(back) bin.focus({preventScroll:true});}
+bin.onclick=()=>{if(Date.now()-binHeld<900) return;binMenuClose();openTrash();};
+bin.addEventListener('contextmenu',e=>{e.preventDefault();if(!DRAG) binMenuOpen();});
+bin.addEventListener('touchstart',e=>{const p=e.touches[0];clearTimeout(bin.t);bin.at=[p.clientX,p.clientY];bin.t=setTimeout(()=>{binHeld=Date.now();binMenuOpen();},500);},{passive:true});
+bin.addEventListener('touchmove',e=>{const p=e.touches[0];if(Math.hypot(p.clientX-bin.at[0],p.clientY-bin.at[1])>10) clearTimeout(bin.t);},{passive:true});
+['touchend','touchcancel'].forEach(t=>bin.addEventListener(t,e=>{clearTimeout(bin.t);if(Date.now()-binHeld<900&&e.cancelable) e.preventDefault();})); // no click after the hold
+binMenu.onclick=e=>{const b=e.target.closest('[data-bm]');if(!b) return;binMenuClose();if(b.dataset.bm==='pick') startPick(); else openTrash();};
+binMenu.addEventListener('keydown',e=>{
+  if(e.key==='Escape'){e.stopPropagation();binMenuClose(true);return;}
+  if(!/^Arrow(Up|Down)$/.test(e.key)) return;e.preventDefault();
+  const bs=[...binMenu.querySelectorAll('button')],i=bs.indexOf(document.activeElement);bs[(i+(e.key==='ArrowDown'?1:bs.length-1))%bs.length].focus();
+});
+binMenu.addEventListener('focusout',e=>{if(!binMenu.contains(e.relatedTarget)&&e.relatedTarget!==bin) binMenuClose();});
+document.addEventListener('pointerdown',e=>{if(!binMenu.contains(e.target)&&!bin.contains(e.target)) binMenuClose();},true);
+function startPick(){PICK=new Set();document.body.classList.add('picking');$('#pickBar').classList.remove('hidden');markPicks();}
+function endPick(){if(!PICK) return;PICK=null;document.body.classList.remove('picking');$('#pickBar').classList.add('hidden');markPicks();}
+// the checks follow PICK; renderShelf redraws #shelfBody, which this observer catches
+function markPicks(){
+  document.querySelectorAll('#shelfBody [data-open]').forEach(el=>{
+    const on=!!PICK&&PICK.has(el.dataset.open),a=el.tagName==='TR'?'aria-selected':'aria-pressed';(el.closest('.book')||el).classList.toggle('picked',on);
+    if(PICK) el.setAttribute(a,on); else el.removeAttribute(a);
+  });
+  const n=PICK?PICK.size:0;$('#pickN').textContent=n?`${n} selected`:'Tap books to select';$('#pickDel').disabled=!n;
+}
+new MutationObserver(()=>{if(PICK) markPicks();}).observe(shelfBody,{childList:true});
+// in select mode a tap picks: a cover or a List row, or a shelf's name (the Grid tray's too) for all its books on screen
+$('#shelf').addEventListener('click',e=>{
+  if(!PICK||!shelfBody.contains(e.target)) return;
+  const o=e.target.closest('[data-open]'),h=!o&&!e.target.closest('[data-fold],[data-tile]')&&e.target.closest('.shelf-label');if(!o&&!h) return;
+  e.stopPropagation();e.preventDefault();
+  if(o){const id=o.dataset.open;PICK.has(id)?PICK.delete(id):PICK.add(id);}
+  else{
+    const sec=h.closest('.shelf-row,.g-tray'),sh=sec&&(sec.dataset.shelf??sec.dataset.pick);if(!sec) return;
+    const l=sh!=null?filtered().filter(m=>shelfOf(m)===sh).map(m=>m.id):[...sec.querySelectorAll('[data-open]')].map(x=>x.dataset.open),all=l.every(id=>PICK.has(id));
+    l.forEach(id=>all?PICK.delete(id):PICK.add(id));
+  }
+  markPicks();
+},true);
+$('#shelf').addEventListener('keydown',e=>{if(PICK&&e.key==='Enter'&&e.target.matches('tr[data-open]')){e.stopPropagation();e.target.click();}},true);
+addEventListener('keydown',e=>{if(e.key==='Escape'&&PICK&&!document.querySelector('.modal:not(.hidden)')&&binMenu.classList.contains('hidden')) endPick();},true);
+$('#pickCancel').onclick=endPick;
+$('#pickDel').onclick=async()=>{
+  const trs=PICK&&await trashBooks([...PICK]);if(!trs) return; // a "yes" refused keeps the picks
+  endPick();renderShelf();movedToTrash(trs.length>1?trs:trs[0],trs.length>1?`Moved ${trs.length} books to Trash`:undefined);
+};
 
 /* ================= import ================= */
 let pending=null; // {name, blocks, hint, author, source}
@@ -679,17 +767,13 @@ $('#cfGo').onclick=()=>{if(cfOk()&&cfDone)cfDone(true);};
 new MutationObserver(()=>{if($('#confirmM').classList.contains('hidden')&&cfDone)cfDone(false);}).observe($('#confirmM'),{attributes:true,attributeFilter:['class']});
 const lossText=(n,nn)=>`${n} highlight${n===1?'':'s'}${nn?` and ${nn} note${nn===1?'':'s'}`:''}`;
 const TRASH_NOTE='They go to the Trash, where you can restore them for 30 days.';
-// A soft delete: only the shelf entry goes. The book and its reading state stay until the Trash lets go of them.
+// A soft delete (trashBooks): with highlights "yes" typed, without them a second tap. The bin's drop does the same.
 $('#dRemove').onclick=async e=>{
   const id=detId,m=META.find(x=>x.id===id);if(!m)return;
-  const open=!!(DOC&&DOC.id===id),hl=open?HL:m.hl?(((await DB.get('state:'+id))||{}).hl||[]):[];
-  if(m.hl){
-    if(!await confirmTyped('Remove this book?',`This removes “${m.title}” and its ${lossText(hl.length||m.hl,hl.filter(h=>h.note).length)}. ${TRASH_NOTE}`,'Remove book'))return;
-  } else if(!armed(e.currentTarget,'Tap again to remove'))return;
-  if(open){clearTimeout(stT);ST.pos=scrollY;ST.hl=HL;DB.put('state:'+id,ST);DOC=null;} // saved without its shelf entry
-  const tr=toTrash('book',{bookId:id,title:m.title,meta:m,hl:hl.length||m.hl,notes:hl.filter(h=>h.note).length});
-  await DB.del('meta:'+id);META=META.filter(x=>x.id!==id);
-  closeModal('#detM');movedToTrash(tr);if(open) goShelf(); else renderShelf();
+  if(!m.hl&&!armed(e.currentTarget,'Tap again to remove'))return;
+  const trs=await trashBooks([id]);if(!trs) return;
+  const open=!!(DOC&&DOC.id===id);if(open){clearTimeout(stT);ST.pos=scrollY;ST.hl=HL;DB.put('state:'+id,ST);DOC=null;} // saved without its shelf entry
+  closeModal('#detM');movedToTrash(trs[0]);if(open) goShelf(); else renderShelf();
 };
 $('#barTitle').onclick=()=>DOC&&openDetails(DOC.id);
 
@@ -2513,7 +2597,8 @@ $('#restoreFile').onchange=async e=>{
   $('#setErr').classList.add('hidden');
   let data;try{data=JSON.parse(await f.text());}catch(err){setErr('That file isn’t an own-shelf backup.');return;}
   try{
-    const r=await importShelf(DB,data,META,metaFor,shelves());if(r.shelves) SETTINGS={...SETTINGS,shelves:r.shelves};if(r.studyLog) SETTINGS={...SETTINGS,studyLog:r.studyLog};
+    const had=new Set(shelves().map(s=>s.id)),r=await importShelf(DB,data,META,metaFor,shelves());if(r.shelves) SETTINGS={...SETTINGS,shelves:r.shelves};if(r.studyLog) SETTINGS={...SETTINGS,studyLog:r.studyLog};
+    const newShelves=r.shelves?r.shelves.filter(s=>!had.has(s.id)).length:0;
     r.metas.forEach(m=>{META=META.filter(x=>x.id!==m.id).concat(m);untrashBook(m.id);});if(r.shelves) untrashShelves();
     cpStale=true;
     closeModal('#setM');renderShelf();
@@ -2522,6 +2607,7 @@ $('#restoreFile').onchange=async e=>{
     if(r.highlights) parts.push(n(r.highlights,'highlight'));
     if(r.words) parts.push(n(r.words,'word'));
     if(r.entries) parts.push(n(r.entries,'entry','entries'));
+    if(newShelves) parts.push(n(newShelves,'shelf','shelves')); // one deleted since the backup is back on the list
     toast(parts.length?`Restored ${parts.length>1?parts.slice(0,-1).join(', ')+' and '+parts.at(-1):parts[0]}`:'Everything in that backup is already here');
     if(r.entries&&prefs.nbTab==='cp'&&!$('#notebook').classList.contains('hidden')) openCommonplace();
   }catch(err){
@@ -2551,9 +2637,12 @@ function toTrash(kind,o){
 }
 // highlights removed from the open book; the quote is the first one in reading order
 function trashHighlights(items){return toTrash('highlights',{bookId:DOC.id,title:DOC.title,items,quote:quoteOf(sorted(items)[0])});}
-// After a delete: "Moved to Trash · Undo". Undo restores just that entry, as the Trash's Restore does. Another toast
-// (the next delete, say) takes the button away; the entry stays in the Trash.
-function movedToTrash(e){toast('Moved to Trash',{label:'Undo',run:async()=>{const why=await restoreEntry(e);if(why){toast(why);return;}afterRestore(e);toast('Restored');}});}
+// After a delete: "Moved to Trash · Undo". Undo restores just that entry (or those, for several books at once), as the
+// Trash's Restore does. Another toast (the next delete, say) takes the button away; the entry stays in the Trash.
+function movedToTrash(e,msg='Moved to Trash'){
+  const l=[].concat(e);
+  toast(msg,{label:'Undo',run:async()=>{const why=(await Promise.all(l.map(restoreEntry))).find(Boolean);if(why){toast(why);return;}afterRestore(l[0]);toast(l.length>1?`Restored ${plural(l.length,'book')}`:'Restored');}});
+}
 // Shows what came back where it's on screen; restoreEntry itself redraws the open book.
 function afterRestore(e){
   const nb=!$('#notebook').classList.contains('hidden'),words=prefs.nbTab==='wd';
@@ -2572,7 +2661,7 @@ async function restoreEntry(e){
   const doc=open?DOC:await DB.get('doc:'+id);
   if(!doc) return 'Can’t restore: the book was deleted for good.';
   if(e.kind==='book'){
-    if(!META.some(m=>m.id===id)){const m=metaFor(doc,(await DB.get('state:'+id))||{});META.push(m);DB.put('meta:'+id,m);}
+    if(!META.some(m=>m.id===id)){const m=metaFor(doc,(await DB.get('state:'+id))||{});META=META.filter(x=>x.id!==id).concat(m);DB.put('meta:'+id,m);}
   } else {
     // a book that is itself in the Trash still gets these back in its state
     const st=open?ST:(await DB.get('state:'+id))||{hl:[],pos:0,maxP:0,done:[]};
@@ -2593,13 +2682,14 @@ async function restoreEntry(e){
 }
 // A shelf goes back to its place (the end, if the list is shorter now), and the books still carrying its id show on
 // it again. Already back (a backup brought it): the entry just goes. Names are unique, so a newer shelf with its name
-// has to be renamed first.
-function restoreShelf(e){
+// has to be renamed first. Books deleted with it (e.books: their Trash entries' ids) come back too, those still there.
+async function restoreShelf(e){
   const l=[...shelves()],s=e.shelf;
   if(!l.some(x=>x.id===s.id)){
     if(l.some(x=>x.name.toLowerCase()===s.name.toLowerCase())) return `Can’t restore: there’s already a shelf called ${s.name}. Rename that one first.`;
     l.splice(Math.min(e.at,l.length),0,s);saveShelves(l);
   }
+  if(e.books) await Promise.all(e.books.map(async id=>{const b=await DB.get('trash:'+id);if(b) await restoreEntry(b);}));
   DB.del('trash:'+e.id);return '';
 }
 // a book back on the shelf (added again, or restored from a backup) leaves the Trash
@@ -2628,8 +2718,8 @@ function trashRow(e){
     const x=e.entry||{};what='Entry';stripe='var(--sea)';
     body=`<p class="q" style="white-space:pre-wrap;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden">${esc(x.text||'')}</p><p class="tr-meta">${esc(ymdHuman(x.date))}</p>`;
   } else if(e.kind==='shelf'){
-    const n=META.filter(m=>m.shelf===e.shelf.id).length;what='Shelf';stripe='var(--plank)';
-    body=`<p class="tr-meta">${n?plural(n,'book'):'No books'}</p>`;
+    const n=META.filter(m=>m.shelf===e.shelf.id).length,k=(e.books||[]).length;what='Shelf';stripe='var(--plank)';
+    body=`<p class="tr-meta">${n?plural(n,'book'):k?`${plural(k,'book')} deleted with it`:'No books'}</p>`;
   } else if(e.kind==='highlights'){
     const n=e.items.length;what=n===1?'Highlight':`${n} highlights`;stripe=`var(--${esc(e.items[0].color)}S)`;
     body=`<p class="q">${esc(e.quote)}</p>`;
@@ -2655,7 +2745,8 @@ $('#trashList').onclick=async ev=>{
   const b=ev.target.closest('[data-a]'),row=b&&b.closest('[data-id]'),e=row&&TRASH.find(x=>x.id===row.dataset.id);if(!e)return;
   if(b.dataset.a==='forget'){if(!armed(b,'Tap again to delete'))return;forget(e);toast('Deleted for good');}
   else{b.disabled=true;const why=await restoreEntry(e);if(why){b.disabled=false;toast(why);return;}toast('Restored');afterRestore(e);}
-  TRASH=TRASH.filter(x=>x!==e);renderTrash();
+  const back=b.dataset.a==='restore'?new Set(e.books||[]):new Set(); // a shelf's books restored with it leave the list
+  TRASH=TRASH.filter(x=>x!==e&&!back.has(x.id));renderTrash();
 };
 $('#trashEmpty').onclick=async()=>{
   const n=TRASH.length;if(!n)return;
