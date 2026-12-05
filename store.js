@@ -188,7 +188,12 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500 } = {}
 // entries: the commonplace book's entries (entry:<id>); an older backup has none.
 // shelves: the shelf list ([{ id, name }] in order); each book's shelf id is in its state (state.shelf).
 // studyLog: settings:app's count of Study's reviews by day (see vocab.js).
-export async function exportShelf(db, metas, shelves, studyLog) {
+// bookplates: settings:app's bookplates ([{ id, src, added }], data URLs), kept to BOOKPLATE_MAX plates and BOOKPLATE_BYTES
+// in all; a restore adds the ones missing by id, as far as the limits allow (bookplates.length changes → res.bookplates).
+export const BOOKPLATE_MAX = 6, BOOKPLATE_BYTES = 600 * 1024;
+export const validPlates = l => (Array.isArray(l) ? l : []).filter(p => p && typeof p.id === 'string' && p.id && typeof p.src === 'string' && /^data:image\/(jpeg|png|webp);base64,/.test(p.src)).map(({ id, src, added }) => ({ id, src, added: +added || 0 }));
+export const plateBytes = l => l.reduce((a, p) => a + p.src.length, 0);
+export async function exportShelf(db, metas, shelves, studyLog, bookplates) {
   metas = metas || await db.all('meta:');
   const books = [];
   for (const meta of metas) {
@@ -196,7 +201,7 @@ export async function exportShelf(db, metas, shelves, studyLog) {
     if (doc) books.push({ meta, doc, state: state || null });
   }
   const words = await db.all('word:'), entries = await db.all('entry:');
-  return { app: 'upwind', version: 1, exported: new Date().toISOString(), books, words, entries, ...(shelves ? { shelves } : {}), ...(studyLog ? { studyLog } : {}) };
+  return { app: 'upwind', version: 1, exported: new Date().toISOString(), books, words, entries, ...(shelves ? { shelves } : {}), ...(studyLog ? { studyLog } : {}), ...(bookplates && bookplates.length ? { bookplates } : {}) };
 }
 
 // Adds books that aren't on the shelf yet (one in the Trash comes back with its stored content and state). For books
@@ -206,13 +211,13 @@ export async function exportShelf(db, metas, shelves, studyLog) {
 // list in settings:app) takes the backup's names and order instead, plus those of its own shelves that hold books
 // (so a starting shelf deleted in the backup stays deleted). → res.shelves when the stored list changed.
 // The backup's study log joins this one (mergeLog: per day, the larger counts). → res.studyLog when it changed.
-// Both land in settings:app in one write.
+// All of them land in settings:app in one write.
 export async function importShelf(db, data, existing, metaFor, shelves = []) {
   if (!data || data.app !== 'upwind' || !Array.isArray(data.books)) throw new Error('not_backup');
   if (data.version > 1) throw new Error('newer_version');
   const have = new Set(existing.map(m => m.id));
   const res = { added: 0, merged: 0, highlights: 0, metas: [], words: 0, entries: 0 };
-  if (Array.isArray(data.shelves) || data.studyLog) {
+  if (Array.isArray(data.shelves) || data.studyLog || Array.isArray(data.bookplates)) {
     const set = (await db.get('settings:app')) || {}, mine = Array.isArray(set.shelves);
     if (Array.isArray(data.shelves)) {
       const theirs = data.shelves.filter(s => s && s.id && s.name).map(({ id, name }) => ({ id, name }));
@@ -222,7 +227,12 @@ export async function importShelf(db, data, existing, metaFor, shelves = []) {
     }
     const log = mergeLog(set.studyLog, data.studyLog);
     if (log) res.studyLog = log;
-    if (res.shelves || log) await db.put('settings:app', { ...set, ...(res.shelves ? { shelves: res.shelves } : {}), ...(log ? { studyLog: log } : {}) });
+    if (Array.isArray(data.bookplates)) {
+      const mine = validPlates(set.bookplates), all = [...mine];
+      for (const p of validPlates(data.bookplates)) if (!all.some(x => x.id === p.id) && all.length < BOOKPLATE_MAX && plateBytes(all) + p.src.length <= BOOKPLATE_BYTES) all.push(p);
+      if (all.length > mine.length) res.bookplates = all;
+    }
+    if (res.shelves || log || res.bookplates) await db.put('settings:app', { ...set, ...(res.shelves ? { shelves: res.shelves } : {}), ...(log ? { studyLog: log } : {}), ...(res.bookplates ? { bookplates: res.bookplates } : {}) });
   }
   for (const b of data.books) {
     const id = b && b.doc && (b.doc.id || (b.meta && b.meta.id));

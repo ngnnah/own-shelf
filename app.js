@@ -1,5 +1,5 @@
 // own-shelf app (formerly Upwind). Ported from legacy/app-script.js; all data goes through the store.js adapters.
-import {makeLocal,makeCloud,exportShelf,importShelf} from './store.js';
+import {makeLocal,makeCloud,exportShelf,importShelf,BOOKPLATE_MAX,BOOKPLATE_BYTES,validPlates,plateBytes} from './store.js';
 import {firebaseConfig,WORKER_URL} from './config.js';
 import {wordId,normTerm,termKey,sentenceAround,isDue,schedule,nextLabel,dayStart,progress,dueByDay,LOG_DAYS,logReview,newOn,pruneLog,reviewsByDay,streak,cloze,datamuseUrl,parseDatamuse,wiktionaryUrl,parseWiktionary,baseForms,isFact,factId,factCloze,wordsIn,snapWords,
   datamuseRelUrl,parseDatamuseWords,wikitextUrl,parseWikitext,cleanText,parseList,parseExamples,mergeExtras} from './vocab.js';
@@ -176,6 +176,7 @@ function bookHTML(m){
     <button class="c-more" data-edit="${m.id}" aria-label="Details for ${esc(m.title)}">⋯</button></div>`;
 }
 function renderShelf(){
+  renderPlateFoot();
   const all=META;
   const shown=shelfOnly&&shelves().some(x=>x.id===shelfOnly)?all.filter(m=>shelfOf(m)===shelfOnly):all; // a shelf shown alone counts its own books
   const hl=shown.reduce((a,m)=>a+m.hl,0), fin=shown.filter(m=>m.finished).length;
@@ -555,7 +556,7 @@ const resumeImport=()=>{if(!impDraft) return openImport();impDraft=false;openMod
 function openImport(file){
   pending=null;impDraft=false;$('#paste').innerHTML='';$('#link').value='';$('#paste').classList.add('empty');['#fTitle','#fAuthor','#fWritten'].forEach(s=>{$(s).value='';});
   $('#fTitle').placeholder='Detected automatically';$('#fAuthor').placeholder='Optional';$('#fWritten').placeholder='e.g. July 2023';
-  $('#det').textContent='';$('#impErr').classList.add('hidden');renderPending();openModal('#importM');
+  $('#det').textContent='';$('#detMiss').textContent='';$('#impErr').classList.add('hidden');renderPending();openModal('#importM');
   if(file) loadFile(file); else setTimeout(()=>$('#paste').focus(),50);
 }
 $('#pickFile').onclick=()=>$('#file').click();
@@ -640,8 +641,8 @@ function blocksToHTML(blocks){
   });
   close(0);return h;
 }
-// ≤1400 px; a data URL over ~600 KB is redone at 1000 px / 0.7 so one image never breaks a 700 KB storage chunk
-function shrinkImage(file){return new Promise(res=>{const fr=new FileReader();fr.onload=()=>{const img=new Image();img.onload=()=>{const draw=(max,q)=>{const s=Math.min(1,max/Math.max(img.width,img.height));const c=document.createElement('canvas');c.width=Math.round(img.width*s);c.height=Math.round(img.height*s);c.getContext('2d').drawImage(img,0,0,c.width,c.height);return c.toDataURL('image/jpeg',q);};let u=draw(1400,.85);if(u.length>600*1024)u=draw(1000,.7);res(u);};img.onerror=()=>res(null);img.src=fr.result;};fr.readAsDataURL(file);});}
+// ≤1400 px (max); a data URL over ~600 KB is redone at 1000 px (or max, if smaller) / q-0.15 so one image never breaks a 700 KB storage chunk
+function shrinkImage(file,max=1400,q=.85){return new Promise(res=>{const fr=new FileReader();fr.onload=()=>{const img=new Image();img.onload=()=>{const draw=(max,q)=>{const s=Math.min(1,max/Math.max(img.width,img.height));const c=document.createElement('canvas');c.width=Math.round(img.width*s);c.height=Math.round(img.height*s);c.getContext('2d').drawImage(img,0,0,c.width,c.height);return c.toDataURL('image/jpeg',q);};let u=draw(max,q);if(u.length>600*1024)u=draw(Math.min(max,1000),q-.15);res(u);};img.onerror=()=>res(null);img.src=fr.result;};fr.readAsDataURL(file);});}
 function insertAtCaret(html){
   const sel=getSelection();let r=sel.rangeCount?sel.getRangeAt(0):null;
   if(!r||!pasteBox.contains(r.commonAncestorContainer)){r=document.createRange();r.selectNodeContents(pasteBox);r.collapse(false);}
@@ -673,11 +674,27 @@ function currentSource(){
 }
 function detect(){
   const s=currentSource();const det=$('#det');
-  if(!s){det.textContent='';$('#fTitle').placeholder='Detected automatically';return;}
+  if(!s){det.textContent='';$('#detMiss').textContent='';$('#fTitle').placeholder='Detected automatically';return;}
   const d=finalize(s.blocks,{title:s.title,hint:s.hint,author:s.author,written:s.written,source:s.source,verbatim:!!s.kindle});
   const c={li:0,img:0,h:0};d.blocks.forEach(b=>{if(c[b.t]!==undefined)c[b.t]++;});const kh=d.blocks.filter(b=>b.kh).length;
   det.innerHTML=`Found <b>${esc(d.title)}</b>${d.author?` by <b>${esc(d.author)}</b>`:''}${d.written?`, written <b>${esc(d.written)}</b>`:''} · ${d.words.toLocaleString()} words · ${d.sections.length} section${d.sections.length===1?'':'s'}${c.li?` · ${c.li} list items`:''}${c.img?` · ${c.img} image${c.img>1?'s':''}`:''}${d.notes.length?` · ${d.notes.length} notes`:''}${kh?` · ${plural(kh,'Kindle highlight')}`:''}${s.note?`<br>${esc(s.note)}.`:''}`;
   $('#fTitle').placeholder=d.title;$('#fAuthor').placeholder=d.author||'Optional';$('#fWritten').placeholder=d.written||'e.g. July 2023';
+  renderMissing(s);
+}
+// After a link import, the page's text inside the article that the import lacks (missingText, kept to span 'in': the
+// blocks before or after the article are mostly page clutter). Nothing is added unless he taps: Add puts one back in
+// its page position (insertGaps), Add all every one. s.page is the page as Readability got it (importArticle).
+let missOpen=true;
+function renderMissing(s){
+  const box=$('#detMiss');
+  if(!s.page||s!==pending){box.textContent='';return;}
+  const gaps=missingText(s.page,s.blocks).filter(g=>g.span==='in');
+  if(!gaps.length){box.innerHTML='<p class="miss-ok">All the page’s text came through.</p>';return;}
+  const put=list=>{s.blocks=insertGaps(s.blocks,pageBlocks(s.page),list);detect();};
+  box.innerHTML=`<details class="miss"${missOpen?' open':''}><summary>${plural(gaps.length,'passage')} on the page didn’t come through</summary><ul>${gaps.map((g,i)=>`<li><span>${esc(g.text)}</span><button class="chip" type="button" data-i="${i}" aria-label="Add this passage">Add</button></li>`).join('')}</ul>${gaps.length>1?'<button class="chip" type="button" id="missAll">Add all</button>':''}</details>`;
+  box.querySelector('details').ontoggle=e=>{missOpen=e.target.open;};
+  box.querySelector('ul').onclick=e=>{const b=e.target.closest('[data-i]');if(b) put([gaps[+b.dataset.i]]);};
+  const all=$('#missAll');if(all) all.onclick=()=>put(gaps);
 }
 $('#impGo').onclick=async()=>{
   const s=currentSource();
@@ -1770,7 +1787,7 @@ function readable(html,url){
   const a=importArticle(doc); // parse.js: the clean-up steps, Readability, the subtitle, gaps filled
   if(!a) throw new Error('no article');
   const by=(a.byline||'').replace(/^\s*by\s+/i,'').trim(),title=(a.title||'').trim();
-  return {blocks:a.blocks,title,hint:title,author:by.length<80?by:'',written:published(a.publishedTime)||pageDate(new DOMParser().parseFromString(html,'text/html'),url),source:url};
+  return {blocks:a.blocks,title,hint:title,author:by.length<80?by:'',written:published(a.publishedTime)||pageDate(new DOMParser().parseFromString(html,'text/html'),url),source:url,page:a.page};
 }
 const LINK_ERR={'pdf.js missing':"The PDF reader didn't load. Try again, or paste the text instead.",'no text':"Couldn't read any text from that PDF.",
   'readability missing':"The article reader didn't load. Try again.",'no article':"Couldn't find an article on that page. Copy the text and paste it instead."};
@@ -2855,6 +2872,7 @@ function openSettings(){
   $('#signOut').classList.toggle('hidden',!cloud);$('#signIn').classList.toggle('hidden',cloud||!fb);
   $('#sWorker').value=SETTINGS.workerUrl||'';$('#sWorker').placeholder=WORKER_URL||'https://own-shelf-fetch.example.workers.dev';$('#sWorker').disabled=!cloud;
   $('#sMeanings').innerHTML=BY_MEANING.map(c=>`<label class="cm"><i style="background:var(--${c}S)" title="${COLORNAME(c)}"></i><input class="f" data-c="${c}" value="${esc(meaning(c))}" placeholder="${esc(MEANINGS[c])}" maxlength="40" autocomplete="off" aria-label="What ${COLORNAME(c)} highlights mean"></label>`).join('');
+  renderBookplates();
   $('#trashN').textContent='Trash';DB.all('trash:').then(l=>{$('#trashN').textContent=trashLabel(l.length);},()=>{});
   $('#setErr').classList.add('hidden');openModal('#setM');
 }
@@ -2871,7 +2889,7 @@ $('#sSave').onclick=async()=>{
 $('#backupBtn').onclick=async e=>{
   const b=e.currentTarget,label=b.textContent;b.disabled=true;b.textContent='Backing up…';
   try{
-    await DB.flush();const data=await exportShelf(DB,META,shelves(),SETTINGS.studyLog);
+    await DB.flush();const data=await exportShelf(DB,META,shelves(),SETTINGS.studyLog,validPlates(SETTINGS.bookplates));
     download(`own-shelf-backup-${new Date().toISOString().slice(0,10)}.json`,JSON.stringify(data),'application/json');
     toast(`Backed up ${data.books.length} book${data.books.length===1?'':'s'}`);
   }catch(err){console.error(err);setErr('The backup failed. Try again.');}
@@ -2883,7 +2901,7 @@ $('#restoreFile').onchange=async e=>{
   $('#setErr').classList.add('hidden');
   let data;try{data=JSON.parse(await f.text());}catch(err){setErr('That file isn’t an own-shelf backup.');return;}
   try{
-    const had=new Set(shelves().map(s=>s.id)),r=await importShelf(DB,data,META,metaFor,shelves());if(r.shelves) SETTINGS={...SETTINGS,shelves:r.shelves};if(r.studyLog) SETTINGS={...SETTINGS,studyLog:r.studyLog};
+    const had=new Set(shelves().map(s=>s.id)),r=await importShelf(DB,data,META,metaFor,shelves());if(r.shelves) SETTINGS={...SETTINGS,shelves:r.shelves};if(r.studyLog) SETTINGS={...SETTINGS,studyLog:r.studyLog};const nPl=r.bookplates?r.bookplates.length-plates().length:0;if(r.bookplates){SETTINGS={...SETTINGS,bookplates:r.bookplates};untrashPlates();}
     const newShelves=r.shelves?r.shelves.filter(s=>!had.has(s.id)).length:0;
     r.metas.forEach(m=>{META=META.filter(x=>x.id!==m.id).concat(m);untrashBook(m.id);});if(r.shelves) untrashShelves();
     cpStale=true;
@@ -2894,6 +2912,7 @@ $('#restoreFile').onchange=async e=>{
     if(r.words) parts.push(n(r.words,'word'));
     if(r.entries) parts.push(n(r.entries,'entry','entries'));
     if(newShelves) parts.push(n(newShelves,'shelf','shelves')); // one deleted since the backup is back on the list
+    if(nPl) parts.push(n(nPl,'bookplate'));
     toast(parts.length?`Restored ${parts.length>1?parts.slice(0,-1).join(', ')+' and '+parts.at(-1):parts[0]}`:'Everything in that backup is already here');
     if(r.entries&&prefs.nbTab==='cp'&&!$('#notebook').classList.contains('hidden')) openCommonplace();
   }catch(err){
@@ -2901,6 +2920,62 @@ $('#restoreFile').onchange=async e=>{
     setErr(err.message==='not_backup'?'That file isn’t an own-shelf backup.':err.message==='newer_version'?'That backup comes from a newer version of own-shelf.':'The restore stopped partway. Run it again; books already restored are skipped.');
   }
 };
+
+/* ================= bookplates ================= */
+// settings:app's `bookplates`: [{id, src, added}], src a JPEG data URL, at most BOOKPLATE_MAX plates and BOOKPLATE_BYTES of
+// data URL in all (the settings record is one Firestore document, so it stays well under 1 MiB). Each add, move and
+// remove writes at once, as the shelves do. The shelf's footer shows one plate a day, by local date, cycling in order.
+const plates=()=>validPlates(SETTINGS.bookplates);
+const kb=n=>Math.round(n/1024);
+function savePlates(l){SETTINGS={...SETTINGS,bookplates:l};DB.put('settings:app',SETTINGS);renderBookplates();renderPlateFoot();}
+const plateIdx=(n,d=new Date())=>n?Math.floor(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/864e5)%n:0;
+function renderPlateFoot(){
+  const f=$('#plateFoot'),l=plates();f.classList.toggle('hidden',!l.length);
+  if(!l.length){f.innerHTML='';return;}
+  const i=plateIdx(l.length);
+  f.innerHTML=`<div class="bp-rule" aria-hidden="true"><b>❦</b></div><figure class="bp"><img src="${esc(l[i].src)}" alt="Bookplate"></figure>`+
+    (l.length>1?`<div class="bp-dots" aria-hidden="true">${l.map((_,k)=>`<i${k===i?' class="on"':''}></i>`).join('')}</div>`:'')+
+    `<p class="bp-cap">Ex libris · today’s plate, a new one each day</p>`;
+}
+function renderBookplates(){
+  const l=plates(),b=plateBytes(l);
+  $('#bpList').innerHTML=l.map((p,i)=>`<div class="bpl-i" data-id="${esc(p.id)}"><img src="${esc(p.src)}" alt="Bookplate ${i+1}"><div class="bpl-a">`+
+    `<button class="btn ghost" data-a="up" aria-label="Move earlier"${i?'':' disabled'}>←</button><button class="btn ghost" data-a="down" aria-label="Move later"${i<l.length-1?'':' disabled'}>→</button>`+
+    `<button class="btn ghost" data-a="rm" aria-label="Remove">Remove</button></div></div>`).join('')+
+    (l.length<BOOKPLATE_MAX?`<button class="bpl-add" id="bpAdd" type="button"><b>+</b><span>Add a bookplate</span></button>`:'');
+  $('#bpInfo').textContent=`${l.length} of ${BOOKPLATE_MAX} · ${kb(b)} KB of ${kb(BOOKPLATE_BYTES)} KB. Kept in your settings${DB&&DB.kind==='cloud'?', synced to your account':' on this device'}. One shows under the shelf each day.`;
+}
+$('#bpList').onclick=ev=>{
+  if(ev.target.closest('#bpAdd')){$('#bpFile').click();return;}
+  const b=ev.target.closest('[data-a]'),id=b&&b.closest('[data-id]').dataset.id,l=plates(),i=l.findIndex(p=>p.id===id);if(i<0) return;
+  if(b.dataset.a==='rm'){const [p]=l.splice(i,1);savePlates(l);movedToTrash(toTrash('bookplate',{title:'Bookplate',plate:p,at:i}));return;}
+  const j=i+(b.dataset.a==='up'?-1:1);if(j<0||j>=l.length) return;
+  [l[i],l[j]]=[l[j],l[i]];savePlates(l);
+  const k=$(`#bpList [data-id="${CSS.escape(id)}"] [data-a="${b.dataset.a}"]`);if(k&&!k.disabled) k.focus(); else $(`#bpList [data-id="${CSS.escape(id)}"] [data-a="rm"]`).focus();
+};
+$('#bpFile').onchange=async e=>{
+  const f=e.target.files[0];e.target.value='';if(!f) return;
+  if(plates().length>=BOOKPLATE_MAX){toast(`Only ${BOOKPLATE_MAX} bookplates. Remove one first.`);return;}
+  const src=await shrinkImage(f,700,.8);
+  if(!src||!src.startsWith('data:image/')){toast('That file isn’t a picture I can read.');return;}
+  const l=plates(); // read again: another change may have landed while the picture was shrinking
+  if(l.length>=BOOKPLATE_MAX){toast(`Only ${BOOKPLATE_MAX} bookplates. Remove one first.`);return;}
+  if(plateBytes(l)+src.length>BOOKPLATE_BYTES){toast(`Not added: it would take ${kb(plateBytes(l)+src.length)} KB of ${kb(BOOKPLATE_BYTES)} KB. Remove a bookplate first.`);return;}
+  savePlates([...l,{id:'p'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),src,added:Date.now()}]);toast('Bookplate added');
+};
+// A removed plate goes back to its place (the end, if the list is shorter now), if the limits still allow it. Already back
+// (a backup brought it): the entry just goes.
+function restorePlate(e){
+  const l=plates(),p=e.plate;
+  if(!l.some(x=>x.id===p.id)){
+    if(l.length>=BOOKPLATE_MAX) return `Can’t restore: there are already ${BOOKPLATE_MAX} bookplates. Remove one first.`;
+    if(plateBytes(l)+p.src.length>BOOKPLATE_BYTES) return `Can’t restore: it would pass ${kb(BOOKPLATE_BYTES)} KB of bookplates. Remove one first.`;
+    l.splice(Math.min(e.at,l.length),0,p);savePlates(l);
+  }
+  DB.del('trash:'+e.id);return '';
+}
+// plates back from a backup leave the Trash
+function untrashPlates(){const ids=new Set(plates().map(p=>p.id));DB.all('trash:').then(l=>l.forEach(e=>{if(e.kind==='bookplate'&&e.plate&&ids.has(e.plate.id))DB.del('trash:'+e.id);})).catch(()=>{});}
 
 /* ================= trash ================= */
 // Removed books, highlights and notes wait 30 days under "trash:<id>", then go for good. Entries:
@@ -2910,6 +2985,7 @@ $('#restoreFile').onchange=async e=>{
 //   {id, kind:'word', deletedAt, title, word}                         word: the whole word (title is its term), or a
 //                                                                     fact card (title is its book's)
 //   {id, kind:'entry', deletedAt, title, entry}                       entry: the whole commonplace entry; title is its first line
+//   {id, kind:'bookplate', deletedAt, title, plate, at}                plate: {id, src, added} as it was; at: its place in the list
 //   {id, kind:'shelf', deletedAt, title, shelf, at}                   shelf: {id, name} as it was in the list; at: its
 //                                                                     place there. Its books keep its id (Unsorted)
 // Backups (exportShelf) cover the shelf only, so trashed books, words and shelves aren't in them.
@@ -2943,6 +3019,7 @@ async function restoreEntry(e){
   if(e.kind==='word'){await restoreWord(e.word);DB.del('trash:'+e.id);return '';}
   if(e.kind==='entry'){const x=e.entry;DB.put('entry:'+x.id,x);if(ENTRIES) ENTRIES.set(x.id,x);entryTouched(x.id,x);DB.del('trash:'+e.id);return '';}
   if(e.kind==='shelf') return restoreShelf(e);
+  if(e.kind==='bookplate') return restorePlate(e);
   const id=e.bookId,open=!!(DOC&&DOC.id===id);
   const doc=open?DOC:await DB.get('doc:'+id);
   if(!doc) return 'Can’t restore: the book was deleted for good.';
@@ -3003,6 +3080,8 @@ function trashRow(e){
   } else if(e.kind==='entry'){
     const x=e.entry||{};what='Entry';stripe='var(--sea)';
     body=`<p class="q" style="white-space:pre-wrap;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden">${esc(x.text||'')}</p><p class="tr-meta">${esc(ymdHuman(x.date))}</p>`;
+  } else if(e.kind==='bookplate'){
+    what='Bookplate';stripe='var(--wave)';body=`<img class="tr-plate" src="${esc((e.plate||{}).src||'')}" alt="">`;
   } else if(e.kind==='shelf'){
     const n=META.filter(m=>m.shelf===e.shelf.id).length,k=(e.books||[]).length;what='Shelf';stripe='var(--plank)';
     body=`<p class="tr-meta">${n?plural(n,'book'):k?`${plural(k,'book')} deleted with it`:'No books'}</p>`;

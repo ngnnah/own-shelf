@@ -43,10 +43,12 @@ On the shelf, **Shelves** sort books into categories such as Travel or History. 
 
 **Links.** Every book and shelf has its own address. In **Book details** or a shelf's dialog (tap the shelf's name), tap **Copy link**. Opening a link takes you straight to that book, or shows that shelf alone with **← All shelves** to get back. The browser's Back and Forward move between the shelf and the book you opened. A link only works on a device signed in to the same shelf.
 
+**Bookplates.** In Settings, under Bookplates, add up to six small pictures (600 KB in all) and put them in the order you like. Under your last shelf, one plate shows each day, the next in line the next day, with a dot for each plate. Remove one and Undo brings it back; it also waits in the Trash for 30 days. Plates travel with your account and are in backups.
+
 ## Stay safe
 
 - **Remove books.** Drag a book onto the bin in the shelf's bottom corner, or use **Book details**, then **Remove from shelf**. To remove several at once, right-click the bin (on a phone, press and hold it) and choose **Select books**: tap books to tick them, or a shelf's name to tick all its books, then tap **Delete**. Tapping the bin opens the Trash. Deleting a shelf asks whether its books go to Unsorted or to the Trash with it. A book with highlights asks you to type "yes" first.
-- **Undo.** After you remove a book, highlight, note, word or shelf, a message offers **Undo** for a few seconds.
+- **Undo.** After you remove a book, highlight, note, word, shelf or bookplate, a message offers **Undo** for a few seconds.
 - **Trash.** Settings, then Trash, keeps removed items for 30 days. Restore them there. "Delete forever" and "Empty Trash" cannot be undone, and ask you to type "yes".
 - **Backups.** Settings has backup and restore. Save a backup file now and then, especially if you use "this device only".
 

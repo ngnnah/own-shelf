@@ -1,4 +1,4 @@
-import {makeLocal,makeCloud,exportShelf,importShelf} from './store.js';
+import {makeLocal,makeCloud,exportShelf,importShelf,BOOKPLATE_MAX,BOOKPLATE_BYTES,validPlates,plateBytes} from './store.js';
 import {ok,done} from './test-util.mjs';
 
 // In-memory stand-in for the firebase-firestore module. It rejects what real Firestore rejects:
@@ -279,6 +279,42 @@ const errs=[];
   await CL.put('settings:app',{workerUrl:'https://w.example'});
   await importShelf(CL,bk,[],metaFor,[]);await CL.flush();
   ok('cloud: a restored log lands in settings/app beside the other settings',F.docs.get('users/u1/settings/app').studyLog['2026-10-24'].new===3&&F.docs.get('users/u1/settings/app').workerUrl==='https://w.example');
+}
+
+// bookplates (settings:app's bookplates, data URLs): in backups, merged by id within the limits; the whole record stays
+// writable (Firestore's 1 MiB per document) with six plates at the size limit and a full study log
+{
+  const metaFor=(d,s)=>({id:d.id,title:d.title,shelf:s.shelf||'',hl:(s.hl||[]).length});
+  const plate=(id,kb)=>({id,src:'data:image/jpeg;base64,'+'A'.repeat(kb*1024-23),added:1});
+  const six=Array.from({length:6},(_,i)=>plate('p'+i,100));
+  ok('limits: 6 plates, 600 KB; six at 100 KB fill the size exactly',BOOKPLATE_MAX===6&&BOOKPLATE_BYTES===600*1024&&plateBytes(six)===BOOKPLATE_BYTES);
+  ok('validPlates keeps only image data URLs with an id, and only the three fields',validPlates([...six.slice(0,1),{id:'x',src:'http://evil/x.png'},{src:'data:image/png;base64,AA'},null,{id:'y',src:'data:image/png;base64,AA',added:5,extra:1}]).map(p=>p.id).join()==='p0,y'&&!('extra' in validPlates([{id:'y',src:'data:image/png;base64,AA',extra:1}])[0]));
+  const A=makeLocal();await A.open();
+  const bk=JSON.parse(JSON.stringify(await exportShelf(A,null,null,null,six)));
+  ok('backup: carries the plates, and none when there are none',bk.bookplates.length===6&&!('bookplates' in JSON.parse(JSON.stringify(await exportShelf(A,null,null,null,[])))));
+  const B=makeLocal();await B.open();
+  await B.put('settings:app',{workerUrl:'https://w.example',bookplates:[six[3],plate('mine',10)]});
+  const r=await importShelf(B,bk,[],metaFor,[]),set=await B.get('settings:app');
+  ok('restore: the missing plates join the end by id (none doubled), the other settings stay',set.bookplates.map(p=>p.id).join()==='p3,mine,p0,p1,p2,p4'&&r.bookplates.length===6&&set.workerUrl==='https://w.example');
+  const r2=await importShelf(B,bk,[],metaFor,[]);
+  ok('restore: the same backup again changes nothing',!r2.bookplates);
+  const C=makeLocal();await C.open();await C.put('settings:app',{bookplates:[plate('big',450)]});
+  const r3=await importShelf(C,bk,[],metaFor,[]);
+  ok('restore: stops at the size limit (450 KB held, one 100 KB plate fits, the next would not)',r3.bookplates.map(p=>p.id).join()==='big,p0');
+  const D=makeLocal();await D.open();await D.put('settings:app',{bookplates:Array.from({length:6},(_,i)=>plate('z'+i,1))});
+  ok('restore: stops at six plates',!(await importShelf(D,bk,[],metaFor,[])).bookplates);
+  const E=makeLocal();await E.open();const old={...bk};delete old.bookplates;
+  ok('restore: a backup without plates writes no settings',!(await importShelf(E,old,[],metaFor,[])).bookplates&&!(await E.get('settings:app')));
+  // cloud: six plates at the limit plus 60 days of study log and meanings, one document
+  const F=fakeFirestore();const CL=makeCloud(F.fs,{},'u1',{onError:e=>errs.push(e),delay:10000});
+  const log={};for(let i=0;i<60;i++) log[`2026-10-${String(i%28+1).padStart(2,'0')}-${i}`]={reviews:i,new:i%5};
+  const rec={workerUrl:'https://w.example.workers.dev',meanings:{sky:'Important',coral:'Facts and words',amber:'Quotes'},shelves:Array.from({length:12},(_,i)=>({id:'s'+i,name:'Shelf number '+i})),studyLog:log,bookplates:six};
+  await CL.put('settings:app',rec);await tick();
+  const stored=F.docs.get('users/u1/settings/app'),bytes=JSON.stringify(stored).length;
+  console.log('settings/app with 6 plates at 600 KB, 60 log days, 12 shelves:',bytes,'bytes of 1048576');
+  ok('cloud: the whole record with six plates at the size limit is written (under Firestore\'s 1 MiB, with room)',stored&&stored.bookplates.length===6&&bytes<700*1024);
+  await CL.put('settings:app',{...rec,studyLog:{...log,'2026-12-06':{reviews:3,new:1}}});await tick();
+  ok('cloud: the study log\'s daily save (the whole record again) keeps the plates',F.docs.get('users/u1/settings/app').bookplates.length===6&&F.docs.get('users/u1/settings/app').studyLog['2026-12-06'].reviews===3);
 }
 
 // entries (the commonplace book): users/{uid}/entries, coalesced like words, in backups

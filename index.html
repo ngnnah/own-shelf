@@ -57,6 +57,7 @@
     <div class="sh-tools hidden" id="shTools"><button data-shelf-new>+ New shelf</button><button id="foldAll">Collapse all</button></div>
   </div>
   <div id="shelfBody"></div>
+  <div class="bp-foot hidden" id="plateFoot"></div>
   <!-- the bin: drop a book on it; tap for the Trash; right-click or long press for its menu (app.js, "the bin") -->
   <button class="bin" id="bin" type="button" aria-label="Trash" title="Trash: drop a book here to remove it" aria-haspopup="menu" aria-expanded="false" aria-controls="binMenu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M5.5 7l1 12a2 2 0 002 2h7a2 2 0 002-2l1-12M9 7V4h6v3"/></svg></button>
   <div class="bin-menu hidden" id="binMenu" role="menu" aria-label="Trash">
@@ -200,6 +201,7 @@
     <div class="or">or paste<button class="chip" id="pasteBtn" type="button">Paste from clipboard</button></div>
     <div class="paste empty" id="paste" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Paste content" data-ph="Paste an article here. Headings, bullet lists, bold, links and images are kept."></div>
     <p class="det" id="det"></p>
+    <div id="detMiss"></div>
     <div class="fields">
       <label class="fl">Title<input class="f" id="fTitle" placeholder="Detected automatically"></label>
       <label class="fl">Author<input class="f" id="fAuthor" placeholder="Optional"></label>
@@ -284,6 +286,11 @@
     <div class="opt"><span id="sMeanH">Colour meanings</span>
       <div class="cm-list" id="sMeanings" role="group" aria-labelledby="sMeanH"></div>
       <p class="set-hint">What each highlight colour stands for. The toolbar, chips, groups and exports show these names.</p>
+    </div>
+    <div class="opt"><span id="bpH">Bookplates</span>
+      <div class="bpl" id="bpList" role="group" aria-labelledby="bpH"></div>
+      <input type="file" id="bpFile" accept="image/*" hidden>
+      <p class="set-hint" id="bpInfo"></p>
     </div>
     <div class="opt hidden" id="sListen"><span id="sRateH">Listen speed</span>
       <div><div class="seg" id="sRate" role="group" aria-labelledby="sRateH"><button data-r="0.8">0.8×</button><button data-r="1">1×</button><button data-r="1.25">1.25×</button><button data-r="1.5">1.5×</button><button data-r="2">2×</button></div></div>
