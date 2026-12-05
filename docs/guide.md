@@ -29,6 +29,7 @@ Select text to open the toolbar.
 - **Listen.** Tap Listen in the reader bar to hear the page read aloud. Pause and Resume sit in the same place.
 - **Search** inside a book from the reader bar.
 - **Fast-scroll handle.** Drag the handle at the edge to jump through a long text.
+- **Next and Previous.** A novel split into chapters on one shelf (titles like "Love Unseen · 2. The Letter") reads in number order: the end of each chapter links to the one before and after, and a small ‹ › line under the title shows where you are.
 
 ## After reading: the Notebook
 

@@ -325,6 +325,14 @@ body.dragging,body.dragging *{cursor:grabbing!important;-webkit-user-select:none
 @media (hover:hover){.byline .ed:hover,.hero:has(h1:hover) .ed{opacity:1;color:var(--sea);background:color-mix(in srgb,var(--sea) 10%,transparent)}}
 .log{display:flex;flex-wrap:wrap;gap:.5rem 1.4rem;margin-top:1rem;font:500 .95rem var(--display);color:var(--muted)}
 .log b{color:var(--ink);font-weight:700}
+.seriesline{display:flex;align-items:center;gap:.2rem;margin:.5rem 0 0 -.7rem;font:500 .95rem var(--display);color:var(--muted)}
+.seriesline a,.seriesline .off{min-width:44px;min-height:44px;display:grid;place-items:center;font-size:1.5rem;line-height:1;text-decoration:none;color:var(--sea)}
+.seriesline .off{opacity:.25}
+.seq{display:flex;gap:.6rem;margin:0 0 1rem;position:relative;z-index:1}
+.seq>*{flex:1 1 0;min-width:0}
+.seq a{text-decoration:none;font-family:var(--display);border-radius:18px;text-align:left;line-height:1.25;overflow-wrap:anywhere;justify-content:flex-start;font-size:1rem}
+.seq a.next{justify-content:flex-end;text-align:right}
+@media (max-width:420px){.seq{flex-direction:column}.seq>*{flex:none}.seq>span:empty{display:none}}
 .howto{margin-top:1.2rem;display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;font:500 .9rem var(--display);color:var(--muted)}
 .howto .sw{width:14px;height:14px;border-radius:4px}
 .toc-inline{margin-top:1.6rem;background:var(--sheet);border:1.5px solid var(--rule);border-radius:20px;padding:1rem 1.1rem}

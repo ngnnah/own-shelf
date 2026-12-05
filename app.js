@@ -787,6 +787,39 @@ function blockHTML(b,first,plain){
   return `<p class="hp${first&&b.text.length>140&&/^[A-Za-z"“]/.test(b.text)?' first':''}" ${pid}>${inlineHTML(b,plain)}</p>`;
 }
 function listMark(b,depth){return b.list==='ol'?(b.num||1)+'.':(depth%2?'◦':'•');}
+/* Series: books on one shelf that read in order, such as a novel split into chapters. A title with a chapter number
+   ("Love Unseen · 2. The Letter") sorts by it, so 2 comes before 10; two or more books on a shelf sharing the text before
+   the number make the series. Books on the shelf without a number go in front when added before the first chapter, else
+   at the back (an "Illustrations" imported first, an "Afterword" last). A shelf with no such series keeps its own order,
+   newest added first. Unsorted has none. */
+const chapNum=t=>{const m=/^(.*?)\b(\d{1,4})[.):]\s+\S/.exec(t||'');return m?{n:+m[2],pre:m[1].trim()}:null;};
+function seriesOf(id){
+  const m=META.find(x=>x.id===id);if(!m) return null;
+  const sh=shelfOf(m);if(!sh) return null;
+  const l=META.filter(x=>shelfOf(x)===sh);
+  const groups=new Map();l.forEach(x=>{const c=chapNum(x.title);if(c) groups.set(c.pre,[...(groups.get(c.pre)||[]),{x,n:c.n}]);});
+  const best=[...groups.values()].filter(g=>g.length>=2).sort((a,b)=>b.length-a.length)[0];
+  let order,series=false,pre='';
+  if(best){
+    series=true;pre=chapNum(best[0].x.title).pre;
+    const ids=new Set(best.map(g=>g.x.id)),first=Math.min(...best.map(g=>g.x.added));
+    const rest=l.filter(x=>!ids.has(x.id)).sort((a,b)=>a.added-b.added);
+    order=[...rest.filter(x=>x.added<first),...best.sort((a,b)=>a.n-b.n||a.x.added-b.x.added).map(g=>g.x),...rest.filter(x=>x.added>=first)];
+  } else order=l.sort((a,b)=>b.added-a.added);
+  const i=order.findIndex(x=>x.id===id);if(i<0||order.length<2) return null;
+  return {series,pre,name:shelfName(sh),pos:i+1,total:order.length,prev:order[i-1]||null,next:order[i+1]||null};
+}
+// a book's title in a link, without the "Love Unseen ·" the numbered books share
+const seqTitle=(pre,t)=>pre&&t.startsWith(pre+' ')&&t.length>pre.length+1?t.slice(pre.length+1):t;
+function seriesHTML(){
+  const sr=seriesOf(DOC.id);if(!sr) return {top:'',end:''};
+  const a=(b,cls,txt)=>`<a class="btn ghost ${cls}" href="${esc(appUrl('book',b.id))}" data-seq="${esc(b.id)}">${txt}</a>`;
+  const t=b=>esc(seqTitle(sr.pre,b.title));
+  return {
+    top:sr.series?`<p class="seriesline">${sr.prev?`<a href="${esc(appUrl('book',sr.prev.id))}" data-seq="${esc(sr.prev.id)}" aria-label="Previous: ${esc(seqTitle(sr.pre,sr.prev.title))}">‹</a>`:'<span class="off">‹</span>'}<span>${esc(sr.name)} · ${sr.pos} of ${sr.total}</span>${sr.next?`<a href="${esc(appUrl('book',sr.next.id))}" data-seq="${esc(sr.next.id)}" aria-label="Next: ${esc(seqTitle(sr.pre,sr.next.title))}">›</a>`:'<span class="off">›</span>'}</p>`:'',
+    end:`<nav class="seq" aria-label="${esc(sr.name)}">${sr.prev?a(sr.prev,'prev',`<span aria-hidden="true">←</span> ${t(sr.prev)}`):'<span></span>'}${sr.next?a(sr.next,'next',`${t(sr.next)} <span aria-hidden="true">→</span>`):'<span></span>'}</nav>`};
+}
+document.addEventListener('click',e=>{const a=e.target.closest('a[data-seq]');if(!a||e.metaKey||e.ctrlKey||e.shiftKey||e.button) return;e.preventDefault();(async()=>{if(DOC){ST.pos=scrollY;await saveState(true);}openBook(a.dataset.seq);})();}); // this book's place is kept first, as leaving for the shelf does
 function buildReader(){
   const col=$('#col');blockIndex={};order={};secOf={};
   const S=DOC.sections,N=S.length,mins=minsOf(DOC.words);
@@ -795,9 +828,10 @@ function buildReader(){
   const tw=DOC.title.split(/\s+/),per=Math.ceil(tw.length/Math.min(3,tw.length)),lines=[];
   for(let i=0;i<tw.length;i+=per) lines.push(tw.slice(i,i+per).join(' '));
   const by=(DOC.author?'by '+esc(DOC.author):'')+(DOC.source?`<a href="${esc(DOC.source)}" target="_blank" rel="noopener noreferrer">Original ↗</a>`:'');
+  const sq=seriesHTML();
   let h=`<header class="hero"><h1${DOC.title.length>34?' class="long"':''} title="Edit details">${lines.map(l=>`<span class="ln">${esc(l)}</span>`).join('')}</h1>
     <p class="byline">${by}<button class="ed${by?'':' solo'}" aria-label="Edit details" title="Edit details">${PENCIL}</button></p>
-    <div class="log">${DOC.written?`<span>Written <b>${esc(DOC.written)}</b></span>`:''}<span><b>${DOC.words.toLocaleString()}</b> words</span><span><b>${mins}</b> min</span><span><b>${N}</b> section${N>1?'s':''}</span>${DOC.notes.length?`<span><b>${DOC.notes.length}</b> notes</span>`:''}</div>
+    <div class="log">${DOC.written?`<span>Written <b>${esc(DOC.written)}</b></span>`:''}<span><b>${DOC.words.toLocaleString()}</b> words</span><span><b>${mins}</b> min</span><span><b>${N}</b> section${N>1?'s':''}</span>${DOC.notes.length?`<span><b>${DOC.notes.length}</b> notes</span>`:''}</div>${sq.top}
     <div class="howto">Select text to highlight in ${PICKS.map(c=>`<span class="sw" style="background:var(--${c[0]}S)" title="${esc(meaning(c[0]))}"></span>`).join('')} · keys 1–${PICKS.length} work too</div>
     ${N>1?`<details class="toc-inline"${N<=12?' open':''}><summary>Contents · ${N} sections</summary><ol class="tocl">${tocItems()}</ol></details>`:''}</header>`;
   const pulls=pickPulls();let idx=0,wordsAfter=DOC.words;
@@ -832,7 +866,7 @@ function buildReader(){
     if(DOC.thanks) h+=`<p class="thanks">${esc(DOC.thanks)}</p>`;
     h+='</section>';
   }
-  h+=`<section class="land" id="land"><h2>The end.</h2><p id="landMsg"></p><div class="acts"><button class="btn" id="landCopy">Copy all highlights</button><button class="btn ghost" id="landOpen">Review them</button><button class="btn ghost" id="landExp">Export</button><button class="btn ghost" id="landShelf">Back to shelf</button></div></section>`;
+  h+=`<section class="land" id="land"><h2>The end.</h2><p id="landMsg"></p>${sq.end}<div class="acts"><button class="btn" id="landCopy">Copy all highlights</button><button class="btn ghost" id="landOpen">Review them</button><button class="btn ghost" id="landExp">Export</button><button class="btn ghost" id="landShelf">Back to shelf</button></div></section>`;
   col.innerHTML=h;
   col.querySelectorAll('.pull button').forEach(btn=>btn.onclick=()=>{const [pid,s,e]=btn.dataset.pq.split(':');addHighlight([{pid,s:+s,e:+e}],'sun','','Highlighted');});
   col.querySelectorAll('figure.fig img').forEach(im=>{im.onerror=()=>{const f=im.closest('figure');f.innerHTML=`<span class="imgfail">This image can't load here${/^https?:/.test(im.src)?` · <a href="${esc(im.src)}" target="_blank" rel="noopener noreferrer">open it</a>`:''}</span>`;};});
