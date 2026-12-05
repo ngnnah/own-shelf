@@ -1,0 +1,38 @@
+# Pages for tools/import-audit.mjs: articles of different kinds, one link a line. Links only, never page content.
+# The two that lost content (2026-12-06): NCCIH's intro, Longevity Edition's callout boxes
+https://www.nccih.nih.gov/health/tips/8-things-to-know-about-meditation-and-mindfulness
+https://longevityedition.com/how-to-build-muscle-safely-after-40-the-ultimate-muscle-boosting-guide-for-men-and-women/
+# MIT Alumni's Slice refuses the helper; through the archive it opened with a stray date line and kept a sidebar
+# thumbnail as its only picture (2026-12-06)
+https://web.archive.org/web/2id_/https://alum.mit.edu/slice/after-tech-career-bike-tour-founder-shifts-gears
+# health
+https://www.nccih.nih.gov/health/tips/10-things-to-know-about-the-science-of-health
+https://www.nccih.nih.gov/health/meditation-and-mindfulness-what-you-need-to-know
+https://longevityedition.com/9-biggest-longevity-myths-to-stop-believing/
+https://longevityedition.com/4-ways-to-raise-your-vagal-tone-according-to-the-research/
+# news and magazines
+https://www.bbc.com/future/article/20261120-how-the-bahamas-built-a-hurricane-proof-energy-grid
+https://www.bbc.com/future/article/20260928-a-virtual-power-plant-hidden-in-vermont-homes-is-keeping-the-lights-on-during-storms
+https://arstechnica.com/science/2026/12/robot-dogs-and-drones-win-darpas-disaster-triage-challenge/
+https://arstechnica.com/science/2026/12/record-breaking-el-nino-could-wreak-havoc-well-into-2027/
+https://www.theverge.com/entertainment/1050453/solitaire-games-2026
+https://www.theverge.com/podcast/1049436/odyssey-ceo-oliver-cameron-ai-world-models-robotics-self-driving-cars-automation
+https://www.technologyreview.com/2026/12/04/1150713/heres-how-ai-is-hijacking-the-drug-industry-from-the-inside/
+https://www.technologyreview.com/2026/12/04/1150892/the-download-air-breathing-satellites-ai-drug-industry/
+https://www.npr.org/2026/11/30/nx-s1-6053180/researchers-use-seabirds-as-spies-to-learn-how-many-are-being-killed-by-fishing-boats
+https://www.quantamagazine.org/they-should-be-dead-how-snow-insects-survive-freezing-temps-20261204/
+https://www.wired.com/story/scientists-are-getting-closer-to-understanding-the-extreme-resilience-of-tardigrades/
+https://www.smithsonianmag.com/smart-news/a-nine-word-telegram-reporting-the-pearl-harbor-attack-has-been-discovered-85-years-after-the-date-which-will-live-in-infamy-180989984/
+https://aeon.co/essays/what-altered-states-reveal-about-the-shape-of-the-mind
+# newsletters and blogs
+https://www.astralcodexten.com/p/among-the-giants
+https://www.noahpinion.blog/p/ai-biosecurity-what-can-we-do
+https://ev.medium.com/do-not-disturb-3622b4ddc3d8
+https://kottke.org/26/12/rescuing-an-art-restoration-fail
+https://paulgraham.com/greatwork.html
+# reference and docs
+https://en.wikipedia.org/wiki/Fog_collection
+https://developer.mozilla.org/en-US/docs/Web/HTML/Element/blockquote
+https://docs.python.org/3/tutorial/classes.html
+# The Guardian answers this Mac's fetches with 403 (2026-12-06)
+https://www.theguardian.com/science/2025/jan/01/fog-harvesting

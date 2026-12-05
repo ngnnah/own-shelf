@@ -804,6 +804,120 @@ function withDek(blocks,dek){
   const all=textKey(blocks.map(b=>b.text||'').join(' ')),k=textKey(dek.map(b=>b.text).join(' '));
   return k&&!all.includes(k)?dek.concat(blocks):blocks;
 }
+// A boxed callout in the article (Longevity Edition, 2026: div.widget.widget--callout > div.rich-text > h4 + p) is
+// dropped: "widget" is one of Readability's negative words, so the box scores below zero and clean-up removes it.
+// boxCallouts makes each box whose class names a callout (and not a newsletter, share or promo box) a <blockquote>,
+// which Readability keeps and the reader draws as a box. Its heading becomes the box's first line, in bold, so it
+// doesn't start a section of its own.
+function boxCallouts(doc){
+  const len=e=>e.textContent.replace(/\s+/g,' ').trim().length;
+  doc.querySelectorAll('[class*=callout i]').forEach(el=>{
+    if(el.closest('blockquote')||!el.querySelector('p')||/newsletter|subscri|sign-?up|promo|related|share|social|advert/i.test(el.className)) return;
+    const t=len(el);if(t<25||[...el.querySelectorAll('a')].reduce((a,l)=>a+len(l),0)/t>=0.5) return;
+    el.querySelectorAll('h1,h2,h3,h4,h5,h6').forEach(h=>{const p=doc.createElement('p'),b=doc.createElement('strong');b.append(...h.childNodes);p.append(b);h.replaceWith(p);});
+    const q=doc.createElement('blockquote');q.append(...el.childNodes);el.replaceWith(q);
+  });
+  return doc;
+}
+
+/* ---------- link import: the page's own text, to check an import is whole and fill its gaps ---------- */
+// pageBlocks: the page's text blocks in reading order (paragraphs, headings, list items, quotes, other boxes of
+// text) in the article's part of the page: the <main> or <article> holding the <h1>, widened until it holds most
+// long paragraphs. Left out: navigation, headers, footers, asides, forms, figures (captions come with pictures),
+// hidden and link-heavy blocks, and boxes named for page chrome (share, related, newsletter, ads, comments,
+// bylines) unless they hold most of the text. → [{t:'h1'|'h2'…|'p'|'li'|'div'…,text,el}]; the h1 marks the title.
+const PAGE_SKIP='nav,header,footer,aside,form,figure,script,style,noscript,template,button,select,textarea,dialog,iframe,svg,[hidden],[aria-hidden=true],[role=navigation],[role=banner],[role=contentinfo],[role=complementary],[role=dialog],[role=tooltip]';
+const PAGE_CHROME=/share|social|newsletter|subscri|sign-?up|related|recirc|promo|advert|(^|[\s_-])ads?([\s_-]|$)|sponsor|comment|breadcrumb|cookie|consent|byline|author|(^|[\s_-])(tags?|meta)([\s_-]|$)|toolbar|popular|trending|most-read|read-?next|more-?from|recommend|caption|credit|disclos|disclaim|affiliate|visually-hidden|sr-only|screen-reader|skip|modal|tooltip|(^|\s)hidden(\s|$)|(^|[\s_-])(audio|video|player)([\s_-]|$)|embed|footer|masthead|(^|[\s_-])nav|menu|sidebar/i;
+const PAGE_BLOCK=/^(P|DIV|H[1-6]|LI|UL|OL|DL|DD|DT|BLOCKQUOTE|PRE|TABLE|THEAD|TBODY|TR|TD|TH|SECTION|ARTICLE|MAIN|ASIDE|HEADER|FOOTER|NAV|FIGURE|FIGCAPTION|FORM|DETAILS|SUMMARY|ADDRESS|HR|CENTER)$/;
+function pageBlocks(doc){
+  const body=doc.body;if(!body) return [];
+  const h1=body.querySelector('h1'),scopes=[...body.querySelectorAll('main,[role=main],article')];
+  let top=scopes.filter(s=>h1&&s.contains(h1)).pop()||body.querySelector('main,[role=main]')||scopes[0]||body;
+  const long=[...body.querySelectorAll('p')].filter(p=>p.textContent.trim().length>80);
+  while(top!==body&&long.length&&long.filter(p=>top.contains(p)).length<long.length*0.6) top=top.parentElement;
+  const size=e=>e.textContent.replace(/\s+/g,'').length,whole=size(top);
+  const hidden=e=>/display\s*:\s*none|visibility\s*:\s*hidden/i.test(e.getAttribute('style')||'');
+  const own=e=>{let t='',links=0;const go=n=>n.childNodes.forEach(c=>{
+    if(c.nodeType===3){t+=c.nodeValue;if(c.parentElement.closest('a')) links+=c.nodeValue.trim().length;}
+    else if(c.nodeType===1&&c.tagName==='BR') t+=' ';
+    else if(c.nodeType===1&&!PAGE_BLOCK.test(c.tagName)&&!c.matches(PAGE_SKIP)&&!hidden(c)) go(c);});
+    go(e);return {t:t.replace(/\s+/g,' ').trim(),links};};
+  const out=[];
+  // skip: inside a left-out element under top (one holding the title is walked for the title alone)
+  const walk=(e,skip)=>{
+    if(e!==top&&(hidden(e)||e.matches(PAGE_SKIP)||PAGE_CHROME.test((typeof e.className==='string'?e.className:'')+' '+e.id)&&size(e)<whole*0.3)){
+      if(!(h1&&e.contains(h1))) return;skip=true;}
+    if(PAGE_BLOCK.test(e.tagName)){
+      const {t,links}=own(e),n=textKey(t).length,tag=e.tagName.toLowerCase();
+      if(e===h1) out.push({t:'h1',text:t,el:e});
+      else if(!skip&&(/^h[2-6]$/.test(tag)?n>=3:n>=(tag==='li'?15:25))&&links/Math.max(1,t.length)<0.5) out.push({t:tag,text:t,el:e});
+    }
+    [...e.children].forEach(c=>walk(c,skip));
+  };
+  walk(top,false);
+  return out;
+}
+// How much of a text the import holds, 0 to 1: all of it when its letters appear in a row, else the share of its
+// sentences that do. inKey is textKey of the import's text.
+function heldShare(text,inKey){
+  const k=textKey(text);if(!k||inKey.includes(k)) return 1;
+  const parts=String(text).split(/(?<=[.!?:;”"])\s+/).map(textKey).filter(s=>s.length>=12),tot=parts.reduce((a,s)=>a+s.length,0);
+  return tot?parts.filter(s=>inKey.includes(s)).reduce((a,s)=>a+s.length,0)/tot:0;
+}
+// The page's blocks the import doesn't hold (under half their text found), each with its kind, text, place in the
+// page (at: its index in page) and span: 'in' between the title (or the first block kept) and the last block kept,
+// where something was lost from the article's own run; 'before' or 'after' it, more likely page chrome. A heading
+// is missing only with the text under it (a "Filed under" over a list of links is a label, not a section).
+// page: pageBlocks' list (or any [{t,text}]); blocks: the import's blocks. The title (t 'h1') is never missing.
+function unmatched(page,blocks){
+  const inKey=textKey(blocks.map(b=>b.text||'').join(' ')),held=page.map(b=>b.t==='h1'||heldShare(b.text,inKey)>=0.5);
+  const head=b=>/^h[2-6]$/.test(b.t),lost=i=>!held[i]&&(!head(page[i])||!!page[i+1]&&!held[i+1]&&!head(page[i+1]));
+  const kept=page.map((b,i)=>b.t!=='h1'&&held[i]?i:-1).filter(i=>i>=0),title=page.findIndex(b=>b.t==='h1');
+  const start=!kept.length?-1:title>=0&&title<kept[0]?title:kept[0],end=kept.length?kept[kept.length-1]:page.length;
+  return page.map((b,at)=>({t:b.t,text:b.text,at,span:at<start?'before':at>end?'after':'in'})).filter((b,i)=>lost(i));
+}
+function missingText(doc,blocks){return unmatched(pageBlocks(doc),blocks);}
+// Readability keeps the best block and its strong siblings, so a part of the article elsewhere in the page is lost:
+// a short intro in its own row (NCCIH's tips, 2026), the first half of a story split by an ad (Ars Technica), the
+// summary above a docs page's body (MDN). fillGaps puts back the page's blocks that lie between the title and the
+// last block kept and that the import lacks, each before the first kept block that follows it in the page. Only
+// paragraphs, list items, quotes and headings come back (a <div> of text is more often a bio or a label), and no
+// short line holding a date (a byline or dateline). Page chrome is left out as pageBlocks leaves it out.
+// doc: the page as Readability got it (before it changed it).
+const DATED=new RegExp(MON_RE+'\\s+\\d{1,2},?\\s+\\d{4}|\\d{1,2}\\s+'+MON_RE+',?\\s+\\d{4}|\\d{1,2}:\\d{2}\\s*[ap]\\.?m\\b','i');
+function fillGaps(blocks,doc){
+  const page=pageBlocks(doc),gaps=unmatched(page,blocks).filter(g=>g.span==='in'&&/^(p|h[2-6]|li|blockquote|pre|dd|dt)$/.test(g.t)&&!(g.text.length<80&&DATED.test(g.text)));
+  if(!gaps.length) return blocks;
+  // each import block's place in the page: the page block holding its text, or the previous block's place
+  const keys=page.map(b=>textKey(b.text));let last=-1;
+  const at=blocks.map(b=>{const k=textKey(b.text);if(k.length<12) return last;
+    let i=keys.findIndex((p,j)=>j>=last&&p.length>=12&&(p.includes(k)||k.includes(p)));
+    if(i<0) i=keys.findIndex(p=>p.length>=12&&(p.includes(k)||k.includes(p)));
+    return i<0?last:(last=i);});
+  const out=[];let g=0;
+  const put=lim=>{for(;g<gaps.length&&gaps[g].at<lim;g++) out.push(...ownBlocks(page[gaps[g].at].el));};
+  blocks.forEach((b,j)=>{if(at[j]>=0) put(at[j]);out.push(b);});
+  return out;
+}
+// A page block's own text as import blocks: without the blocks inside it, a list item as a list item, a paragraph
+// in a quote as a quote.
+function ownBlocks(el){
+  const c=el.cloneNode(true);[...c.querySelectorAll('*')].filter(e=>PAGE_BLOCK.test(e.tagName)).forEach(e=>e.remove());
+  const list=el.parentElement&&el.parentElement.tagName==='OL'?'ol':'ul',html=el.tagName==='LI'?`<${list}>${c.outerHTML}</${list}>`:c.outerHTML;
+  return htmlToBlocks(html).filter(b=>b.text).map(b=>el.closest('blockquote')&&b.t==='p'?{...b,t:'quote'}:b);
+}
+// Link import's article extraction, as readable() in app.js runs it (and tools/import-audit.mjs): find the subtitle,
+// box callouts, lift article headers, unwrap paragraphs, mark bare wrappers, Readability, blocks, subtitle first,
+// gaps filled. doc: the fetched page, parsed; changed in place. → Readability's article with .blocks, or null.
+function importArticle(doc,o={}){
+  const dek=pageDek(doc); // before Readability, which changes the document
+  markBareWrappers(unwrapParagraphs(liftArticleHeaders(boxCallouts(doc))));
+  const page=o.fill===false?null:doc.cloneNode(true);
+  const a=new Readability(doc).parse();
+  if(!a||!a.content) return null;
+  const blocks=withDek(htmlToBlocks(a.content),dek);
+  return {...a,blocks:page?fillGaps(blocks,page):blocks};
+}
 // Fetched bytes → text, honouring the charset in the Content-Type header or a <meta> tag.
 function decodeBody(buf,type){
   let cs=(/charset=["']?([\w-]+)/i.exec(type||'')||[])[1];
@@ -811,4 +925,4 @@ function decodeBody(buf,type){
   try{return new TextDecoder(cs||'utf-8').decode(buf);}catch(e){return new TextDecoder('utf-8').decode(buf);}
 }
 // ===== PARSE END =====
-if(typeof module!=='undefined') module.exports={nbFold,tagSpans,tagsOf,pastedDate,linesFromPages,blocksFromLines,mdToBlocks,finalize,parseDate,isDateLine,inlineMD,firstUrl,isLoneUrl,noteHTML,noteText,editorToNote,firstUri,sharedLink,decodeBody,isKindleNotebook,kindleNotebook,kindleHighlights,mergeKindle,joinHighlights,speechChunks,speechWord,withDek};
+if(typeof module!=='undefined') module.exports={nbFold,tagSpans,tagsOf,pastedDate,linesFromPages,blocksFromLines,mdToBlocks,finalize,parseDate,isDateLine,inlineMD,firstUrl,isLoneUrl,noteHTML,noteText,editorToNote,firstUri,sharedLink,decodeBody,isKindleNotebook,kindleNotebook,kindleHighlights,mergeKindle,joinHighlights,speechChunks,speechWord,withDek,heldShare,unmatched};
