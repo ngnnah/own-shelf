@@ -694,7 +694,7 @@ $('#dRemove').onclick=async e=>{
 $('#barTitle').onclick=()=>DOC&&openDetails(DOC.id);
 
 /* ================= reader ================= */
-let blockIndex={},order={},secOf={};
+let blockIndex={},order={},secOf={},picIndex={}; // picIndex: the open book's picture blocks by id (order and secOf hold them too)
 async function openBook(id,opts){
   $('#busy').classList.remove('hidden');
   const d=await DB.get('doc:'+id);
@@ -748,18 +748,28 @@ function pickPulls(){
 const minsOf=w=>Math.max(1,Math.round(w/230));
 const CHECK='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 const PENCIL='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/></svg>';
+const ZOOM='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></svg>';
+// A picture highlight marks a whole picture: {id, color, note, segs:[{pid, s:0, e:0}], img:true, at}. Its one seg names
+// the picture block, so whatever sorts, groups or counts highlights by segs[0] takes it as it is, and its empty range
+// keeps it out of every text block's marks. At most one per picture. The figure shows it (.pic, the colour, .noted).
+const picHl=pid=>HL.find(h=>h.img&&h.segs[0].pid===pid);
+const picCls=h=>h?` pic c-${h.color}${h.note?' noted':''}`:'';
 function blockHTML(b,first,plain){
   const pid=`data-pid="${b.id}"`;
   if(b.t==='h'){const lv=Math.min(4,Math.max(3,(b.level||2)-(DOC&&DOC.secLevel||1)+3));return `<h${lv} class="hp" id="h-${b.id}" ${pid}>${inlineHTML(b,plain)}</h${lv}>`;}
   if(b.t==='quote') return `<blockquote class="hp" ${pid}>${inlineHTML(b,plain)}</blockquote>`;
   if(b.t==='code') return `<pre class="hp" ${pid}>${esc(b.text)}</pre>`;
   if(b.t==='hr') return '<hr class="hr">';
-  if(b.t==='img') return `<figure class="fig"><img src="${esc(b.src)}" alt="${esc(b.alt||'')}" loading="lazy" referrerpolicy="no-referrer">${b.caption?`<figcaption>${esc(b.caption)}</figcaption>`:''}</figure>`;
+  if(b.t==='img'){
+    // in the reader a tap picks the picture (the toolbar); its corner button, shown while picked, opens the viewer
+    const h=!plain&&picHl(b.id),cap=b.caption?`<figcaption>${esc(b.caption)}</figcaption>`:'';
+    return `<figure class="fig${picCls(h)}" ${pid}${h?` data-h="${h.id}"`:''}${plain?'':' tabindex="0"'}><img src="${esc(b.src)}" alt="${esc(b.alt||'')}" loading="lazy" referrerpolicy="no-referrer">${cap}${plain?'':`<button class="zoom" tabindex="-1" aria-label="View larger" title="View larger">${ZOOM}</button>`}</figure>`;
+  }
   return `<p class="hp${first&&b.text.length>140&&/^[A-Za-z"“]/.test(b.text)?' first':''}" ${pid}>${inlineHTML(b,plain)}</p>`;
 }
 function listMark(b,depth){return b.list==='ol'?(b.num||1)+'.':(depth%2?'◦':'•');}
 function buildReader(){
-  const col=$('#col');blockIndex={};order={};secOf={};
+  const col=$('#col');blockIndex={};order={};secOf={};picIndex={};
   const S=DOC.sections,N=S.length,mins=minsOf(DOC.words);
   $('#barTitle').innerHTML=esc(DOC.title)+`<small>${mins} min</small>`;
   document.title=DOC.title+' · own-shelf';
@@ -769,7 +779,7 @@ function buildReader(){
   let h=`<header class="hero"><h1${DOC.title.length>34?' class="long"':''} title="Edit details">${lines.map(l=>`<span class="ln">${esc(l)}</span>`).join('')}</h1>
     <p class="byline">${by}<button class="ed${by?'':' solo'}" aria-label="Edit details" title="Edit details">${PENCIL}</button></p>
     <div class="log">${DOC.written?`<span>Written <b>${esc(DOC.written)}</b></span>`:''}<span><b>${DOC.words.toLocaleString()}</b> words</span><span><b>${mins}</b> min</span><span><b>${N}</b> section${N>1?'s':''}</span>${DOC.notes.length?`<span><b>${DOC.notes.length}</b> notes</span>`:''}</div>
-    <div class="howto">Select text to highlight in ${PICKS.map(c=>`<span class="sw" style="background:var(--${c[0]}S)" title="${esc(meaning(c[0]))}"></span>`).join('')} · keys 1–${PICKS.length} work too</div>
+    <div class="howto">Select text${DOC.blocks.some(b=>b.t==='img')?' or tap a picture':''} to highlight in ${PICKS.map(c=>`<span class="sw" style="background:var(--${c[0]}S)" title="${esc(meaning(c[0]))}"></span>`).join('')} · keys 1–${PICKS.length} work too</div>
     ${N>1?`<details class="toc-inline"${N<=12?' open':''}><summary>Contents · ${N} sections</summary><ol class="tocl">${tocItems()}</ol></details>`:''}</header>`;
   const pulls=pickPulls();let idx=0,wordsAfter=DOC.words;
   S.forEach((s,si)=>{
@@ -781,6 +791,7 @@ function buildReader(){
     bl.forEach(b=>{
       if(b===head) return;
       if(b.text!==undefined){blockIndex[b.id]=b;order[b.id]=idx++;secOf[b.id]=si;}
+      else if(b.t==='img'){picIndex[b.id]=b;order[b.id]=idx++;secOf[b.id]=si;}
       if(b.t==='li'){
         if(!inList){h+='<div class="list" role="list">';inList=true;}
         const d=b.depth||0;h+=`<div class="hp li" role="listitem" style="--d:${d}" data-mark="${listMark(b,d)}" data-pid="${b.id}">${inlineHTML(b)}</div>`;
@@ -937,13 +948,22 @@ $('#col').addEventListener('click',e=>{
     document.querySelectorAll('.fn-card').forEach(c=>c.remove());document.querySelectorAll('.fn[aria-expanded="true"]').forEach(f=>f.setAttribute('aria-expanded','false'));
     if(!ex){const note=DOC.notes.find(x=>String(x.n)===n);const c=document.createElement('div');c.className='fn-card';c.dataset.n=n;const nb=note&&blockIndex[note.id];c.innerHTML=`<b>${n}</b>`+(nb?`<span class="hp" data-pid="${note.id}">${inlineHTML(nb)}</span>`:esc(note?note.text:'Note not found.'));p.after(c);fn.setAttribute('aria-expanded','true');}
     return;}
-  const im=e.target.closest('figure.fig img');if(im){$('#lightbox img').src=im.src;$('#lightbox').classList.remove('hidden');return;}
+  const z=e.target.closest('figure.fig .zoom');if(z){const im=z.parentElement.querySelector('img');if(im){$('#lightbox img').src=im.src;$('#lightbox').classList.remove('hidden');}return;}
+  const fg=e.target.closest('figure.fig[data-pid]');if(fg){if(picTapped(e)&&!e.target.closest('a')) pickPic(fg); else hideTool();return;}
   const m=e.target.closest('mark.hl');if(m&&getSelection().isCollapsed&&!e.target.closest('a')) showTool(m.getBoundingClientRect(),HL.find(h=>h.id===m.dataset.h));
 });
 $('#lightbox').onclick=()=>$('#lightbox').classList.add('hidden');
+// A picture is picked by a tap: a press that moves 8 px or less (as the note box counts taps) and selects nothing; a
+// scroll or a drag that starts on it doesn't count. Enter or Space on a focused picture picks it too.
+let picDown=null;
+$('#col').addEventListener('pointerdown',e=>{picDown=e.target.closest('figure.fig')?{id:e.pointerId,x:e.clientX,y:e.clientY}:null;});
+$('#col').addEventListener('pointermove',e=>{if(picDown&&e.pointerId===picDown.id&&far(e,picDown)) picDown.moved=true;});
+$('#col').addEventListener('pointercancel',()=>{picDown=null;});
+const picTapped=e=>{const d=picDown;picDown=null;return !!d&&!d.moved&&!far(e,d)&&getSelection().isCollapsed;};
+$('#col').addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches('figure.fig[data-pid]')){e.preventDefault();pickPic(e.target);}});
 
 /* ================= highlighting ================= */
-const tool=$('#tool');let pendingSegs=null,editing=null;
+const tool=$('#tool');let pendingSegs=null,editing=null,picPid=null; // picPid: the picture the toolbar is for
 const coarse=matchMedia('(pointer:coarse)').matches;
 function pointOffset(block,node,off){const r=document.createRange();r.setStart(block,0);try{r.setEnd(node,off);}catch(e){return 0;}const f=r.cloneContents();f.querySelectorAll('.fn').forEach(x=>x.remove());return f.textContent.length;}
 function rangeToSegs(range){
@@ -959,15 +979,27 @@ function rangeToSegs(range){
   return segs;
 }
 function segText(h){return h.segs.map(s=>blockIndex[s.pid]?blockIndex[s.pid].text.slice(s.s,s.e):'').join('\n\n');}
-function rerender(pids){new Set(pids).forEach(pid=>{const b=blockIndex[pid];if(!b||b.t==='code')return;document.querySelectorAll(`#col .hp[data-pid="${pid}"]`).forEach(el=>{el.innerHTML=inlineHTML(b);});});if(LS) lsMark(null,null,false);}
+function rerender(pids){new Set(pids).forEach(pid=>{if(picIndex[pid]){paintPic(pid);return;}const b=blockIndex[pid];if(!b||b.t==='code')return;document.querySelectorAll(`#col .hp[data-pid="${pid}"]`).forEach(el=>{el.innerHTML=inlineHTML(b);});});if(LS) lsMark(null,null,false);}
+// a picture's figure keeps its image (no reload, no flicker): only its classes change
+function paintPic(pid){const h=picHl(pid);document.querySelectorAll(`#col figure.fig[data-pid="${pid}"]`).forEach(f=>{f.className='fig'+picCls(h)+(f.classList.contains('sel')?' sel':'');if(h) f.dataset.h=h.id; else delete f.dataset.h;});}
 function commit(){ST.hl=HL;saveState();updateCount();if($('#drawer').classList.contains('open'))renderDrawer();}
+const newHlId=now=>'h'+now.toString(36)+Math.random().toString(36).slice(2,5);
+// A tapped picture's highlight. color null (the toolbar's Note): Sunny. One already there is recoloured.
+function addPic(pid,color){
+  let h=picHl(pid);
+  if(h){if(color) h.color=color;}
+  else{const now=Date.now();h={id:newHlId(now),color:color||'sun',note:'',segs:[{pid,s:0,e:0}],img:true,at:now};HL=HL.concat(h);}
+  commit();rerender([pid]);return h;
+}
+function pickPic(fg){const pid=fg.dataset.pid;if(!picIndex[pid]) return;getSelection().removeAllRanges();showTool(fg.getBoundingClientRect(),picHl(pid)||null,pid);}
+function markPicked(){document.querySelectorAll('#col figure.sel').forEach(f=>f.classList.remove('sel'));if(picPid) document.querySelectorAll(`#col figure.fig[data-pid="${picPid}"]`).forEach(f=>f.classList.add('sel'));}
 // A new highlight joins the ones it overlaps or touches (joinHighlights in parse.js); "Joined N highlights · Undo".
 // color null (the toolbar's Note): the colour of the one it joins, else Sunny. said: the toast when nothing joins.
 function addHighlight(segs,color,note,said){
   const now=Date.now(),texts={},linked=new Set(),id=DOC.id;
   segs.forEach(s=>{texts[s.pid]=blockIndex[s.pid]&&blockIndex[s.pid].text;});
   if(WORDS) WORDS.forEach(w=>{if(isFact(w)&&w.bookId===id) linked.add(w.hlId);});
-  const {h,hit,n}=joinHighlights(HL,{id:'h'+now.toString(36)+Math.random().toString(36).slice(2,5),color:color||null,note:note||'',segs,at:now},texts,order,linked);
+  const {h,hit,n}=joinHighlights(HL,{id:newHlId(now),color:color||null,note:note||'',segs,at:now},texts,order,linked);
   if(!h.color) h.color='sun';
   const was=JSON.parse(JSON.stringify(hit));
   HL=HL.filter(x=>!hit.includes(x)).concat(h);commit();rerender(h.segs.map(s=>s.pid));
@@ -987,44 +1019,47 @@ function updateCount(){
   $('#hlCount').textContent=HL.length;const lm=$('#landMsg');if(!lm)return;const nn=HL.filter(h=>h.note).length;
   lm.textContent=HL.length?`You marked ${HL.length} highlight${HL.length>1?'s':''}${nn?` and wrote ${nn} note${nn>1?'s':''}`:''}. Take them with you.`:'You made it to the end. Select any passage above to highlight it, then copy everything from here.';
 }
-function showTool(rect,h){
-  editing=h||null;
+// h: the highlight tapped (its colour marked, Remove); pic: a tapped picture's block id (no Word for a picture)
+function showTool(rect,h,pic){
+  editing=h||null;picPid=pic||null;markPicked();
   // background-color, not the background shorthand, so the stylesheet's background-clip holds (styles.css, #tool .sw)
   tool.innerHTML=PICKS.map((c,i)=>{const m=`${esc(meaning(c[0]))} (${i+1})`;return `<button class="sw${h&&h.color===c[0]?' on':''}" style="background-color:var(--${c[0]}S)" data-c="${c[0]}" aria-label="${m}" title="${m}"></button>`;}).join('')+
-    `<span class="sep"></span><button class="tb" data-a="note">${h&&h.note?'Edit note':'Note'}</button>`+(h?`<button class="tb" data-a="del">Remove</button>`:`<button class="tb" data-a="word">Word</button>`);
+    `<span class="sep"></span><button class="tb" data-a="note">${h&&h.note?'Edit note':'Note'}</button>`+(h?`<button class="tb" data-a="del">Remove</button>`:pic?'':`<button class="tb" data-a="word">Word</button>`);
   tool.classList.remove('hidden');
   if(coarse){tool.classList.add('docked');return;}
   tool.classList.remove('docked');const w=tool.offsetWidth,hh=tool.offsetHeight;
   let top=rect.top-hh-10;if(top<70)top=rect.bottom+10;
   tool.style.top=top+'px';tool.style.left=Math.max(10,Math.min(innerWidth-w-10,rect.left+rect.width/2-w/2))+'px';tool.style.transform='none';
 }
-function hideTool(){tool.classList.add('hidden');pendingSegs=null;editing=null;}
+function hideTool(){tool.classList.add('hidden');pendingSegs=null;editing=null;if(picPid){picPid=null;markPicked();}}
 tool.addEventListener('mousedown',e=>e.preventDefault());
 tool.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;
   if(b.dataset.c){
     if(editing){editing.color=b.dataset.c;commit();rerender(editing.segs.map(s=>s.pid));}
     else if(pendingSegs){addHighlight(pendingSegs,b.dataset.c);getSelection().removeAllRanges();}
+    else if(picPid) addPic(picPid,b.dataset.c);
     hideTool();return;}
   if(b.dataset.a==='del'&&editing){const pids=editing.segs.map(s=>s.pid),tr=trashHighlights([editing]);HL=HL.filter(x=>x!==editing);commit();rerender(pids);hideTool();movedToTrash(tr);return;}
   if(b.dataset.a==='word'&&pendingSegs){saveWordFromSel(pendingSegs);return;}
-  if(b.dataset.a==='note'){let h=editing;if(!h&&pendingSegs){h=addHighlight(pendingSegs,null);getSelection().removeAllRanges();}if(h)openNote(h,tool.getBoundingClientRect());hideTool();}
+  if(b.dataset.a==='note'){let h=editing;if(!h&&pendingSegs){h=addHighlight(pendingSegs,null);getSelection().removeAllRanges();}else if(!h&&picPid) h=addPic(picPid,null);if(h)openNote(h,tool.getBoundingClientRect());hideTool();}
 });
 let selT;
 function checkSel(){
   const sel=getSelection();
-  if(!DOC||sel.isCollapsed||!sel.rangeCount){if(!editing)hideTool();return;}
+  if(!DOC||sel.isCollapsed||!sel.rangeCount){if(!editing&&!picPid)hideTool();return;}
   const r=sel.getRangeAt(0);if(!$('#col').contains(r.commonAncestorContainer))return;
   const segs=rangeToSegs(r);if(!segs.length){hideTool();return;}
   showTool(r.getBoundingClientRect(),null);pendingSegs=segs;
 }
 document.addEventListener('selectionchange',()=>{clearTimeout(selT);selT=setTimeout(checkSel,coarse?350:180);});
-document.addEventListener('mousedown',e=>{if(!tool.contains(e.target)&&!e.target.closest('mark.hl')&&!$('#noteBox').contains(e.target)){editing=null;if(getSelection().isCollapsed)hideTool();}});
-addEventListener('scroll',()=>{if(tool.classList.contains('hidden')||coarse)return;if(editing){hideTool();return;}const sel=getSelection();if(pendingSegs&&sel.rangeCount&&!sel.isCollapsed){const s=pendingSegs;showTool(sel.getRangeAt(0).getBoundingClientRect(),null);pendingSegs=s;}},{passive:true});
+document.addEventListener('mousedown',e=>{if(!tool.contains(e.target)&&!e.target.closest('mark.hl,#col figure.fig,#lightbox')&&!$('#noteBox').contains(e.target)){editing=null;if(getSelection().isCollapsed)hideTool();}});
+addEventListener('scroll',()=>{if(tool.classList.contains('hidden')||coarse)return;if(editing||picPid){hideTool();return;}const sel=getSelection();if(pendingSegs&&sel.rangeCount&&!sel.isCollapsed){const s=pendingSegs;showTool(sel.getRangeAt(0).getBoundingClientRect(),null);pendingSegs=s;}},{passive:true});
 document.addEventListener('keydown',e=>{
   if(e.key==='Escape'){hideTool();closeDrawers();saveNote();saveEntry();$('#lightbox').classList.add('hidden');document.querySelectorAll('.modal:not(.hidden)').forEach(dismiss);return;}
   if(e.target.matches('textarea,input,[contenteditable]'))return;
-  if(/^[1-9]$/.test(e.key)&&PICKS[+e.key-1]&&pendingSegs&&!tool.classList.contains('hidden')){addHighlight(pendingSegs,PICKS[+e.key-1][0]);getSelection().removeAllRanges();hideTool();}
+  if(/^[1-9]$/.test(e.key)&&PICKS[+e.key-1]&&(pendingSegs||picPid&&!editing)&&!tool.classList.contains('hidden')){
+    const c=PICKS[+e.key-1][0];if(pendingSegs){addHighlight(pendingSegs,c);getSelection().removeAllRanges();}else addPic(picPid,c);hideTool();}
 });
 // The note box and the word card stay inside the visible area, which an on-screen keyboard shrinks (visualViewport;
 // on an iPhone the page keeps its full height under the keyboard): docked at the bottom when `at` is null, else with
@@ -1095,7 +1130,7 @@ function renderDrawer(){
   $('#drFilters').querySelectorAll('.chip').forEach(b=>b.onclick=()=>{filter=b.dataset.f;renderDrawer();});
   $('#drGroupRow').classList.toggle('hidden',!HL.length);
   const list=sorted().filter(keep);
-  const card=h=>`<div class="hcard" style="border-left-color:var(--${h.color}S)" data-id="${h.id}"><div class="sec">${esc(secName(h))}</div><p class="q" tabindex="0">${esc(segText(h)).replace(/\n\n/g,' <span style="color:var(--muted)">¶</span> ')}</p>${h.note?`<div class="nt">${esc(h.note)}</div>`:''}<div class="acts"><button data-a="note">${h.note?'Edit note':'Add note'}</button><button data-a="del">Remove</button></div></div>`;
+  const card=h=>`<div class="hcard" style="border-left-color:var(--${h.color}S)" data-id="${h.id}"><div class="sec">${esc(secName(h))}</div><p class="q" tabindex="0">${h.img&&picIndex[h.segs[0].pid]?picCard(picIndex[h.segs[0].pid]):esc(segText(h)).replace(/\n\n/g,' <span style="color:var(--muted)">¶</span> ')}</p>${h.note?`<div class="nt">${esc(h.note)}</div>`:''}<div class="acts"><button data-a="note">${h.note?'Edit note':'Add note'}</button><button data-a="del">Remove</button></div></div>`;
   $('#drList').innerHTML=!list.length?`<div class="empty">No highlights yet.<br>Select any passage and pick a color.</div>`
     :prefs.hlGroup==='color'?byColor(list).map(([c,l])=>colorHead(c,l.length)+l.map(card).join('')).join(''):list.map(card).join('');
   $('#drList').querySelectorAll('.hcard').forEach(card=>{
@@ -1105,7 +1140,7 @@ function renderDrawer(){
     card.querySelector('[data-a="del"]').onclick=()=>{const pids=h.segs.map(s=>s.pid),tr=trashHighlights([h]);HL=HL.filter(x=>x!==h);commit();rerender(pids);movedToTrash(tr);};
   });
 }
-function jumpTo(h){closeDrawers();const m=document.querySelector(`mark[data-h="${h.id}"]`);if(!m)return;m.scrollIntoView({block:'center'});document.querySelectorAll(`mark[data-h="${h.id}"]`).forEach(x=>{x.classList.remove('flash');void x.offsetWidth;x.classList.add('flash');});}
+function jumpTo(h){closeDrawers();const m=document.querySelector(`#col [data-h="${h.id}"]`);if(!m)return;m.scrollIntoView({block:'center'});document.querySelectorAll(`#col [data-h="${h.id}"]`).forEach(x=>{x.classList.remove('flash');void x.offsetWidth;x.classList.add('flash');});}
 $('#segFmt').onclick=e=>{const b=e.target.closest('button');if(!b)return;prefs.fmt=b.dataset.fmt;savePrefs();applyPrefs();};
 // Group: the drawer (book order | colour) and the Notebook (newest | colour) share one remembered choice
 function groupBy(e,render){const b=e.target.closest('[data-hg]');if(!b)return;prefs.hlGroup=b.dataset.hg;savePrefs();applyPrefs();render();}
@@ -1116,17 +1151,23 @@ $('#clearAll').onclick=async()=>{
   const tr=trashHighlights(HL);
   const pids=HL.flatMap(h=>h.segs.map(s=>s.pid));HL=[];commit();rerender(pids);movedToTrash(tr);
 };
+// A picture highlight's picture p (its block: src, alt, caption) in the drawer and Notebook cards and in the exports
+const picWords=p=>p.caption||p.alt||'';
+const picLabel=p=>'Picture'+(picWords(p)?': '+picWords(p):'');
+const picCard=p=>`<span class="hpic"><img src="${esc(p.src)}" alt="${esc(p.alt||'')}" loading="lazy" referrerpolicy="no-referrer"><span>${picWords(p)?esc(picWords(p)):'<i>Picture</i>'}</span></span>`;
+const picMd=p=>`![${(p.alt||p.caption||'').replace(/[[\]]/g,'')}](${p.src})`+(p.caption&&p.caption!==p.alt?`\n\n_${p.caption}_`:'');
+const picHtml=p=>`<figure><img src="${esc(p.src)}" alt="${esc(p.alt||'')}">${p.caption?`<figcaption>${esc(p.caption)}</figcaption>`:''}</figure>`;
 function exportText(){
-  const list=sorted();
+  const list=sorted(),picOf=h=>h.img&&picIndex[h.segs[0].pid];
   if(prefs.fmt==='md'){
     let o=`# Highlights: ${DOC.title}\n`+[DOC.author&&`by ${DOC.author}`,DOC.written,DOC.source].filter(Boolean).map(x=>`_${x}_`).join(' · ')+'\n\n';
     let lastSec=null;
     list.forEach(h=>{const s=secName(h);if(s&&s!==lastSec&&DOC.sections.length>1){o+=`## ${s}\n\n`;lastSec=s;}
-      o+=segText(h).split('\n\n').map(p=>'> '+p).join('\n>\n')+'\n';if(h.note)o+=`\n**Note:** ${h.note}\n`;o+=`\n<sub>${meaning(h.color)}</sub>\n\n`;});
+      o+=picOf(h)?picMd(picOf(h))+'\n':segText(h).split('\n\n').map(p=>'> '+p).join('\n>\n')+'\n';if(h.note)o+=`\n**Note:** ${h.note}\n`;o+=`\n<sub>${meaning(h.color)}</sub>\n\n`;});
     return o.trim()+'\n';
   }
   let o=`Highlights: ${DOC.title}${DOC.author?' — '+DOC.author:''}\n\n`;
-  list.forEach((h,i)=>{o+=`${i+1}. “${segText(h).replace(/\n\n/g,' … ')}”\n`;if(h.note)o+=`   Note: ${h.note}\n`;o+='\n';});
+  list.forEach((h,i)=>{o+=`${i+1}. ${picOf(h)?`[${picLabel(picOf(h))}]`:`“${segText(h).replace(/\n\n/g,' … ')}”`}\n`;if(h.note)o+=`   Note: ${h.note}\n`;o+='\n';});
   return o.trim()+'\n';
 }
 function copyText(t,msg){
@@ -1140,13 +1181,15 @@ $('#copyAll').onclick=copyAll;
 /* ================= export ================= */
 let EX={scope:'book',fmt:prefs.exFmt||'md',notesOnly:false,byColor:!!prefs.exByColor,items:[],text:''};
 const COLORHEX={sun:'#F4C21B',mint:'#2FBF8A',coral:'#F2668A',sky:'#4E8FF0',amber:'#F28C28'};
+// A book's highlights in reading order as {id, at, text: [each block's part], note, color, section}; a picture
+// highlight has no text and its picture block as pic.
 function entriesFor(doc,hl){
-  const map={},sec={},ord={};let i=0;
-  doc.blocks.forEach(b=>{if(b.text!==undefined){map[b.id]=b.text;sec[b.id]=b.sec;ord[b.id]=i++;}});
+  const map={},sec={},ord={},pics={};let i=0;
+  doc.blocks.forEach(b=>{if(b.text!==undefined){map[b.id]=b.text;sec[b.id]=b.sec;ord[b.id]=i++;}else if(b.t==='img'){pics[b.id]=b;sec[b.id]=b.sec;ord[b.id]=i++;}});
   (doc.notes||[]).forEach(n=>{map[n.id]=n.text;sec[n.id]=-1;ord[n.id]=i++;});
-  return [...hl].filter(h=>h.segs&&h.segs.length&&map[h.segs[0].pid]!==undefined)
+  return [...hl].filter(h=>h.segs&&h.segs.length&&(h.img?!!pics[h.segs[0].pid]:map[h.segs[0].pid]!==undefined))
     .sort((a,b)=>(ord[a.segs[0].pid]-ord[b.segs[0].pid])||(a.segs[0].s-b.segs[0].s))
-    .map(h=>{const si=sec[h.segs[0].pid];return {id:h.id,at:h.at,text:h.segs.map(s=>(map[s.pid]||'').slice(s.s,s.e)).filter(Boolean),note:h.note||'',color:h.color,
+    .map(h=>{const si=sec[h.segs[0].pid];return {id:h.id,at:h.at,text:h.img?[]:h.segs.map(s=>(map[s.pid]||'').slice(s.s,s.e)).filter(Boolean),...(h.img?{pic:pics[h.segs[0].pid]}:{}),note:h.note||'',color:h.color,
       section:si===-1?'Notes':(doc.sections[si]&&doc.sections.length>1?`${si+1}. ${doc.sections[si].title}`:'')};});
 }
 async function gatherExport(){
@@ -1176,7 +1219,7 @@ function renderExport(books,fmt){
       const H=multi?'##':'#',S=multi?'###':'##';
       o+=`${H} ${b.doc.title}\n`;const ml=metaLine(b.doc);if(ml.length)o+=ml.map(x=>`_${x}_`).join(' · ')+'\n';o+='\n';
       exportGroups(b.entries).forEach(g=>{if(g.head)o+=`${S} ${g.head}\n\n`;
-        g.entries.forEach(e=>{o+=e.text.map(p=>'> '+p).join('\n>\n')+'\n';if(e.note)o+=`\n**Note:** ${e.note}\n`;o+='\n';});});
+        g.entries.forEach(e=>{o+=e.pic?picMd(e.pic)+'\n':e.text.map(p=>'> '+p).join('\n>\n')+'\n';if(e.note)o+=`\n**Note:** ${e.note}\n`;o+='\n';});});
     });
     return o.trim()+'\n';
   }
@@ -1186,7 +1229,7 @@ function renderExport(books,fmt){
       o+=b.doc.title.toUpperCase()+'\n';const ml=metaLine(b.doc);if(ml.length)o+=ml.join(' · ')+'\n';o+='\n';
       let n=0;
       exportGroups(b.entries).forEach(g=>{if(g.head)o+=`— ${g.head}\n\n`;
-        g.entries.forEach(e=>{o+=`${++n}. “${e.text.join(' … ')}”\n`;if(e.note)o+=`   Note: ${e.note}\n`;o+='\n';});});
+        g.entries.forEach(e=>{o+=`${++n}. ${e.pic?`[${picLabel(e.pic)}]`:`“${e.text.join(' … ')}”`}\n`;if(e.note)o+=`   Note: ${e.note}\n`;o+='\n';});});
       o+='\n';
     });
     return o.trim()+'\n';
@@ -1198,13 +1241,13 @@ function renderExport(books,fmt){
     if(ml.length) body+=`<p class="meta">${ml.map(x=>/^https?:/.test(x)?`<a href="${esc(x)}">${esc(x)}</a>`:esc(x)).join(' · ')}</p>`;
     exportGroups(b.entries).forEach(g=>{
       if(g.head) body+=`<h${multi?3:2}>${g.color?`<i class="sw" style="background:${COLORHEX[g.color]||'#999'}"></i>`:''}${esc(g.head)}</h${multi?3:2}>`;
-      g.entries.forEach(e=>{body+=`<blockquote style="border-color:${COLORHEX[e.color]||'#999'}">${e.text.map(p=>`<p>${esc(p)}</p>`).join('')}</blockquote>${e.note?`<p class="note"><b>Note</b> ${esc(e.note)}</p>`:''}`;});
+      g.entries.forEach(e=>{body+=`<blockquote style="border-color:${COLORHEX[e.color]||'#999'}">${e.pic?picHtml(e.pic):e.text.map(p=>`<p>${esc(p)}</p>`).join('')}</blockquote>${e.note?`<p class="note"><b>Note</b> ${esc(e.note)}</p>`:''}`;});
     });
     body+='</article>';
   });
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>
-<style>body{font:18px/1.6 Georgia,serif;color:#2E2119;background:#FBF6EA;max-width:40rem;margin:0 auto;padding:2.5rem 1.2rem}h1,h2,h3{font-family:system-ui,sans-serif;line-height:1.15}h1{font-size:2.2rem}h2{margin-top:2.4rem}h3{color:#2F5A43;font-size:1.05rem;margin-top:1.8rem}.meta{color:#6B5A48;font:15px system-ui,sans-serif}blockquote{margin:1.1rem 0;padding:.2rem 0 .2rem 1rem;border-left:5px solid}blockquote p{margin:.3rem 0}.note{font:15px/1.5 system-ui,sans-serif;background:#F3EAD7;border-radius:10px;padding:.5rem .8rem;margin:-.4rem 0 1.4rem}article+article{border-top:2px solid #DCCBA8;margin-top:3rem}a{color:#2F5A43}.stamp{color:#6B5A48;font:14px system-ui,sans-serif}.sw{display:inline-block;width:.7em;height:.7em;border-radius:50%;margin-right:.45em}</style></head>
+<style>body{font:18px/1.6 Georgia,serif;color:#2E2119;background:#FBF6EA;max-width:40rem;margin:0 auto;padding:2.5rem 1.2rem}h1,h2,h3{font-family:system-ui,sans-serif;line-height:1.15}h1{font-size:2.2rem}h2{margin-top:2.4rem}h3{color:#2F5A43;font-size:1.05rem;margin-top:1.8rem}.meta{color:#6B5A48;font:15px system-ui,sans-serif}blockquote{margin:1.1rem 0;padding:.2rem 0 .2rem 1rem;border-left:5px solid}blockquote p{margin:.3rem 0}.note{font:15px/1.5 system-ui,sans-serif;background:#F3EAD7;border-radius:10px;padding:.5rem .8rem;margin:-.4rem 0 1.4rem}article+article{border-top:2px solid #DCCBA8;margin-top:3rem}a{color:#2F5A43}.stamp{color:#6B5A48;font:14px system-ui,sans-serif}.sw{display:inline-block;width:.7em;height:.7em;border-radius:50%;margin-right:.45em}figure{margin:.4rem 0}figure img{display:block;max-width:100%;height:auto;border-radius:8px}figcaption{color:#6B5A48;font:15px/1.4 system-ui,sans-serif;margin-top:.35rem}</style></head>
 <body>${multi?`<h1>My reading notes</h1><p class="stamp">Exported ${esc(today)}</p>`:''}${body}</body></html>
 `;
 }
@@ -1256,7 +1299,7 @@ function fold(s){
   }
   return {t,a,z};
 }
-const findIdx=()=>Object.keys(order).sort((x,y)=>order[x]-order[y]).map(pid=>Object.assign({pid},fold(blockIndex[pid].text||'')));
+const findIdx=()=>Object.keys(order).filter(pid=>blockIndex[pid]).sort((x,y)=>order[x]-order[y]).map(pid=>Object.assign({pid},fold(blockIndex[pid].text||'')));
 const findSec=pid=>{const i=secOf[pid];return i===-1?'<small>Notes</small>':DOC.sections.length>1&&DOC.sections[i]?`<small>${esc(`${i+1}. ${DOC.sections[i].title}`)}</small>`:'';};
 function snippet(h){
   const t=blockIndex[h.pid].text,L=t.length;let a=Math.max(0,h.s-40),b=Math.min(L,h.e+40);
@@ -1553,7 +1596,7 @@ async function openNotebook(){
   const books=(await Promise.all(META.filter(m=>m.hl>0).map(async m=>{const [d,s]=await Promise.all([DB.get('doc:'+m.id),DB.get('state:'+m.id)]);return d&&s?{doc:d,hl:s.hl||[]}:null;}))).filter(Boolean);
   if(run!==NB.run) return;
   sortLoaded(books);
-  NB.items=books.flatMap(({doc,hl})=>entriesFor(doc,hl).map(e=>Object.assign(e,{book:doc.id,title:doc.title,hay:nbFold([...e.text,e.note,doc.title,doc.author].join(' '))})))
+  NB.items=books.flatMap(({doc,hl})=>entriesFor(doc,hl).map(e=>Object.assign(e,{book:doc.id,title:doc.title,hay:nbFold([...e.text,e.pic?picWords(e.pic):'',e.note,doc.title,doc.author].join(' '))})))
     .sort((a,b)=>(b.at||0)-(a.at||0));
   const bk=[...new Map(NB.items.map(e=>[e.book,e.title]))].sort((a,b)=>a[1].localeCompare(b[1]));
   $('#nbBook').innerHTML='<option value="">All books</option>'+bk.map(([id,t])=>`<option value="${id}">${esc(t)}</option>`).join('');
@@ -1570,7 +1613,7 @@ function renderNotebook(){
   const chip=(f,label,sw)=>counts[f]||NB.f===f?`<button class="chip" aria-pressed="${NB.f===f}" data-f="${f}">${sw?`<i style="background:var(--${f}S)"></i>`:''}${label} ${counts[f]||0}</button>`:'';
   $('#nbChips').innerHTML=`<button class="chip" aria-pressed="${NB.f==='all'}" data-f="all">All ${base.length}</button>`+chip('note','With note')+BY_MEANING.map(c=>chip(c,esc(meaning(c)),true)).join('');
   const list=base.filter(e=>NB.f==='all'||(NB.f==='note'?e.note:e.color===NB.f));
-  const card=e=>`<div class="hcard" style="border-left-color:var(--${e.color}S)" tabindex="0" data-book="${e.book}" data-hl="${e.id}"><div class="sec"><b>${esc(e.title)}</b>${e.section?` · ${esc(e.section)}`:''}</div><p class="q">${e.text.map(esc).join(' <span style="color:var(--muted)">¶</span> ')}</p>${e.note?`<div class="nt">${esc(e.note)}</div>`:''}</div>`;
+  const card=e=>`<div class="hcard" style="border-left-color:var(--${e.color}S)" tabindex="0" data-book="${e.book}" data-hl="${e.id}"><div class="sec"><b>${esc(e.title)}</b>${e.section?` · ${esc(e.section)}`:''}</div><p class="q">${e.pic?picCard(e.pic):e.text.map(esc).join(' <span style="color:var(--muted)">¶</span> ')}</p>${e.note?`<div class="nt">${esc(e.note)}</div>`:''}</div>`;
   $('#nbList').innerHTML=!list.length?'<div class="empty">Nothing matches.</div>'
     :prefs.hlGroup==='color'?byColor(list).map(([c,l])=>colorHead(c,l.length)+l.map(card).join('')).join(''):list.map(card).join('');
 }
@@ -2307,7 +2350,7 @@ function sortReset(items=null){return {items,keep:new Set(),taps:new Map(),prev:
 function sortLoaded(books){
   const added=id=>(META.find(m=>m.id===id)||{}).added||0;
   SORT.items=[...books].sort((a,b)=>added(b.doc.id)-added(a.doc.id)).flatMap(({doc,hl})=>{
-    const coral=hl.filter(h=>h.color==='coral');if(!coral.length) return [];
+    const coral=hl.filter(h=>h.color==='coral'&&!h.img);if(!coral.length) return []; // a picture has no words to sort
     const blocks={},byId=new Map(coral.map(h=>[h.id,h]));
     doc.blocks.forEach(b=>{if(b.text!==undefined) blocks[b.id]=b;});(doc.notes||[]).forEach(n=>{blocks[n.id]={id:n.id,text:n.text};});
     return entriesFor(doc,coral).map(e=>{
@@ -2514,8 +2557,8 @@ $('#restoreFile').onchange=async e=>{
 // Backups (exportShelf) cover the shelf only, so trashed books, words and shelves aren't in them.
 const TRASH_DAYS=30,DAY=864e5;
 let TRASH=[]; // the open Trash dialog's entries, newest first
-// a highlight's text in about 140 characters, its blocks joined as in the plain-text export
-const quoteOf=h=>{const s=segText(h).replace(/\n\n/g,' … ').replace(/\s+/g,' ').trim();return s.length>140?s.slice(0,140).replace(/\s+\S*$/,'')+'…':s;};
+// a highlight's text in about 140 characters, its blocks joined as in the plain-text export ("Picture: caption" for one)
+const quoteOf=h=>{const p=h.img&&picIndex[h.segs[0].pid],s=(p?picLabel(p):segText(h).replace(/\n\n/g,' … ')).replace(/\s+/g,' ').trim();return s.length>140?s.slice(0,140).replace(/\s+\S*$/,'')+'…':s;};
 function toTrash(kind,o){
   const e=JSON.parse(JSON.stringify(Object.assign({id:kind[0]+Date.now().toString(36)+Math.random().toString(36).slice(2,6),kind,deletedAt:Date.now()},o)));
   DB.put('trash:'+e.id,e);return e;
