@@ -149,7 +149,6 @@ function groupKey(m){
   if(prefs.group==='written') return m.writtenSort?{k:+m.writtenSort.slice(0,4),label:m.writtenSort.slice(0,4)}:{k:-1,label:'Undated'};
   return m.author?{k:m.author.toLowerCase(),label:m.author}:{k:'￿',label:'Unknown author'};
 }
-function filtered(){const q=$('#q').value.trim().toLowerCase();return META.filter(m=>!q||(m.title+' '+m.author).toLowerCase().includes(q));}
 // A text's length, compact: "40 words", "4.2k words", "200k words". '' when unknown (older shelf entries have no count).
 const fmtWords=w=>!(w>0)?'':w<1000?`${w} word${w===1?'':'s'}`:`${w<9950?(w/1000).toFixed(1).replace(/\.0$/,''):Math.round(w/1000)}k words`;
 // The page block's thickness in px, on a log scale: ~4 at 200 words, ~30 at 150k, clamped to 3–32. Unknown → 3.
@@ -171,18 +170,18 @@ function renderShelf(){
   const all=META;
   const hl=all.reduce((a,m)=>a+m.hl,0), fin=all.filter(m=>m.finished).length;
   $('#stats').innerHTML=all.length?`<b>${all.length}</b> ${all.length===1?'text':'texts'} · <b>${hl}</b> highlights · <b>${fin}</b> finished`:'Nothing here yet';
-  $('#ctrl').classList.toggle('hidden',!all.length);
   const cont=[...all].filter(m=>!m.finished&&m.progress>0.01).sort((a,b)=>b.opened-a.opened)[0];
   $('#contWrap').innerHTML=cont?`<div class="cont"><span class="cv" style="background:${cover(cont.id)[0]}"></span><div class="ct"><small>Continue reading</small><b>${esc(cont.title)}</b><span>${Math.round(cont.progress*100)}%${cont.words?` · about ${Math.max(1,Math.round(cont.words*(1-cont.progress)/230))} min left`:''}</span></div><button class="btn" data-open="${cont.id}">Continue</button></div>`:'';
-  const body=$('#shelfBody');
-  $('#shTools').classList.toggle('hidden',!dragOn()||!!$('#q').value.trim()); // New shelf, Collapse all: not while searching
+  const body=$('#shelfBody'),q=!!$('#q').value.trim();
+  $('#shTools').classList.toggle('hidden',!dragOn()||q); // New shelf, Collapse all: not while searching
   $('#foldAll').classList.toggle('hidden',prefs.view==='grid'); // Grid has nothing to collapse
+  $('#contWrap').classList.toggle('hidden',q);$('#ctrl').classList.toggle('hidden',!all.length||q); // while searching, the results come right after the stats
   if(!all.length){
     body.innerHTML=`<div class="empty-shelf"><img src="icons/mark.svg" alt=""><h2>An empty shelf, for now.</h2><p>Add a PDF, a text file, or paste any article. It lands here as a book you can read, highlight and come back to.</p><button class="btn sea" data-add>Add your first text</button></div>`;
     return;
   }
-  const list=filtered();
-  if(!list.length){body.innerHTML=`<div class="empty">Nothing on the shelf matches “${esc($('#q').value)}”.</div>`;return;}
+  if(q){libRender();return;} // one list of results in every view (see search the library)
+  const list=META;
   if(prefs.view==='list'){
     const cols=[['title','Title'],['author','Author'],['shelf','Shelf'],['written','Written'],['words','Length'],['added','Added'],['progress','Progress'],['hl','Highlights']];
     const val=(m,c)=>c==='written'?(m.writtenSort||''):c==='title'?sortTitle(m):c==='author'?(m.author||'￿').toLowerCase():c==='words'?(m.words||0):c==='shelf'?shelfIdx(m):m[c];
@@ -192,13 +191,13 @@ function renderShelf(){
       rows.map(m=>`<tr data-open="${m.id}" tabindex="0"><td><span class="tt">${isKindleId(m.id)?'<i class="nb"></i>':`<i style="background:${cover(m.id)[0]}"></i>`}${esc(m.title)}</span></td><td class="mut">${esc(m.author||'—')}</td><td class="mut c-shelf">${esc(shelfName(shelfOf(m)))}</td><td class="mut c-written">${esc(m.written||'—')}</td><td class="mut c-words">${fmtWords(m.words)||'—'}</td><td class="mut c-added">${fmtDay(m.added)}</td><td>${m.finished?'Finished':`<span class="pbar"><i style="width:${Math.round(m.progress*100)}%"></i></span>${Math.round(m.progress*100)}%`}</td><td class="mut c-hl">${m.hl}</td></tr>`).join('')}</tbody></table>`;
     return;
   }
-  if(prefs.view==='grid'&&!$('#q').value.trim()){
+  if(prefs.view==='grid'){
     if(!shelves().some(s=>s.id===gridPick)) gridPick=''; // the shelf in the tray was deleted
     // the tray keeps its sideways scroll while it shows the same shelf, so the next book is where the moved one was
     const was=body.querySelector('.g-tray'),x=was&&was.dataset.pick===gridPick?was.querySelector('.books')?.scrollLeft:0;
     body.innerHTML=gridHTML(list);const row=body.querySelector('.g-tray .books');if(row&&x) row.scrollLeft=x;return;
   }
-  if(prefs.group==='shelf'||prefs.view==='grid'){ // Grid shows the Shelves view's results while searching
+  if(prefs.group==='shelf'){
     body.innerHTML=shelfRows(list);const rs=[...body.querySelectorAll('.shelf-row')];
     $('#foldAll').textContent=rs.length&&rs.every(r=>r.classList.contains('shut'))?'Expand all':'Collapse all';return;
   }
@@ -209,15 +208,15 @@ function renderShelf(){
   body.innerHTML=ord.map(([label,g])=>`<section class="shelf-row"><h3 class="shelf-label">${esc(label)}<small>${g.items.length}</small></h3><div class="books">${g.items.sort(prefs.group==='title'?(a,b)=>sortTitle(a).localeCompare(sortTitle(b)):(a,b)=>inner(a)-inner(b)).map(bookHTML).join('')}</div><div class="plank"></div></section>`).join('');
 }
 // Arranged by shelf: Unsorted first while it holds books (a new shelf's books are in view), then every shelf in order.
-// A collapsed shelf is a slim strip, its name and count on a bare board, and still takes a dropped book. While
-// searching, only shelves with a match, every one open.
+// A collapsed shelf is a slim strip, its name and count on a bare board, and still takes a dropped book. Searching
+// shows one list of results instead (libRender).
 function shelfRows(list){
-  const q=!!$('#q').value.trim(),all=[{id:'',name:'Unsorted'},...shelves()],by=new Map(all.map(s=>[s.id,[]])),shut=shutSet();
+  const all=[{id:'',name:'Unsorted'},...shelves()],by=new Map(all.map(s=>[s.id,[]])),shut=shutSet();
   list.forEach(m=>by.get(shelfOf(m)).push(m));
-  return all.map(s=>{const l=by.get(s.id).sort((a,b)=>b.added-a.added);if(!l.length&&(q||!s.id)) return '';
-    const fold=!q&&shut.has(s.id);
+  return all.map(s=>{const l=by.get(s.id).sort((a,b)=>b.added-a.added);if(!l.length&&!s.id) return '';
+    const fold=shut.has(s.id);
     return `<section class="shelf-row${fold?' shut':l.length?'':' bare'}" data-shelf="${esc(s.id)}"><h3 class="shelf-label">`+
-      (q?'':`<button class="sl-fold" data-fold="${esc(s.id)}" aria-label="${fold?'Expand':'Collapse'} ${esc(s.name)}" title="${fold?'Expand':'Collapse'}">${fold?'▸':'▾'}</button>`)+
+      `<button class="sl-fold" data-fold="${esc(s.id)}" aria-label="${fold?'Expand':'Collapse'} ${esc(s.name)}" title="${fold?'Expand':'Collapse'}">${fold?'▸':'▾'}</button>`+
       `${s.id?`<button class="sl-name" data-shelf-edit="${esc(s.id)}" aria-label="${esc(s.name)}: rename, move or delete">${esc(s.name)}</button>`:'<span>Unsorted</span>'}${l.length?`<small>${l.length}</small>`:''}</h3>`+
       (fold?'':`<div class="books">${l.length?l.map(bookHTML).join(''):'<p class="sl-hint">Drag books here</p>'}</div>`)+'<div class="plank"></div></section>';}).join('');
 }
@@ -252,6 +251,7 @@ function setShut(ids,focus){
 function foldShelf(id,btn){const s=shutSet();s.has(id)?s.delete(id):s.add(id);setShut([...s],document.activeElement===btn?id:null);}
 $('#foldAll').onclick=()=>{const ids=[...$('#shelfBody').querySelectorAll('.shelf-row')].map(r=>r.dataset.shelf),s=shutSet();setShut(ids.every(id=>s.has(id))?[]:ids);};
 $('#shelf').addEventListener('click',e=>{
+  const h=e.target.closest('[data-at]'); if(h){libOpen(h);return;}
   const o=e.target.closest('[data-open]'); if(o){openBook(o.dataset.open);return;}
   const ed=e.target.closest('[data-edit]'); if(ed){openDetails(ed.dataset.edit);return;}
   if(e.target.closest('[data-add]')){resumeImport();return;}
@@ -264,7 +264,8 @@ $('#shelf').addEventListener('click',e=>{
 $('#shelf').addEventListener('keydown',e=>{if(e.key==='Enter'){const r=e.target.closest('tr[data-open]');if(r) openBook(r.dataset.open);}});
 $('#segGroup').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(prefs.view==='grid'&&b.dataset.g!=='shelf') prefs.view='shelves';prefs.group=b.dataset.g;if(prefs.view==='list'){prefs.sort=prefs.group;prefs.dir=['author','title','shelf'].includes(prefs.group)?1:-1;}savePrefs();applyPrefs();renderShelf();};
 $('#segView').onclick=e=>{const b=e.target.closest('button');if(!b)return;prefs.view=b.dataset.v;savePrefs();applyPrefs();renderShelf();};
-$('#q').oninput=renderShelf;
+// typing waits for a pause (the text search runs over every book); clearing shows the shelf at once
+$('#q').oninput=()=>{clearTimeout(LIB.t);if($('#q').value.trim()){LIB.t=setTimeout(renderShelf,200);return;}LIB.ix.forEach((x,id)=>{if(x.err) LIB.ix.delete(id);});renderShelf();};
 $('#addBtn').onclick=()=>resumeImport();
 
 /* ================= shelves: moving books, managing the list ================= */
@@ -1258,12 +1259,16 @@ function fold(s){
 }
 const findIdx=()=>Object.keys(order).sort((x,y)=>order[x]-order[y]).map(pid=>Object.assign({pid},fold(blockIndex[pid].text||'')));
 const findSec=pid=>{const i=secOf[pid];return i===-1?'<small>Notes</small>':DOC.sections.length>1&&DOC.sections[i]?`<small>${esc(`${i+1}. ${DOC.sections[i].title}`)}</small>`:'';};
-function snippet(h){
-  const t=blockIndex[h.pid].text,L=t.length;let a=Math.max(0,h.s-40),b=Math.min(L,h.e+40);
-  if(a>0){const sp=t.indexOf(' ',a);if(sp>-1&&sp<h.s)a=sp+1;}
-  if(b<L){const sp=t.lastIndexOf(' ',b);if(sp>h.e)b=sp;}
-  return (a>0?'…':'')+esc(t.slice(a,h.s))+'<b>'+esc(t.slice(h.s,h.e))+'</b>'+esc(t.slice(h.e,b))+(b<L?'…':'');
+// The text around t[s..e], cut at spaces about 40 characters either side, with the ranges in marks (sorted, apart) in bold
+function snipOf(t,s,e,marks=[[s,e]]){
+  const L=t.length;let a=Math.max(0,s-40),b=Math.min(L,e+40);
+  if(a>0){const sp=t.indexOf(' ',a);if(sp>-1&&sp<s)a=sp+1;}
+  if(b<L){const sp=t.lastIndexOf(' ',b);if(sp>e)b=sp;}
+  let out=a>0?'…':'',at=a;
+  for(const [x,y] of marks){if(x<at||y>b) continue;out+=esc(t.slice(at,x))+'<b>'+esc(t.slice(x,y))+'</b>';at=y;}
+  return out+esc(t.slice(at,b))+(b<L?'…':'');
 }
+const snippet=h=>snipOf(blockIndex[h.pid].text,h.s,h.e);
 function runFind(){
   clearTimeout(FIND.t);const q=$('#findQ').value.trim().replace(/\s+/g,' ');if(q===FIND.q) return;
   FIND.q=q;FIND.hits=[];clearFindMark();const f=fold(q).t;let more=false;
@@ -1308,6 +1313,99 @@ $('#findQ').addEventListener('keydown',e=>{
   if(e.key==='Enter'&&!e.isComposing){e.preventDefault();runFind();openHit(0);}
 });
 $('#findList').onclick=e=>{const b=e.target.closest('[data-i]');if(b) openHit(+b.dataset.i);};
+
+/* ================= search the library ================= */
+// The shelf's search box finds the books whose title, author, text or highlight notes hold every word typed, folded as
+// the in-book search folds (fold: case, accents, đ, curly quotes). Title and author matches come first, then the rest by
+// how often the words appear in the text and notes (counted to 200, as in a book); each book shows up to two snippets,
+// which open it at that place and mark it, as a hit of the in-book search does (a note's opens at its highlight). One
+// list replaces the shelf in every view while the box holds words; clearing it brings the shelf back as it was. Words
+// of one letter match titles and authors only.
+// The text comes from an index kept in memory for the session and filled on the first search, through the store:
+// each book's doc (cache-first in Firestore, so a book costs server reads only the first time this device reads it)
+// and, for a book with highlights, its reading state (one read, for the notes). A book is read again when its shelf
+// entry's words, sections, highlights or last opening change (libSig), and dropped when it leaves the shelf.
+const LIB={db:null,ix:new Map(),wip:new Set(),t:0,draw:0,html:''};
+const libSig=m=>[m.words,m.secs,m.hl,m.opened].join('|');
+const libTodo=()=>META.filter(m=>{const x=LIB.ix.get(m.id);return !x||x.sig!==libSig(m);});
+// A book's searchable parts: its blocks in reading order (with the section the in-book search shows), then its notes,
+// each folded once into f, joined by newlines (no word holds one); at[i] is where part i starts in f.
+async function libRead(m){
+  const [d,st]=await Promise.all([DB.get('doc:'+m.id),m.hl?DB.get('state:'+m.id):null]);
+  const parts=[],S=(d&&d.sections)||[];
+  for(const b of (d&&d.blocks)||[]) if(b.text) parts.push({pid:b.id,text:b.text,sec:b.sec===-1?'Notes':S.length>1&&S[b.sec]?`${b.sec+1}. ${S[b.sec].title}`:''});
+  for(const h of (st&&st.hl)||[]) if(h.note) parts.push({hl:h.id,text:h.note,sec:'Your note'});
+  let f='';const at=parts.map(p=>{const i=f.length;f+=fold(p.text).t+'\n';return i;});
+  return {sig:libSig(m),f,at,parts};
+}
+// Reads the books missing from the index or changed, three at a time, and redraws the results as each comes in. A book
+// that can't be read (offline, never cached) counts as empty until the box is cleared, then is tried again.
+function libFill(){
+  if(LIB.db!==DB){LIB.db=DB;LIB.ix=new Map();LIB.wip=new Set();} // another account, or local mode
+  const ids=new Set(META.map(m=>m.id)),db=DB;LIB.ix.forEach((x,id)=>{if(!ids.has(id)) LIB.ix.delete(id);});
+  for(const m of libTodo()){
+    if(LIB.wip.size>=3) break;if(LIB.wip.has(m.id)) continue;
+    LIB.wip.add(m.id);
+    libRead(m).catch(()=>({sig:libSig(m),f:'',at:[],parts:[],err:1})).then(x=>{if(LIB.db!==db) return;LIB.wip.delete(m.id);LIB.ix.set(m.id,x);libFill();libSoon();});
+  }
+}
+function libSoon(){if(!LIB.draw) LIB.draw=setTimeout(()=>{LIB.draw=0;if(onShelf()&&$('#q').value.trim()) libRender();},150);}
+// The words typed, each once: {w: as typed, f: folded}
+function libTerms(raw){const seen=new Set();return raw.split(/\s+/).map(w=>({w,f:fold(w).t.trim()})).filter(x=>x.f&&!seen.has(x.f)&&seen.add(x.f));}
+// Where the words (of two letters or more) are in t, as sorted, merged [start, end] ranges of t
+function libMarks(t,terms){
+  const {t:f,a,z}=fold(t),r=[],out=[];
+  for(const tm of terms) if(tm.f.length>1) for(let k=f.indexOf(tm.f);k>-1;k=f.indexOf(tm.f,k+tm.f.length)) r.push([a[k],z[k+tm.f.length-1]]);
+  r.sort((p,q)=>p[0]-q[0]).forEach(x=>{const l=out.at(-1);if(l&&x[0]<=l[1]) l[1]=Math.max(l[1],x[1]); else out.push(x);});
+  return out;
+}
+const libBold=(t,r)=>{let s='',at=0;for(const [x,y] of r){s+=esc(t.slice(at,x))+'<b>'+esc(t.slice(x,y))+'</b>';at=y;}return s+esc(t.slice(at));};
+const libPart=(x,k)=>{let lo=0,hi=x.at.length-1;while(lo<hi){const mid=(lo+hi+1)>>1;if(x.at[mid]<=k) lo=mid; else hi=mid-1;}return lo;};
+// A book's matches: n (over 200 means "200+") and up to two hits {p: part, s, e: offsets in its text, w: the word},
+// the first in reading order and the next in another part or further on. Kept per book for the last words searched.
+function libHits(x,terms){
+  const key=terms.map(t=>t.f).join(' ');if(x.key===key) return x.res;
+  let n=0;const first=[];
+  for(const tm of terms){
+    if(tm.f.length<2) continue;let c=0;
+    for(let k=x.f.indexOf(tm.f);k>-1;k=x.f.indexOf(tm.f,k+tm.f.length)){if(c++<3) first.push({k,tm});if(++n>200&&c>=3) break;}
+  }
+  const pick=[];
+  for(const h of first.sort((p,q)=>p.k-q.k)) if(!pick.length||libPart(x,h.k)!==libPart(x,pick[0].k)||h.k-pick[0].k>120){pick.push(h);if(pick.length===2) break;}
+  const hits=pick.map(({k,tm})=>{const i=libPart(x,k),p=x.parts[i],{a,z}=fold(p.text),kk=k-x.at[i];return {p,s:a[kk],e:z[kk+tm.f.length-1],w:tm.w};});
+  x.key=key;x.res={n,hits};return x.res;
+}
+function libRender(){
+  const raw=$('#q').value.trim(),terms=libTerms(raw),text=terms.some(t=>t.f.length>1);
+  if(text) libFill();
+  const res=[];
+  for(const m of META){
+    const ta=fold(m.title+' '+(m.author||'')).t,byTa=terms.every(t=>ta.includes(t.f)),x=text&&LIB.ix.get(m.id),h=x&&x.f?libHits(x,terms):null;
+    const inText=!!(h&&h.n)&&terms.every(t=>t.f.length<2||ta.includes(t.f)||x.f.includes(t.f));
+    if(byTa||inText) res.push({m,byTa,n:inText?h.n:0,hits:inText?h.hits:[]});
+  }
+  res.sort((a,b)=>b.byTa-a.byTa||b.n-a.n||b.m.added-a.m.added);
+  const todo=text&&META.some(m=>!LIB.ix.has(m.id)),q=`“${esc(raw)}”`; // a changed book is read again quietly, its old text meanwhile
+  const hit=(m,{p,s,e,w})=>`<button class="fhit lib-hit" data-at="${esc(m.id)}"${p.hl?` data-hl="${esc(p.hl)}"`:` data-pid="${esc(p.pid)}" data-s="${s}" data-w="${esc(w)}"`}>${p.sec?`<small>${esc(p.sec)}</small>`:''}<span>${snipOf(p.text,s,e,libMarks(p.text,terms))}</span></button>`;
+  const row=({m,n,hits})=>`<article class="lib-r"><button class="lib-b" data-open="${esc(m.id)}">${isKindleId(m.id)?'<i class="nb"></i>':`<i style="background:${cover(m.id)[0]}"></i>`}`+
+    `<span class="lib-t">${libBold(m.title,libMarks(m.title,terms))}</span><span class="lib-a">${[m.author&&libBold(m.author,libMarks(m.author,terms)),esc(shelfName(shelfOf(m))),n&&`<span class="lib-n">${n>200?'200+ matches':n===1?'1 match':n+' matches'}</span>`].filter(Boolean).join(' · ')}</span></button>`+
+    hits.map(h=>hit(m,h)).join('')+'</article>';
+  const html=`<p class="lib-sum" role="status">${todo?`Searching ${plural(META.length,'book')}…${res.length?` ${res.length} found so far`:''}`:res.length?`${plural(res.length,'book')} with ${q}`:''}</p>`+
+    (res.length?`<div class="lib-list">${res.map(row).join('')}</div>`:todo?'':`<div class="empty">Nothing on the shelf matches ${q}.</div>`);
+  if(html!==LIB.html||!$('#shelfBody .lib-sum')){LIB.html=html;$('#shelfBody').innerHTML=html;} // unchanged: no redraw, so a tap in progress lands
+}
+// A snippet opens its book at that place, marked as the in-book search marks a hit, with the word in its search box;
+// a note's opens at its highlight
+async function libOpen(b){
+  const {at:id,hl,pid,w}=b.dataset,s=+b.dataset.s;
+  if(hl){openBook(id,{hl});return;}
+  await openBook(id);if(!DOC||DOC.id!==id) return;
+  requestAnimationFrame(()=>{ // after openBook's own scroll to the reading position
+    $('#findQ').value=w;runFind();
+    const i=FIND.hits.findIndex(h=>h.pid===pid&&h.s===s);
+    openHit(i>-1?i:Math.max(0,FIND.hits.findIndex(h=>h.pid===pid)));
+  });
+}
 
 /* ================= listen: read aloud with the device's voices ================= */
 // The bar's Listen reads the open text aloud (speechSynthesis; no voice set, so the system's default speaks) from the
