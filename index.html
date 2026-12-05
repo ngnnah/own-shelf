@@ -57,6 +57,7 @@
     <div class="sh-tools hidden" id="shTools"><button data-shelf-new>+ New shelf</button><button id="foldAll">Collapse all</button></div>
   </div>
   <div id="shelfBody"></div>
+  <div class="bp-foot hidden" id="plateFoot"></div>
 </section>
 <!-- ================= NOTEBOOK ================= -->
 <section id="notebook" class="hidden">
@@ -277,6 +278,11 @@
     <div class="opt"><span id="sMeanH">Colour meanings</span>
       <div class="cm-list" id="sMeanings" role="group" aria-labelledby="sMeanH"></div>
       <p class="set-hint">What each highlight colour stands for. The toolbar, chips, groups and exports show these names.</p>
+    </div>
+    <div class="opt"><span id="bpH">Bookplates</span>
+      <div class="bpl" id="bpList" role="group" aria-labelledby="bpH"></div>
+      <input type="file" id="bpFile" accept="image/*" hidden>
+      <p class="set-hint" id="bpInfo"></p>
     </div>
     <div class="opt hidden" id="sListen"><span id="sRateH">Listen speed</span>
       <div><div class="seg" id="sRate" role="group" aria-labelledby="sRateH"><button data-r="0.8">0.8×</button><button data-r="1">1×</button><button data-r="1.25">1.25×</button><button data-r="1.5">1.5×</button><button data-r="2">2×</button></div></div>
