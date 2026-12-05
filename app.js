@@ -1978,28 +1978,77 @@ function renderEntries(){
   const n=ENTRIES?ENTRIES.size:0,tp=new Set();
   if(n) ENTRIES.forEach(e=>tagsOf(e.text).forEach(t=>tp.add(t.key)));
   $('#cpStats').innerHTML=n?`<b>${n}</b> ${n===1?'entry':'entries'}${tp.size?` · <b>${tp.size}</b> ${tp.size===1?'topic':'topics'}`:''}`:'';
-  const box=$('#cpList');
+  const box=$('#cpList');cpOpen=null;
   if(!list.length){box.innerHTML=n?'<div class="empty">Nothing matches.</div>'
     :'<div class="empty">Your own notes, lessons and journals. Paste or type one; #tags make topics.</div>';return;}
   const shown=list.slice(0,CP.shown),groups=[];
   shown.forEach(e=>{const m=cpMonth(e.date),g=groups[groups.length-1];if(g&&g.m===m) g.l.push(e);else groups.push({m,l:[e]});});
   const total={};list.forEach(e=>{const m=cpMonth(e.date);total[m]=(total[m]||0)+1;});
   box.innerHTML=groups.map(g=>`<h3 class="cgh">${esc(g.m)}<small> · ${total[g.m]}</small></h3>`+g.l.map(e=>{
-    return `<article class="cp-card" data-id="${esc(e.id)}" tabindex="0"><div class="cp-day">${cpDay(e.date,{month:'short',day:'numeric'})}</div><div class="cp-text">${cpBody(e.text)}</div></article>`;}).join('')).join('')
+    return `<div class="cp-wrap" data-id="${esc(e.id)}"><div class="cp-acts" role="group" aria-label="Entry actions"><button class="cp-act copy" type="button" data-act="copy" aria-label="Copy entry">Copy</button>${navigator.share?'<button class="cp-act share" type="button" data-act="share" aria-label="Share entry">Share</button>':''}<button class="cp-act del" type="button" data-act="del" aria-label="Delete entry">Delete</button></div><article class="cp-card" data-id="${esc(e.id)}" tabindex="0"><div class="cp-head"><div class="cp-day">${cpDay(e.date,{month:'short',day:'numeric'})}</div><button class="cp-dots" type="button" aria-label="Entry actions" aria-expanded="false">⋯</button></div><div class="cp-text">${cpBody(e.text)}</div></article></div>`;}).join('')).join('')
     +(list.length>shown.length?`<button class="btn ghost cp-more-list" id="cpMoreList">Show more</button>`:'');
   box.querySelectorAll('.cp-text').forEach(t=>{
     cpTagify(t);
     if(t.scrollHeight>t.clientHeight+2){t.classList.add('clip');t.insertAdjacentHTML('afterend','<button class="cp-more" type="button">Show more</button>');}
   });
 }
-$('#cpList').onclick=e=>{
+// Swipe actions: a touch swipe left on a card slides it over Copy, Share (where navigator.share exists) and Delete, as in
+// Mail; a swipe past 55% of the card's width deletes. A mouse or the keyboard uses the ⋯ button instead. One card is open
+// at a time (cpOpen): a tap elsewhere, another card or Escape closes it. touch-action: pan-y leaves vertical scrolling to
+// the browser; the first 8 px decide whether a gesture is a swipe.
+let cpOpen=null,cpDrag=null,cpSwiped=0;
+function cpSlide(w,x,anim){const c=w.querySelector('.cp-card');c.style.transition=anim?'':'none';c.style.transform=x?`translateX(${x}px)`:'';w.style.setProperty('--dx',-x+'px');}
+function cpShut(except){if(cpOpen&&cpOpen!==except){const w=cpOpen;cpOpen=null;w.classList.remove('open');cpSlide(w,0,true);const d=w.querySelector('.cp-dots');if(d)d.setAttribute('aria-expanded','false');}}
+function cpReveal(w){cpShut(w);cpOpen=w;w.classList.add('open');cpSlide(w,-w.querySelector('.cp-acts').scrollWidth,true);w.querySelector('.cp-dots').setAttribute('aria-expanded','true');}
+const cpList=$('#cpList');
+document.addEventListener('pointerdown',e=>{if(cpOpen&&!e.target.closest('.cp-wrap')) cpShut();},true);
+cpList.addEventListener('pointerdown',e=>{
+  const w=e.target.closest('.cp-wrap');
+  if(cpOpen&&cpOpen!==w) cpShut(w);
+  if(!w||e.pointerType==='mouse'||e.target.closest('.cp-acts,.cp-dots')) return;
+  cpDrag={w,id:e.pointerId,x:e.clientX,y:e.clientY,on:false,from:w===cpOpen?-w.querySelector('.cp-acts').scrollWidth:0};
+});
+cpList.addEventListener('pointermove',e=>{
+  const d=cpDrag;if(!d||e.pointerId!==d.id) return;
+  const dx=e.clientX-d.x,dy=e.clientY-d.y;
+  if(!d.on){
+    if(Math.abs(dx)<8&&Math.abs(dy)<8) return;
+    if(Math.abs(dy)>=Math.abs(dx)){cpDrag=null;return;} // a vertical scroll stays a scroll
+    d.on=true;d.w.classList.add('open','drag');d.max=d.w.querySelector('.cp-card').offsetWidth;
+  }
+  d.at=Math.max(-d.max,Math.min(0,d.from+dx));cpSlide(d.w,d.at,false);
+});
+const cpEnd=e=>{
+  const d=cpDrag;if(!d||e.pointerId!==d.id) return;cpDrag=null;
+  if(!d.on) return;
+  cpSwiped=Date.now();d.w.classList.remove('drag');
+  const wide=d.w.querySelector('.cp-acts').scrollWidth,en=ENTRIES&&ENTRIES.get(d.w.dataset.id);
+  if(e.type==='pointerup'&&en&&d.at<-d.max*.55){cpOpen=null;deleteEntry(en);}
+  else if(e.type==='pointerup'&&d.at<-wide/2) cpReveal(d.w);
+  else{if(cpOpen===d.w) cpOpen=null;d.w.classList.remove('open');cpSlide(d.w,0,true);const b=d.w.querySelector('.cp-dots');b&&b.setAttribute('aria-expanded','false');}
+};
+cpList.addEventListener('pointerup',cpEnd);cpList.addEventListener('pointercancel',cpEnd);
+addEventListener('keydown',e=>{if(e.key==='Escape'&&cpOpen){const d=cpOpen.querySelector('.cp-dots');cpShut();if(d&&cpList.contains(document.activeElement)) d.focus();}},true);
+cpList.onclick=e=>{
+  const w=e.target.closest('.cp-wrap'),en=w&&ENTRIES&&ENTRIES.get(w.dataset.id);
+  const ab=e.target.closest('.cp-act');
+  if(ab&&en){
+    cpShut();
+    if(ab.dataset.act==='del') deleteEntry(en);
+    else if(ab.dataset.act==='copy') copyText(en.text,'Copied');
+    else navigator.share({text:en.text}).catch(()=>{});
+    return;
+  }
+  if(e.target.closest('.cp-dots')&&w){if(cpOpen===w) cpShut();else{cpReveal(w);const f=w.querySelector('.cp-act');f&&f.focus({preventScroll:true});}return;}
+  if(cpOpen&&w===cpOpen){cpShut();return;} // a tap on the open card closes it
+  if(Date.now()-cpSwiped<350) return;
   const tg=e.target.closest('.cp-tag');if(tg){cpPick(tg.dataset.tag);return;}
   const mb=e.target.closest('.cp-more');if(mb){const tx=mb.previousElementSibling;tx.classList.remove('clip');tx.classList.add('open');mb.remove();return;}
   if(e.target.closest('#cpMoreList')){CP.shown+=100;renderEntries();return;}
   if(e.target.closest('a')) return;
   const c=e.target.closest('.cp-card');if(c&&getSelection().isCollapsed&&ENTRIES.has(c.dataset.id)) openEntry(ENTRIES.get(c.dataset.id));
 };
-$('#cpList').onkeydown=e=>{if(e.key==='Enter'&&e.target.classList.contains('cp-card')&&ENTRIES.has(e.target.dataset.id)) openEntry(ENTRIES.get(e.target.dataset.id));};
+cpList.onkeydown=e=>{if(e.key==='Enter'&&e.target.classList.contains('cp-card')&&ENTRIES.has(e.target.dataset.id)) openEntry(ENTRIES.get(e.target.dataset.id));};
 /* ---------- end of the list ---------- */
 
 /* ---------- commonplace: topics and search ---------- */
