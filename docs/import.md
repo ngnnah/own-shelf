@@ -22,7 +22,7 @@ own-shelf turns what you bring in into a book on your shelf. This page covers th
 2. The helper checks the token and that your email is allowed, then fetches the page. It refuses private addresses and files over 15 MB.
 3. The page comes back to the app. PDFs and Markdown skip to cleanup; HTML goes through the steps below.
 4. The app finds the article with Readability, the library behind browser reader modes.
-5. The app cleans it: it finds the subtitle and puts it first, drops placeholder pictures, and looks for a published date when the page has no clear one.
+5. The app cleans it: it finds the subtitle and puts it first, keeps boxed callouts as quote boxes, puts back paragraphs of the article that Readability left out (an intro in its own row, the first half of a story split by an ad), drops placeholder pictures, and looks for a published date when the page has no clear one.
 6. You review the title, author and date, and edit them if they are off.
 7. Add puts the book on your shelf.
 
@@ -32,5 +32,6 @@ own-shelf turns what you bring in into a book on your shelf. This page covers th
 
 - A site that refuses the helper (a 401, 403, 429, 451 or 503 answer, often bot protection) is tried once more through the Internet Archive's newest copy of the page. The review step says "From the Internet Archive's copy of <date>", the book's source stays your link, and the site's own pictures load from the archive. When the archive has no copy, you get the site's error and the advice to paste.
 - Pages that need your login, or load their text with scripts, import partly or not at all. Copy and paste them.
-- Extraction is a guess. Check the review step; some pages lose a box or keep a stray line.
+- Extraction is a guess. Check the review step; some pages lose a box or keep a stray line. Paragraphs put back after Readability come back as text only: a picture in the part it dropped stays out. Text kept in a `<div>` rather than a paragraph (some sites' subtitles and author notes) isn't put back.
+- `node tools/import-audit.mjs` checks link import against real pages (the list is in `tools/import-audit.txt`): for each, the share of the page's own text that comes through and the blocks that don't. It needs Chrome and keeps the pages it fetches in `tools/.cache/`, which is never committed.
 - Adding a book that is already on your shelf opens the existing one instead of making a copy. Kindle exports are the exception: a newer one merges new highlights in.

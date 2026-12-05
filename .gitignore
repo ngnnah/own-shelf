@@ -14,3 +14,5 @@ tests/browser/out/
 .claude/worktrees/
 # design-lab companion files (Claude Code)
 .superpowers/
+# import-audit page cache (fetched pages: never commit)
+tools/.cache/

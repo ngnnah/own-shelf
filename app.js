@@ -1452,11 +1452,10 @@ function readable(html,url){
   if(!window.Readability) throw new Error('readability missing');
   const doc=new DOMParser().parseFromString(html,'text/html');
   const base=doc.createElement('base');base.href=url;doc.head.prepend(base); // relative links and images resolve against the page
-  const dek=pageDek(doc); // before Readability, which changes the document
-  const a=new Readability(markBareWrappers(unwrapParagraphs(liftArticleHeaders(doc)))).parse();
-  if(!a||!a.content) throw new Error('no article');
+  const a=importArticle(doc); // parse.js: the clean-up steps, Readability, the subtitle, gaps filled
+  if(!a) throw new Error('no article');
   const by=(a.byline||'').replace(/^\s*by\s+/i,'').trim(),title=(a.title||'').trim();
-  return {blocks:withDek(htmlToBlocks(a.content),dek),title,hint:title,author:by.length<80?by:'',written:published(a.publishedTime)||pageDate(new DOMParser().parseFromString(html,'text/html'),url),source:url};
+  return {blocks:a.blocks,title,hint:title,author:by.length<80?by:'',written:published(a.publishedTime)||pageDate(new DOMParser().parseFromString(html,'text/html'),url),source:url};
 }
 const LINK_ERR={'pdf.js missing':"The PDF reader didn't load. Try again, or paste the text instead.",'no text':"Couldn't read any text from that PDF.",
   'readability missing':"The article reader didn't load. Try again.",'no article':"Couldn't find an article on that page. Copy the text and paste it instead."};
