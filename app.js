@@ -120,7 +120,7 @@ function show(view){
   $('#shelf').classList.toggle('hidden',view!=='shelf');
   $('#notebook').classList.toggle('hidden',view!=='notebook');
   $('#study').classList.toggle('hidden',view!=='study');
-  ['#bar','#rail','#scrub','#reader'].forEach(s=>$(s).classList.toggle('hidden',view!=='reader'));
+  ['#bar','#rail','#reader'].forEach(s=>$(s).classList.toggle('hidden',view!=='reader'));
   hideTool();closeDrawers();lsStop(); // leaving the reader, opening another book or signing out stops Listen
 }
 // Addresses: the root for the shelf, ?shelf=<id> for one shelf alone, ?book=<id> while reading (ids are base-36 or
@@ -948,12 +948,17 @@ function observeCheckpoints(){
   document.querySelectorAll('.cp').forEach(c=>cpObs.observe(c));cpObs.observe($('#land'));
 }
 
-/* rail + scroll. The rail is a straight spine drawn in index.html and centred by CSS; JS only sets each mark's top */
+/* rail + scroll. The rail is a straight spine drawn in index.html and centred by CSS; JS only sets each mark's top.
+   A section starts 20 px above where a jump to it puts its heading (scroll-padding-top, taller under the scrubber). */
 let legPos=[],curSec=0,lastH=0,ticking=false;
+const hbar=$('#hbar');
 function layoutRail(){
-  const total=Math.max(1,document.documentElement.scrollHeight-innerHeight);
-  legPos=[...document.querySelectorAll('.leg')].map(l=>({i:+l.dataset.sec,y:l.getBoundingClientRect().top+scrollY-110}));
+  const total=Math.max(1,document.documentElement.scrollHeight-innerHeight),off=(parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop)||90)+20;
+  legPos=[...document.querySelectorAll('.leg')].map(l=>({i:+l.dataset.sec,y:l.getBoundingClientRect().top+scrollY-off}));
   $('#wps').innerHTML=legPos.map(l=>{const p=Math.min(1,Math.max(0,l.y/total));return `<button class="wp" style="top:${p*100}%" data-go="${l.i}" aria-label="Section ${l.i+1}"><span class="tip">${l.i+1}. ${esc(DOC.sections[l.i].title)}</span></button>`;}).join('');
+  // the scrubber's section marks, thinned so two are never closer than 10 px on a phone's track
+  let last=-1;const tw=Math.max(1,innerWidth-44);
+  hbar.querySelector('.ticks').innerHTML=legPos.map(l=>{const p=Math.min(1,l.y/total);if(p<=0||(p-last)*tw<10) return '';last=p;return `<i style="--t:${p.toFixed(4)}" data-t="${p.toFixed(4)}"></i>`;}).join('');
 }
 const secAt=y=>{let i=0;legPos.forEach(l=>{if(y>=l.y-5)i=l.i;});return i;}; // the section at scroll position y
 function onScroll(){
@@ -962,8 +967,8 @@ function onScroll(){
   const p=Math.min(1,Math.max(0,scrollY/Math.max(1,H-innerHeight)));
   $('#routeFg').setAttribute('stroke-dasharray',`${(p*1000).toFixed(1)} 1000`);
   $('#railMark').style.top=(p*100)+'%';
-  $('#hbar .fill').style.width=(p*100)+'%';$('#hbar .bookmark').style.left=`clamp(8px,${p*100}%,calc(100% - 8px))`;
   curSec=secAt(scrollY);
+  trackAt(p);
   document.querySelectorAll('#wps .wp').forEach((w,i)=>w.classList.toggle('done',ST.done.includes(i)||!!ST.finished||(legPos[i]&&scrollY>=legPos[i].y+5&&i<curSec)));
   if(p>(ST.maxP||0)+0.004){ST.maxP=p;saveState();}
   if(document.body.classList.contains('focus')){
@@ -973,38 +978,74 @@ function onScroll(){
   }
   clearTimeout(onScroll.t);onScroll.t=setTimeout(()=>{if(DOC){ST.pos=scrollY;saveState();}},400);
 }
-addEventListener('scroll',()=>{if(!ticking){ticking=true;requestAnimationFrame(()=>{ticking=false;onScroll();showScrub();});}},{passive:true});
+addEventListener('scroll',()=>{if(!ticking){ticking=true;requestAnimationFrame(()=>{ticking=false;onScroll();});}},{passive:true});
 addEventListener('resize',()=>{lastH=0;onScroll();});
 
-/* fast scroll: where the rail isn't shown (under 1180 px, styles.css), a handle at the right edge shows while you scroll
-   a text over three screens long, and fades 1.5 s after. Dragging it moves through the whole text, with the section
-   and the percentage beside it. Its place always follows scrollY, so a jump saves the reading position like any scroll. */
-const scrub=$('#scrub'),thumb=$('#scrub .sc-thumb');let scDrag=null,scT;
-function showScrub(){
-  const room=document.documentElement.scrollHeight-innerHeight;
-  if(!DOC||room<innerHeight*2){scrub.classList.remove('on');return;}
-  thumb.style.top=`calc(${Math.min(1,Math.max(0,scrollY/room))} * (100% - ${thumb.offsetHeight}px))`;
-  scrub.classList.add('on');clearTimeout(scT);if(!scDrag) scT=setTimeout(()=>scrub.classList.remove('on'),1500);
+/* The scrubber: under 1180 px, where the rail isn't shown, and out of Focus mode, the bookmark under the bar is a handle
+   on a thin track (styles.css). Drag it, or tap the track to jump there, to move through the whole text, with
+   "N. Section · 42%" under it while you hold; with the track focused, the arrow keys move by a section (by a tenth in a
+   text of one section), Page Up and Down by a tenth, Home and End to either end. Its place always follows scrollY, so a
+   jump saves the reading position like any scroll. It replaces a handle at the right edge, which showed beside iOS's
+   own scroll indicator. */
+const trackMQ=matchMedia('(max-width:1179.98px)');let trDrag=null,trKb;
+const trackOn=()=>trackMQ.matches&&!document.body.classList.contains('focus');
+const trRoom=()=>Math.max(1,document.documentElement.scrollHeight-innerHeight);
+function trLabel(){
+  const i=secAt(scrollY),s=DOC.sections[i];
+  return (DOC.sections.length>1&&s?`${i+1}. ${s.title} · `:'')+Math.round(Math.min(1,scrollY/trRoom())*100)+'%';
 }
-function scrubTip(){
-  const room=Math.max(1,document.documentElement.scrollHeight-innerHeight),i=secAt(scrollY),s=DOC.sections[i];
-  $('#scrub .sc-tip').textContent=(DOC.sections.length>1&&s?`${i+1}. ${s.title} · `:'')+Math.round(Math.min(1,scrollY/room)*100)+'%';
+function syncTrack(){ // only a working scrubber is focusable and read out
+  const on=trackOn();hbar.tabIndex=on?0:-1;
+  if(on) hbar.removeAttribute('aria-hidden'); else{hbar.setAttribute('aria-hidden','true');if(document.activeElement===hbar) hbar.blur();}
 }
-thumb.addEventListener('pointerdown',e=>{
-  if(!DOC||e.button) return;
-  scDrag={id:e.pointerId,dy:e.clientY-thumb.getBoundingClientRect().top};
-  thumb.setPointerCapture(e.pointerId);scrub.classList.add('drag');clearTimeout(scT);scrubTip();e.preventDefault();
+function trackAt(p){
+  hbar.style.setProperty('--p',p.toFixed(5));
+  hbar.setAttribute('aria-valuenow',Math.round(p*100));hbar.setAttribute('aria-valuetext',trLabel());
+  if(!trackOn()) return;
+  const tw=hbar.clientWidth-16;
+  hbar.querySelector('.chev.l').classList.toggle('off',p*tw<30);hbar.querySelector('.chev.r').classList.toggle('off',(1-p)*tw<30);
+  hbar.querySelectorAll('.ticks i').forEach(t=>t.classList.toggle('done',+t.dataset.t<=p+1e-4));
+  if(trDrag||hbar.classList.contains('kb')) trTip();
+}
+function trTip(){ // the label under the ribbon, kept 8 px inside the screen
+  const t=hbar.querySelector('.tr-tip'),r=hbar.getBoundingClientRect();t.textContent=trLabel();
+  const x=8+(r.width-16)*Math.min(1,Math.max(0,scrollY/trRoom())),half=t.offsetWidth/2;
+  t.style.left=Math.max(half+8-r.left,Math.min(innerWidth-8-half-r.left,x))+'px';
+}
+function trGo(y){window.scrollTo(0,Math.max(0,Math.min(trRoom(),y)));onScroll();}
+function trMove(e){
+  const r=hbar.getBoundingClientRect();
+  trGo(Math.min(1,Math.max(0,(e.clientX-trDrag.dx-r.left-8)/Math.max(1,r.width-16)))*trRoom());
+}
+hbar.addEventListener('pointerdown',e=>{
+  const r=hbar.getBoundingClientRect();
+  if(!DOC||!trackOn()||e.button||e.clientX<r.left||e.clientX>r.right) return; // Chrome moves a touch near the track onto it
+  const x=r.left+8+(r.width-16)*Math.min(1,scrollY/trRoom());
+  // a press on the ribbon keeps it under the finger; anywhere else on the track jumps there first
+  trDrag={id:e.pointerId,dx:Math.abs(e.clientX-x)<=14?e.clientX-x:0};
+  hbar.setPointerCapture(e.pointerId);hbar.classList.add('drag');e.preventDefault();trMove(e);
 });
-thumb.addEventListener('pointermove',e=>{
-  if(!scDrag||e.pointerId!==scDrag.id) return;
-  const tr=scrub.getBoundingClientRect(),p=Math.min(1,Math.max(0,(e.clientY-scDrag.dy-tr.top)/Math.max(1,tr.height-thumb.offsetHeight)));
-  window.scrollTo(0,p*(document.documentElement.scrollHeight-innerHeight));scrubTip();
+hbar.addEventListener('pointermove',e=>{if(trDrag&&e.pointerId===trDrag.id) trMove(e);});
+const endTrack=()=>{if(!trDrag) return;trDrag=null;hbar.classList.remove('drag');};
+['pointerup','pointercancel','lostpointercapture'].forEach(n=>hbar.addEventListener(n,endTrack));
+hbar.addEventListener('keydown',e=>{
+  if(!DOC||!trackOn()) return;
+  const room=trRoom(),d={ArrowRight:1,ArrowDown:1,ArrowLeft:-1,ArrowUp:-1}[e.key];let y;
+  if(d&&legPos.length>1) y=d>0?(legPos.find(l=>l.y>scrollY+5)||{y:room}).y:([...legPos].reverse().find(l=>l.y<scrollY-5)||{y:0}).y;
+  else if(d) y=scrollY+d*room/10;
+  else if(e.key==='PageDown'||e.key==='PageUp') y=scrollY+(e.key==='PageDown'?1:-1)*room/10;
+  else if(e.key==='Home') y=0;
+  else if(e.key==='End') y=room;
+  else return;
+  e.preventDefault();hbar.classList.add('kb');trGo(y);trTip();
+  clearTimeout(trKb);trKb=setTimeout(()=>hbar.classList.remove('kb'),1500);
 });
-const endScrub=()=>{if(!scDrag) return;scDrag=null;scrub.classList.remove('drag');showScrub();};
-thumb.addEventListener('pointerup',endScrub);thumb.addEventListener('pointercancel',endScrub);
+hbar.addEventListener('blur',()=>{clearTimeout(trKb);hbar.classList.remove('kb');});
+trackMQ.addEventListener('change',()=>{syncTrack();lastH=0;if(DOC) onScroll();});
+syncTrack();
 
 /* bar actions */
-$('#bFocus').onclick=e=>{const on=document.body.classList.toggle('focus');e.currentTarget.setAttribute('aria-pressed',on);onScroll();};
+$('#bFocus').onclick=e=>{const on=document.body.classList.toggle('focus');e.currentTarget.setAttribute('aria-pressed',on);syncTrack();onScroll();};
 $('#bSize').onclick=()=>{prefs.size=(prefs.size+1)%SIZES.length;savePrefs();applyPrefs();lastH=0;onScroll();toast(['Smaller','Regular','Larger'][prefs.size]+' text');};
 $('#sLook').innerHTML=Object.entries(LOOKS).map(([k,l])=>`<button type="button" class="lk" role="radio" data-look="${k}" aria-checked="false"><span class="lk-pic" aria-hidden="true"><span class="lk-band"></span><span class="lk-t">Aa</span><span class="lk-books"><i></i><i></i><i></i></span><span class="lk-plank"></span></span><span class="lk-name">${l.name}</span><span class="lk-d">${LOOK_BLURB[k]}</span><span class="lk-tick" aria-hidden="true">✓</span></button>`).join('');
 markLookCards(lookOf());

@@ -47,8 +47,9 @@
 //   swipe.mjs       swipe actions on Commonplace cards: a touch swipe left shows Copy, Share and Delete, a long swipe deletes with
 //                   Undo, a vertical scroll and a tap are unchanged, another card closes the open one, the ⋯ button for a
 //                   mouse and Tab; no sideways scroll at 390, 375 and 320 px; screenshots
-//   fastscroll.mjs  the fast-scroll handle under 1180 px: shown while scrolling, dragged by finger or mouse to any part
-//                   with the section and percentage beside it, the position saved, none at 1280 px or for short texts
+//   fastscroll.mjs  the scrubber under the reader's bar below 1180 px: the ribbon dragged by finger or mouse, a tap on
+//                   the track jumping, the section and percentage under it, section marks, keys and its aria value,
+//                   the inert edges, Focus mode folding it, every Look day and night; no right-edge handle anywhere
 //   wordcard.mjs    the richer word card (lookups mocked): synonyms, antonyms and the dictionary's examples on saving,
 //                   editing, meanings' line breaks, Study backs, older words filled once when shown, saving offline,
 //                   fact cards never looked up; no pictures (Wikipedia never asked, a pasted one not taken), and a card

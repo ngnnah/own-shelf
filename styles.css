@@ -294,11 +294,42 @@ body.dragging,body.dragging *{cursor:grabbing!important;-webkit-user-select:none
 /* phones: space-between spaces the buttons, so no gap; slimmer buttons under 360 px, so the bar fits 320 px */
 @media (max-width:520px){.bar-title{display:none}.bar-in{justify-content:space-between;gap:0}}
 @media (max-width:360px){.bar-in .ib{padding-left:.3rem;padding-right:.3rem}}
-#hbar{height:4px;position:relative}
-#hbar .fill{position:absolute;inset:0 auto 0 0;width:0;background:var(--sea)}
+/* the progress line under the bar; app.js sets --p, the reading position from 0 to 1 */
+#hbar{height:4px;position:relative;--p:0}
+#hbar .fill{position:absolute;inset:0 auto 0 0;width:calc(var(--p)*100%);background:var(--sea)}
 /* the bookmark ribbon hangs from the bar at the reading position */
 .bookmark{position:absolute;pointer-events:none;overflow:visible;filter:drop-shadow(0 2px 1.5px rgba(40,24,12,.22))}
-#hbar .bookmark{top:-1px;width:9px;height:13px;transform:translateX(-50%)} /* short, so it doesn't cover the line under the bar */
+#hbar .bookmark{top:-1px;width:9px;height:13px;transform:translateX(-50%);left:clamp(8px,calc(var(--p)*100%),calc(100% - 8px))} /* short, so it doesn't cover the line under the bar */
+#hbar .ticks,#hbar .chev,#hbar .tr-tip{display:none}
+/* The scrubber: under 1180 px, where the rail isn't shown, and out of Focus mode, the line is a 30 px track and the
+   ribbon its handle (app.js: drag it or tap the track to move through the text, arrow keys move by a section). A diamond
+   marks each section and fills in once passed; gilt chevrons beside the ribbon say it drags, and fade while it does;
+   "N. Section · 42%" shows under it while held. The track keeps 14 px clear at each side, so Safari's edge swipes
+   never grab it, and sits under the bar's buttons, below the top 47 px where a tap scrolls to the top on iOS. Rules
+   start with #bar #hbar to outrank the Looks' #hbar colours (generated, below); the line keeps each Look's fill. */
+@media (max-width:1179.98px){
+  #reader{padding-top:calc(env(safe-area-inset-top,0px) + 112px)}
+  html:has(#bar:not(.hidden)){scroll-padding-top:calc(env(safe-area-inset-top,0px) + 116px)}
+  body:not(.focus) #bar #hbar{height:30px;margin:0 14px;background:none;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;border-radius:8px}
+  body:not(.focus) #bar #hbar:focus-visible{outline:2.5px solid var(--gilt,var(--sea));outline-offset:-2px}
+  body:not(.focus) #bar #hbar::before{content:"";position:absolute;left:8px;right:8px;top:13px;height:4px;border-radius:2px;background:color-mix(in srgb,var(--ink) 14%,transparent)}
+  :root[data-look] body:not(.focus) #bar #hbar::before{background:color-mix(in srgb,var(--chrome) 65%,#000)}
+  body:not(.focus) #bar #hbar .fill{inset:auto;left:8px;top:13px;height:4px;border-radius:2px;width:calc(var(--p)*(100% - 16px))}
+  body:not(.focus) #bar #hbar .bookmark{display:block;top:-3px;width:18px;height:34px;left:calc(8px + var(--p)*(100% - 16px));transition:transform .12s}
+  body:not(.focus) #bar #hbar.drag .bookmark{transform:translateX(-50%) scale(1.18)}
+  body:not(.focus) #bar #hbar .ticks{display:block;position:absolute;inset:0;pointer-events:none}
+  #hbar .ticks i{position:absolute;top:11.5px;left:calc(8px + var(--t)*(100% - 16px));width:7px;height:7px;margin-left:-3.5px;transform:rotate(45deg);border:1.5px solid var(--gilt,var(--sea));background:var(--chrome,var(--paper))}
+  #hbar .ticks i.done{background:var(--gilt,var(--sea))}
+  body:not(.focus) #bar #hbar .chev{display:block;position:absolute;top:6px;width:14px;height:18px;margin-left:-7px;overflow:visible;fill:none;stroke:var(--gilt,var(--sea));stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;pointer-events:none;transition:opacity .3s}
+  #hbar .chev path:first-child{stroke:var(--chrome,var(--paper));stroke-width:5.5} /* a rim in the bar's colour, so a chevron reads over the fill */
+  #hbar .chev.l{left:calc(8px + var(--p)*(100% - 16px) - 24px)}
+  #hbar .chev.r{left:calc(8px + var(--p)*(100% - 16px) + 24px)}
+  #hbar.drag .chev{opacity:0}
+  #hbar .chev.off{visibility:hidden} /* no room beside the ribbon at an end: gone at once, not faded */
+  body:not(.focus) #bar #hbar .tr-tip{display:block;position:absolute;top:calc(100% + 8px);transform:translateX(-50%);white-space:nowrap;max-width:calc(100vw - 16px);overflow:hidden;text-overflow:ellipsis;background:var(--ink);color:var(--sheet);font:600 .85rem var(--ui,system-ui);padding:.4rem .7rem;border-radius:8px;box-shadow:0 6px 18px rgba(40,24,12,.25);opacity:0;pointer-events:none;transition:opacity .15s}
+  body:not(.focus) #bar #hbar:is(.drag,.kb) .tr-tip{opacity:1}
+  :root[data-look="leather"] body:not(.focus) #bar::after{bottom:2px} /* its gilt rule under the track, not through it */
+}
 
 /* rail: a straight spine, with a diamond per section */
 #rail{position:fixed;left:clamp(14px,2.2vw,40px);top:calc(env(safe-area-inset-top,0px) + 110px);bottom:calc(env(safe-area-inset-bottom,0px) + 50px);width:60px;z-index:30;display:none}
@@ -312,19 +343,6 @@ body.dragging,body.dragging *{cursor:grabbing!important;-webkit-user-select:none
 #rail .wp:hover .tip,#rail .wp:focus-visible .tip{opacity:1}
 #rail .bookmark{left:50%;width:18px;height:34px;margin:-5px 0 0 -9px}
 
-/* fast scroll, where the rail isn't shown: the track runs from under the bar to the bottom edge, on the right. The thumb
-   is a 48 px tall touch target whose visible pill sits in the reader's margin; under the drawers, the toolbar and the
-   cards (app.js shows it while scrolling) */
-#scrub{position:fixed;z-index:35;right:env(safe-area-inset-right,0px);top:calc(env(safe-area-inset-top,0px) + 72px);bottom:calc(env(safe-area-inset-bottom,0px) + 12px);width:26px;pointer-events:none;opacity:0;transition:opacity .3s;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
-#scrub.on{opacity:1;transition-duration:.15s}
-#scrub.on .sc-thumb{pointer-events:auto}
-@media (min-width:1180px){#scrub{display:none}}
-#scrub .sc-thumb{position:absolute;right:0;width:26px;height:48px;touch-action:none;cursor:grab}
-#scrub.drag .sc-thumb{cursor:grabbing}
-#scrub .sc-thumb i{position:absolute;right:5px;top:4px;bottom:4px;width:6px;border-radius:3px;background:var(--sea);box-shadow:0 0 0 1.5px var(--sheet),0 2px 6px rgba(40,24,12,.25);transition:width .15s}
-#scrub.drag .sc-thumb i{width:8px}
-#scrub .sc-tip{position:absolute;right:30px;top:50%;transform:translateY(-50%);white-space:nowrap;max-width:calc(100vw - 72px);overflow:hidden;text-overflow:ellipsis;background:var(--ink);color:var(--sheet);font:600 .85rem var(--ui,system-ui);padding:.4rem .7rem;border-radius:8px;box-shadow:0 6px 18px rgba(40,24,12,.25);opacity:0;pointer-events:none;transition:opacity .15s}
-#scrub.drag .sc-tip{opacity:1}
 
 /* ================= ARTICLE ================= */
 #reader{padding:calc(env(safe-area-inset-top,0px) + 86px) clamp(1rem,4vw,2rem) 6rem}
