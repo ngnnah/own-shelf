@@ -44,7 +44,7 @@ const SDK=/^https:\/\/www\.gstatic\.com\/firebasejs\/[\d.]+\/firebase-(app|auth|
 // (window.__reads). The helper answers a made-up article for any link, titled after its last path segment, or
 // {status, error} from window.__worker; each call is logged with its Authorization (window.__fetched).
 function fakes(WORKER){
-  window.__clip={};window.__reads=[];window.__fetched=[];window.__worker=null;
+  window.__clip={};window.__reads=[];window.__fetched=[];window.__worker=null;window.__archive=null;
   let tap=false;
   addEventListener('click',()=>{tap=true;},true);
   addEventListener('click',()=>{tap=false;});
@@ -64,7 +64,12 @@ function fakes(WORKER){
   window.fetch=async(u,o={})=>{
     const s=String(u);if(!s.startsWith(WORKER+'/?url=')) return real(u,o);
     const link=decodeURIComponent(s.slice(WORKER.length+6));window.__fetched.push({link,auth:(o.headers||{}).Authorization||''});
-    const w=window.__worker;
+    const w=window.__worker,ar=window.__archive;
+    // the Internet Archive's copy of a refused page: {html, final} answers it, {status, error} fails it
+    if(ar&&link.startsWith('https://web.archive.org/web/')){
+      if(ar.html) return new Response(ar.html,{status:200,headers:{'Content-Type':'text/html; charset=utf-8','X-Final-URL':ar.final}});
+      return new Response(JSON.stringify({error:ar.error}),{status:ar.status,headers:{'Content-Type':'application/json'}});
+    }
     if(w) return new Response(JSON.stringify({error:w.error}),{status:w.status,headers:{'Content-Type':'application/json'}});
     const title=link.split('/').pop().split('-').map(w=>w[0].toUpperCase()+w.slice(1)).join(' ');
     const para=n=>`<p>${'The nets are strung between two poles on the ridge, and the fog that rolls in from the sea leaves its water on them. '.repeat(3)} (${n})</p>`;
@@ -72,7 +77,7 @@ function fakes(WORKER){
     return new Response(html,{status:200,headers:{'Content-Type':'text/html; charset=utf-8','X-Final-URL':link}});
   };
   // the app logs the helper's errors it shows (console.error); drop the fake's, so "no page errors" checks the rest
-  const log=console.error;console.error=(...a)=>{if(!(a[0]&&/Synthetic helper error/.test(a[0].message||'')))log(...a);};
+  const log=console.error;console.error=(...a)=>{if(!(a[0]&&/Synthetic helper error|The site answered 403|redirects too many times/.test(a[0].message||'')))log(...a);};
 }
 
 // A fresh page with the fakes. out: signed out, so the sign-in screen offers local mode.
@@ -322,6 +327,44 @@ await t.run(async()=>{
   ok('the paste box, a paragraph that holds a link: pasted as text, nothing fetched',await until(()=>document.querySelector('#paste').textContent.includes('strung between two poles'))
     &&await value('#link')===''&&(await fetched()).length===n1);
   await cancelAdd();
+
+  /* ---------- a site that refuses the helper: the Internet Archive's copy ---------- */
+  // the site refuses the helper (403): the app asks for the Internet Archive's newest copy, read with the original link as its base
+  const REFUSAL={status:502,error:'The site answered 403. It may need a login or block automated reading.'};
+  const SNAP='https://web.archive.org/web/20261021054101id_/https://example.org/slice/tide-gauges';
+  const archived=`<!doctype html><html><head><title>Tide Gauges Of The Bay</title></head><body><header>Site menu</header><article><h1>Tide Gauges Of The Bay</h1><p>By Wren Margin</p><figure><img src="/files/gauge.jpg" width="600" height="400" alt="A gauge on a post"><figcaption>A gauge on a post.</figcaption></figure><figure><img src="https://cdn.example.net/other.jpg" width="600" height="400" alt="Elsewhere"></figure>${[1,2,3,4].map(n=>`<p>${'The gauges sit on posts in the mud, and the tide climbs them twice a day while the keeper writes down the height. '.repeat(3)} (${n})</p>`).join('')}</article><footer>Footer</footer></body></html>`;
+  await t.page.evaluate((w,a)=>{window.__worker=w;window.__archive=a;},REFUSAL,{html:archived,final:SNAP});
+  await openAdd();
+  await t.page.$eval('#link',e=>{e.value='https://example.org/slice/tide-gauges';});
+  await tap('#linkGo');
+  await until(()=>document.querySelector('#det').textContent.includes('Tide Gauges'));
+  const calls403=(await fetched()).slice(-2).map(f=>f.link);
+  ok('a 403: the helper is asked once more, for the archive’s newest copy',calls403[0]==='https://example.org/slice/tide-gauges'&&calls403[1]==='https://web.archive.org/web/2id_/https://example.org/slice/tide-gauges');
+  ok('…the review finds its title and says where the text came from',(await text('#det')).includes('Found Tide Gauges Of The Bay')&&(await text('#det')).includes('From the Internet Archive’s copy of October 21, 2026.')&&await hidden('#impErr'));
+  await t.page.click('#impGo');await t.reader();
+  const book=await t.page.evaluate(()=>{const id=[...window.__docs.keys()].filter(k=>/^users\/u1\/books\/[^/]+$/.test(k)).at(-1);return JSON.stringify([...window.__docs].filter(([k])=>k===id||k.startsWith(id+'/')).map(([,v])=>v));});
+  ok('…the book’s source is the original link',book.includes('"source":"https://example.org/slice/tide-gauges"')&&!book.includes('"source":"https://web.archive.org'));
+  ok('…its relative picture resolves against the original site, loaded from the archive’s copy',book.includes('https://web.archive.org/web/20261021054101im_/https://example.org/files/gauge.jpg'));
+  ok('…a picture from another site is left alone',book.includes('"https://cdn.example.net/other.jpg"'));
+  await home();
+
+  // no snapshot: the site's error, that the archive has none either, then the paste advice
+  await t.page.evaluate(a=>{window.__archive=a;},{status:502,error:'The site answered 404. It may need a login or block automated reading.'});
+  await clip({txt:'https://example.org/slice/no-copy'});
+  await tap('#addPaste');
+  await until(()=>!document.querySelector('#impErr').classList.contains('hidden'));
+  ok('no archived copy: the site’s error, then "no copy either" and the paste advice',(await text('#impErr'))==='The site answered 403. It may need a login or block automated reading. The Internet Archive has no copy of it either. Copy the text and paste it instead.');
+  await cancelAdd();
+
+  // an error that isn’t a refusal is not retried
+  const before=(await fetched()).length;
+  await t.page.evaluate(w=>{window.__worker=w;},{status:502,error:'That link redirects too many times.'});
+  await clip({txt:'https://example.org/slice/loop'});
+  await tap('#addPaste');
+  await until(()=>document.querySelector('#impErr').textContent.includes('redirects'));
+  ok('a redirect loop: its own error, one call, no archive',(await text('#impErr'))==='That link redirects too many times.'&&(await fetched()).length===before+1);
+  await cancelAdd();
+  await t.page.evaluate(()=>{window.__worker=null;window.__archive=null;});
 
   /* ---------- local mode: a link explains that link import needs sign-in, as ?add= does ---------- */
   await open({out:true});
