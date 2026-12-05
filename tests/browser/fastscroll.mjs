@@ -136,7 +136,7 @@ await t.run(async()=>{
 
   /* ---------- 5. night ---------- */
   await page.emulateMediaFeatures([{name:'prefers-color-scheme',value:'dark'}]);
-  await page.evaluate(()=>scrollTo(0,(document.documentElement.scrollHeight-innerHeight)*.42));await frame();
+  await page.evaluate(()=>scrollTo(0,(document.documentElement.scrollHeight-innerHeight)*.42));await frame();await sleep(300); // the last label's fade
   await shot('390-dark-rest');
   g=await geo();await drag(g.rib.x,xAt(g,.6),{hold:true});await shot('390-dark-drag');
   ok('night: the label shows while dragging',(await tip())===(await expected()));
