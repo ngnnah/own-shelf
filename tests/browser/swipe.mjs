@@ -92,9 +92,12 @@ await t.run(async()=>{
   await page.keyboard.press('Escape');await sleep(300);
 
   // Copy
-  await drag('s2',-150);await page.tap('.cp-wrap[data-id="s2"] .cp-act.copy');await sleep(300);
-  ok('Copy puts the entry text on the clipboard, says Copied and closes',JSON.stringify(await page.evaluate(()=>__copied))==='["Second note"]'&&(await text('#toast')).includes('Copied')&&!(await isOpen('s2')));
-  await drag('s2',-150);await page.tap('.cp-wrap[data-id="s2"] .cp-act.share');await sleep(300);
+  await drag('s2',-150);await page.tap('.cp-wrap[data-id="s2"] .cp-act.copy');
+  await until(()=>window.__copied.length&&document.querySelector('#toast').textContent.includes('Copied'));
+  const cp=JSON.stringify(await page.evaluate(()=>__copied)),open2=await isOpen('s2');
+  ok('Copy puts the entry text on the clipboard, says Copied and closes',cp==='["Second note"]'&&!open2,cp+' '+open2);
+  await sleep(350);if(await isOpen('s2')) await page.touchscreen.tap(40,(await center('s2',true)).y);
+  await drag('s2',-150);await page.tap('.cp-wrap[data-id="s2"] .cp-act.share');await until(()=>window.__shared.length);
   ok('Share hands the text to navigator.share',JSON.stringify(await page.evaluate(()=>__shared))==='["Second note"]'&&!(await isOpen('s2')));
 
   // the button Delete
