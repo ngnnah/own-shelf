@@ -59,7 +59,8 @@
 //   linkimport.mjs  link import's article extraction: a summary in the article's <header> survives Readability, and
 //                   so does a short intro chunk in a bare <div> beside the article's other chunks, and a closing chunk
 //                   of links in one; the subtitle shown under the title (the page's own description) opens the
-//                   article, once, and only when it is shown
+//                   article, once, and only when it is shown; callout boxes come in as quotes; an intro row and the first
+//                   half of a split story that Readability drops are put back (fillGaps), and missingText names them
 //   paste.mjs       Paste without touching a field (clipboard stubbed, Firebase and the link import helper faked): the
 //                   shelf's Paste beside Add (a link added straight away, text or a picture into Add, empty, refused,
 //                   readText only, local mode), Add's Paste link chip (fills the field, review step kept), Paste from
@@ -143,6 +144,9 @@ const covers=[
   ['tests/fixtures/article-header-summary.html',sel('linkimport')],
   ['tests/fixtures/chunked-article-intro.html',sel('linkimport')],
   ['tests/fixtures/chunked-newsletter-links.html',sel('linkimport')],
+  ['tests/fixtures/intro-row-beside-list.html',sel('linkimport')],
+  ['tests/fixtures/split-article.html',sel('linkimport')],
+  ['tests/fixtures/callout-boxes.html',sel('linkimport')],
 ];
 const isTest=p=>/^tests\/browser\/[^/]+\.mjs$/.test(p);
 function changedPlan(){
