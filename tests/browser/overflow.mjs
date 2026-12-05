@@ -158,7 +158,7 @@ async function readerStates(){
   await openBook('Overflow Stress Test');
   await select('#col p.hp',30);await fits('highlight toolbar');
   await clk('#tool [data-a="note"]');await shown('#noteBox');await page.$eval('#noteTa',(e,v)=>{e.value=v;},'A note: '+URL300);await fits('note box');
-  await clk('#noteCancel');await hidden('#noteBox');
+  await clk('#noteSave');await hidden('#noteBox');if(await page.$('#toast.on button'))await clk('#toast button');
   await select(await firstP('Take the long road'),4);await clk('#tool [data-a="word"]');await shown('#wordBox');await sleep(400);await fits('word card');
   await clk('#wbClose');await hidden('#wordBox');
   await select('#col p.hp',30);await clk('#tool [data-c="sun"]');await until(()=>document.querySelector('#toast').classList.contains('on'));await fits('toast');
@@ -229,7 +229,7 @@ async function commonplace(shot){
   await page.$eval('#enTa',(e,v)=>{e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}));},'Long text: '+CPLONG+' https://example.com/'+'z'.repeat(300)+' #'+'tag'.repeat(40)+'\n\n'+'words '.repeat(200));
   await fits('Commonplace, the entry sheet (New entry) with long text');
   if(shot) await page.screenshot({path:join(shots,shot+'-sheet.png')});
-  await clk('#enCancel');await hidden('#entryBox');await clk('#nbTabHl');
+  await clk('#enSave');await hidden('#entryBox');await clk('#nbTabHl');
 }
 
 await t.run(async()=>{

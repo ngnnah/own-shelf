@@ -143,13 +143,16 @@
 <main id="reader" class="hidden"><div class="col" id="col"></div></main>
 
 <div id="tool" class="hidden" role="toolbar" aria-label="Highlight"></div>
-<div id="noteBox" class="hidden"><textarea class="f" id="noteTa" placeholder="Why does this matter to you?"></textarea>
-  <div class="row"><button class="btn ghost" id="noteCancel">Cancel</button><button class="btn" id="noteSave">Save note</button></div></div>
+<div id="noteBox" class="hidden"><div id="noteQuote"></div>
+  <div class="f" id="noteTa" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Note" data-ph="Why does this matter to you?"></div>
+  <div class="row"><div class="fmt" role="toolbar" aria-label="Format"><button type="button" id="noteB" data-cmd="bold" aria-label="Bold" aria-pressed="false"><b>B</b></button><button type="button" id="noteI" data-cmd="italic" aria-label="Italic" aria-pressed="false"><i>I</i></button><button type="button" id="noteU" data-cmd="underline" aria-label="Underline" aria-pressed="false"><u>U</u></button></div>
+  <button class="btn" id="noteSave">Done</button></div></div>
 <div id="entryBox" class="hidden" role="dialog" aria-label="Entry">
   <div class="en-head"><h2>Entry</h2><button class="w-del" id="enDel">Delete</button></div>
   <textarea class="f" id="enTa" aria-label="Entry text" placeholder="Write or paste a note, lesson or journal entry. #tags make topics."></textarea>
   <div class="en-date"><label class="fl">Date<input class="f" id="enDate" placeholder="e.g. November 5, 2026"></label><div class="dq" data-for="enDate"></div></div>
-  <div class="row"><button class="btn ghost" id="enCancel">Cancel</button><button class="btn" id="enSave">Save</button></div></div>
+  <div class="row"><div class="fmt" role="toolbar" aria-label="Format"><button type="button" data-w="**" aria-label="Bold"><b>B</b></button><button type="button" data-w="*" aria-label="Italic"><i>I</i></button><button type="button" data-w="u" aria-label="Underline"><u>U</u></button></div>
+  <button class="btn" id="enSave">Done</button></div></div>
 <div id="wordBox" class="hidden" role="dialog" aria-labelledby="wbTerm">
   <div class="wb-head"><h2 id="wbTerm"></h2><span id="wbPos"></span><button class="w-del" id="wbDel">Delete</button></div>
   <div id="wbBody"><textarea class="f" id="wbDef" aria-label="Meaning" placeholder="Write the meaning"></textarea>
@@ -218,6 +221,7 @@
       <label class="fl">Source link<input class="f" id="dSource" placeholder="https://"></label>
       <div class="fl" id="dCoverRow">Cover<div class="cv-sws" id="dCover" role="group" aria-label="Cover colour"></div></div>
       <label class="fl">Shelf<select class="f" id="dShelf"></select></label>
+      <div class="set-row lnk"><span>Link to this book</span><button class="btn ghost" id="dCopyLink" type="button">Copy link</button></div>
     </div>
     <div class="set-row d-done" id="dDone"><span id="dState"></span><button class="btn ghost" id="dFinish"></button></div>
     <div class="dlg-acts"><button class="btn danger sp" id="dRemove">Remove from shelf</button><button class="btn ghost" data-cancel>Cancel</button><button class="btn" id="dSave">Save</button></div>
@@ -231,6 +235,7 @@
     <p class="sub" id="shSub">Deleting a shelf moves its books to Unsorted.</p>
     <label class="fl">Name<input class="f" id="shName" maxlength="40" autocomplete="off" enterkeyhint="done"></label>
     <p class="err hidden" id="shErr"></p>
+    <div class="set-row lnk" id="shLink"><span>Link to this shelf</span><button class="btn ghost" id="shCopy" type="button">Copy link</button></div>
     <div class="set-row sh-move" id="shMove"><button class="btn ghost" id="shUp">Move up</button><button class="btn ghost" id="shDown">Move down</button></div>
     <div class="sh-delpick hidden" id="shDelPick"><p id="shDelText"></p><button class="btn danger" id="shDelAll" type="button"></button></div>
     <div class="dlg-acts"><button class="btn danger sp" id="shDel">Delete shelf</button><button class="btn ghost" data-cancel>Cancel</button><button class="btn" id="shSave">Save</button></div>

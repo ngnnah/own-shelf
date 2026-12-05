@@ -84,6 +84,9 @@
 //                   through blocks (code skipped), following and holding off after a scroll, Focus mode, the speed,
 //                   the 2 s check, stopping on leaving or opening another book; hidden without speechSynthesis; the
 //                   whole-block fallback without window.Highlight
+//   links.mjs       direct links: ?book= and ?shelf= (one shelf alone, All shelves), the address bar following the book
+//                   opened, Back and Forward (past an open dialog, the reader's back button), Copy link in Details and in
+//                   a shelf's dialog, an unknown book or shelf, a link given before choosing local mode, ?book= offline
 // Every file also fails on any page error.
 //
 // Run: `npm install` once, then `npm run test:browser`. One file: `node tests/browser/search.mjs`.
@@ -94,7 +97,7 @@
 // TEST_JOBS sets how many files run at once (default 4). Each of those workers keeps one Chrome for the files it
 // runs, and each file gets a fresh browser context in it (lib.mjs). With TEST_JOBS=1 the files run in the order
 // below and their output streams as it comes; with more, the longest files start first (by the last run's
-// times, kept in out/times.json) and each file's output prints whole when it ends. The summary gives each
+// times, kept in times.json, committed so GitHub balances its shards too) and each file's output prints whole when it ends. The summary gives each
 // file's time and the wall time.
 // Fixtures are synthetic: legacy/test-fixture-rich-paste.html, tests/fixtures/kindle-notebook.html,
 // tests/fixtures/article-header-summary.html, tests/fixtures/chunked-article-intro.html,
@@ -112,9 +115,9 @@ import {fileURLToPath} from 'node:url';
 import {launch,quit} from './lib.mjs';
 
 const here=dirname(fileURLToPath(import.meta.url));
-const files=['smoke.mjs','notebook.mjs','search.mjs','notefilter.mjs','join.mjs','deletes.mjs','trash.mjs','undo.mjs','length.mjs','finish.mjs','shelf.mjs','shelves.mjs','grid.mjs','kindle.mjs','words.mjs','wordbox.mjs','notesheet.mjs','wordsheet.mjs','fastscroll.mjs','wordcard.mjs','study.mjs','progress.mjs','sort.mjs','migrate.mjs','linkimport.mjs','paste.mjs','setup.mjs','colours.mjs','signin.mjs','dialogs.mjs','overflow.mjs','listen.mjs','looks.mjs','commonplace.mjs'];
+const files=['smoke.mjs','notebook.mjs','search.mjs','notefilter.mjs','join.mjs','deletes.mjs','trash.mjs','undo.mjs','length.mjs','finish.mjs','shelf.mjs','shelves.mjs','grid.mjs','kindle.mjs','words.mjs','wordbox.mjs','notesheet.mjs','wordsheet.mjs','fastscroll.mjs','wordcard.mjs','study.mjs','progress.mjs','sort.mjs','migrate.mjs','linkimport.mjs','paste.mjs','setup.mjs','colours.mjs','signin.mjs','dialogs.mjs','overflow.mjs','listen.mjs','looks.mjs','commonplace.mjs','links.mjs'];
 const jobs=Math.max(1,Math.floor(Number(process.env.TEST_JOBS))||4),live=jobs===1;
-const timesFile=join(here,'out','times.json');
+const timesFile=join(here,'times.json'); // committed, so GitHub's shards balance too
 let last={};try{last=JSON.parse(readFileSync(timesFile,'utf8'));}catch{}
 
 // Options. Anything not starting with -- is the repo directory, which goes on to each file.
