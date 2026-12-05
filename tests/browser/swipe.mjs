@@ -49,6 +49,7 @@ async function drag(id,dx,dy=0,hold=false){
 const shift=id=>page.$eval(`.cp-wrap[data-id="${id}"] .cp-card`,c=>Math.round(c.getBoundingClientRect().left-c.parentElement.getBoundingClientRect().left));
 const isOpen=id=>page.$eval(`.cp-wrap[data-id="${id}"]`,w=>w.classList.contains('open'));
 const sideways=()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth&&document.body.scrollWidth<=innerWidth);
+const closeSheet=async()=>{await page.keyboard.press('Escape');await until(()=>document.querySelector('#entryBox').classList.contains('hidden'));await sleep(400);};
 const cards=()=>page.$$eval('#cpList .cp-card',els=>els.map(e=>e.dataset.id).join());
 
 await t.run(async()=>{
@@ -78,7 +79,7 @@ await t.run(async()=>{
   ok('swiping another card closes the first',!(await isOpen('s1'))&&await isOpen('s2'));
   const c3=await center('s3');await page.touchscreen.touchStart(c3.x,c3.y);await page.touchscreen.touchEnd();await sleep(350);
   ok('a tap elsewhere closes the open card (and opens that card)',!(await isOpen('s2')));
-  await page.keyboard.press('Escape');await page.click('#enSave').catch(()=>{});await sleep(300);
+  await closeSheet();
 
   // vertical scroll stays a scroll
   const y0=await page.evaluate(()=>scrollY);
@@ -89,10 +90,10 @@ await t.run(async()=>{
   // a tap still opens
   const c2=await center('s2');await page.touchscreen.tap(c2.x,c2.y);
   ok('a tap opens the entry sheet',await until(()=>!document.querySelector('#entryBox').classList.contains('hidden')));
-  await page.keyboard.press('Escape');await sleep(300);
+  await closeSheet();
 
   // Copy
-  await drag('s2',-150);await page.tap('.cp-wrap[data-id="s2"] .cp-act.copy');
+  await drag('s2',-150);const bx=await page.$eval('.cp-wrap[data-id="s2"] .cp-act.copy',b=>{const r=b.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2,top:document.elementFromPoint(r.x+r.width/2,r.y+r.height/2).className,sy:scrollY,vis:getComputedStyle(b).visibility}});console.log('copy at',JSON.stringify(bx));await page.tap('.cp-wrap[data-id="s2"] .cp-act.copy');
   await until(()=>window.__copied.length&&document.querySelector('#toast').textContent.includes('Copied'));
   const cp=JSON.stringify(await page.evaluate(()=>__copied)),open2=await isOpen('s2');
   ok('Copy puts the entry text on the clipboard, says Copied and closes',cp==='["Second note"]'&&!open2,cp+' '+open2);
