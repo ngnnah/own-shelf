@@ -1,5 +1,5 @@
-// Link import's article extraction, as the app runs it on a page the Worker fetched: parse, find the subtitle, lift
-// article headers, unwrap paragraphs, mark bare wrappers, Readability, htmlToBlocks, put the subtitle first.
+// Link import's article extraction, as the app runs it on a page the Worker fetched: parse, find the subtitle, box callouts, lift
+// article headers, unwrap paragraphs, mark bare wrappers, Readability, htmlToBlocks, put the subtitle first, fill gaps.
 // Usage: node tests/browser/linkimport.mjs [repo dir]
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
@@ -117,6 +117,48 @@ await t.run(async()=>{
     same(await pics(`<figure><img data-src="https://example.com/lazy.jpg" class="lazyload" alt="A net"><figcaption>Lazy</figcaption></figure>`),['img lazy.jpg | Lazy'])
     &&same(await pics(`<figure><img src="https://example.com/a.jpg" class="hide-when-no-script"><img src="https://example.com/b.jpg"></figure>`),['img a.jpg','img b.jpg'])
     &&same(await pics(`<figure>${PH}</figure>`),['img grey-placeholder.png']));
+
+  /* ---------- callout boxes, gaps Readability leaves, and the completeness check (importArticle, pageBlocks) ---------- */
+  must('importArticle, boxCallouts, fillGaps and missingText exist',await page.evaluate(()=>['importArticle','boxCallouts','fillGaps','missingText','pageBlocks'].every(f=>typeof window[f]==='function')));
+  // the whole pipeline, as readable() in app.js runs it; fill: false leaves the gaps
+  const imported=(html,fill=true)=>page.evaluate((h,fill)=>{const a=importArticle(new DOMParser().parseFromString(h,'text/html'),{fill});
+    return a.blocks.map(b=>b.t==='img'?{t:'img',src:b.src}:{t:b.t,text:b.text,bold:(b.marks||[]).some(m=>m.k==='b'&&m.s===0&&m.e===b.text.length)});},html,fill);
+  const missing=(html,blocks)=>page.evaluate((h,b)=>missingText(new DOMParser().parseFromString(h,'text/html'),b),html,blocks);
+  // An intro in its own row beside the list's row (NCCIH tips, 2026)
+  const introRow=fixture('intro-row-beside-list.html'),TIP=['Fog nets have a history','Here are 8 things to know'];
+  const rowOld=await texts(introRow,ALL);
+  ok('the intro-row fixture shows the problem: the clean-up steps and Readability drop its intro',rowOld.length===8&&/^Fog nets may help villages/.test(rowOld[0])&&!rowOld.some(s=>TIP.some(t=>s.startsWith(t)))||console.log('  got',rowOld));
+  const rowGaps=await missing(introRow,rowOld.map(text=>({t:'p',text})));
+  ok('…and missingText names the two intro paragraphs as missing in the article',rowGaps.length===2&&rowGaps.every((g,i)=>g.t==='p'&&g.span==='in'&&g.text.startsWith(TIP[i]))||console.log('  got',rowGaps));
+  const rowNew=await imported(introRow);
+  ok('with gaps filled, the intro opens the article as two paragraphs, then the list',same(rowNew.slice(0,2).map(b=>b.t),['p','p'])&&TIP.every((t,i)=>rowNew[i].text.startsWith(t))&&same(rowNew.slice(2).map(b=>b.text),rowOld)||console.log('  got',rowNew));
+  ok('…and missingText finds nothing missing',(await missing(introRow,rowNew)).length===0);
+  ok('the title, breadcrumbs, share box and footer stay out',!rowNew.some(b=>/8 Things to Know|Home|Share|Email|made-up agency/.test(b.text||'')));
+  // An article split in two by an ad, each half in its own grid row (Ars Technica, 2026)
+  const split=fixture('split-article.html'),HALF='The coastal weather office said';
+  const splitOld=await imported(split,false);
+  ok('the split fixture shows the problem: without gap filling only the second half comes in',splitOld.filter(b=>b.text).length===7&&/^Fog seasons come/.test(splitOld[0].text)||console.log('  got',splitOld));
+  const splitNew=await imported(split),st=splitNew.map(b=>b.text||'');
+  ok('with gaps filled, the first half comes back before the second, in order',st.length===11&&st[0].startsWith(HALF)&&/^“There is nothing higher/.test(st[2])&&/^Fog seasons come/.test(st[4])&&/^“A season like this one/.test(st[10])||console.log('  got',st));
+  ok('the byline with its date, the ad, the newsletter box, the bare "Filed under" heading and the bio stay out',!st.some(s=>/Ada Rivers|Advertisement|Fog Report|Sign up|Filed under|covers weather/.test(s)));
+  ok('the dropped half’s picture doesn’t come back (gap filling puts back text only)',!splitNew.some(b=>b.t==='img'));
+  const splitGaps=(await missing(split,splitOld)).map(g=>g.span+' '+g.text.slice(0,20));
+  ok('what missingText reports when the gap stays: the four paragraphs, in the article (not the bare heading)',same(splitGaps,[HALF,'The fog has already ','“There is nothing hi','The keepers have wel'].map(s=>'in '+s.slice(0,20)))||console.log('  got',splitGaps));
+  ok('…the newsletter box and the title are never among the page’s blocks',await page.evaluate(h=>{const p=pageBlocks(new DOMParser().parseFromString(h,'text/html'));
+    return p.filter(b=>b.t==='h1').length===1&&!p.some(b=>/Fog Report|Sign up|Advertisement|Weather|made-up site/.test(b.text));},split));
+  const earlier=[[header,got],[chunked,full.map(b=>b.text)],[nested,wt],[links,kept]];
+  const changed=[];for(const [h,want] of earlier){const g=(await imported(h)).filter(b=>b.text).map(b=>b.text);if(!same(g,want)) changed.push(g.filter(s=>!want.includes(s)),want.filter(s=>!g.includes(s)));}
+  ok('gap filling changes nothing on the earlier fixtures',!changed.length||console.log('  got',changed));
+  // Boxed callouts between the paragraphs, under a class Readability counts against them (Longevity Edition, 2026)
+  const callouts=fixture('callout-boxes.html');
+  const boxOld=await texts(callouts,ALL);
+  ok('the callout fixture shows the problem: the boxes are dropped',boxOld.length===11&&!boxOld.some(s=>/Expert Advisors|Tailoring|For Ridge/.test(s))||console.log('  got',boxOld));
+  const boxNew=await imported(callouts),bq=boxNew.filter(b=>b.t==='quote');
+  ok('with callouts boxed, each comes in as quotes in its place, its heading the bold first line',same(bq.map(b=>b.text.slice(0,20)),['Expert Advisors','This guide was made ','Tailoring Repairs fo','For Ridge Nets: Wind','For Valley Nets: Dus'])
+    &&bq[0].bold&&bq[2].bold&&!bq[1].bold&&boxNew.findIndex(b=>b.t==='quote')===3&&boxNew[5].text==='Mending the Mesh'&&boxNew[8].text==='Tailoring Repairs for Ridge and Valley Nets'||console.log('  got',boxNew));
+  ok('…not as section headings, and everything else as before',!boxNew.some(b=>b.t==='h'&&/Expert|Tailoring/.test(b.text))&&same(boxNew.filter(b=>b.t!=='quote').map(b=>b.text),boxOld));
+  ok('a newsletter box with "callout" in its class isn’t made a box',!bq.some(b=>/Weekly Net|Sign up/.test(b.text)));
+  ok('missingText finds nothing missing',(await missing(callouts,boxNew)).length===0);
 
   /* ---------- the publish date when Readability finds none (pageDate) ---------- */
   must('pageDate exists',await page.evaluate(()=>typeof window.pageDate==='function'));

@@ -37,6 +37,9 @@ const names=async(p=page)=>seen=(await rows(p)).map(r=>r.name).join('|');
 const on=async(name,p=page)=>((await rows(p)).find(r=>r.name===name)||{books:[]}).books;
 const cov=title=>`.cover[aria-label^="${title.replace(/"/g,'\\"')}"]`;
 const rowSel=id=>`#shelfBody .shelf-row[data-shelf="${id}"]`;
+// searching: wait for the results list (libsearch.mjs tests it), then each result as "title: author · shelf"
+const searched=async q=>{await page.type('#q',q);return until(q=>{const s=document.querySelector('#shelfBody .lib-sum');return s&&s.textContent.includes('“'+q+'”');},q);};
+const results=()=>page.$$eval('#shelfBody .lib-r',rs=>rs.map(r=>r.querySelector('.lib-t').textContent+': '+r.querySelector('.lib-a').textContent));
 // a point inside an element, scrolled into view first when asked
 const spot=(sel,scroll=true)=>page.$eval(sel,(e,scroll)=>{if(scroll)e.scrollIntoView({block:'center',inline:'center'});const r=e.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+Math.min(r.height/2,40)};},scroll);
 const toastHas=s=>until(s=>document.querySelector('#toast').classList.contains('on')&&document.querySelector('#toast').textContent.includes(s),s);
@@ -289,9 +292,9 @@ await t.run(async()=>{
   ok('shelf changes are kept after a reload',(await names())==='Unsorted|Travel|Adventure|Finance|Fantasy|Poetry|Philosophy');
   ok('the Details picker follows the shelves',(await (async()=>{await details('Atlas of Winds');const o=await page.$$eval('#dShelf option',os=>os.map(o=>o.textContent).join('|'));await page.click('#detM [data-cancel]');return o;})())==='Travel|Adventure|Finance|Fantasy|Poetry|Philosophy|Unsorted');
 
-  // search filters across shelves; empty shelves hide while searching
-  await page.type('#q','ledger');
-  ok('search: only shelves with a match show, without New shelf or Collapse all',(await names())==='Finance|Philosophy'&&!(await vis('#shTools')));
+  // search: one list of results, each naming its book's shelf, in place of the shelves
+  await searched('ledger');
+  {const r=await results();ok(`search: one list of results naming each book's shelf, no shelves, without New shelf or Collapse all (${r.join(' | ')})`,!(await names())&&r.length===2&&r.some(x=>x.startsWith('A Ledger of Kings')&&x.includes('Finance'))&&r.some(x=>x.startsWith(KINDLE)&&x.includes('Philosophy'))&&!(await vis('#shTools')));}
   await page.$eval('#q',i=>{i.value='';i.dispatchEvent(new Event('input'));});
   ok('clearing the search shows every shelf again',(await names())==='Unsorted|Travel|Adventure|Finance|Fantasy|Poetry|Philosophy');
 
@@ -396,12 +399,12 @@ await t.run(async()=>{
   await page.click('#foldAll');
   ok('Collapse all, then Expand all, opens every shelf',(await folds())==='+Travel +Adventure +Finance +Fantasy +Poetry +Philosophy +Maps'&&!(await prefs()).shut.length&&(await text('#foldAll'))==='Collapse all');
 
-  // search opens a collapsed shelf with a match, and leaves it collapsed afterwards
+  // search finds books on collapsed shelves, and leaves them collapsed afterwards
   await page.click('#foldAll');
-  await page.type('#q','salt');
-  ok('search: a collapsed shelf with a match shows open, without the arrows',(await names())==='Finance'&&(await on('Finance')).join()==='Salt and Sails'&&!(await page.$('#shelfBody .sl-fold'))&&!(await vis('#shTools')));
+  await searched('salt');
+  ok('search: a book on a collapsed shelf is found, without the arrows',(await results()).join().startsWith('Salt and Sails: Finance')&&!(await page.$('#shelfBody .sl-fold'))&&!(await vis('#shTools')));
   await page.$eval('#q',i=>{i.value='';i.dispatchEvent(new Event('input'));});
-  ok('… and clearing the search collapses it again',(await folds()).split(' ').every(f=>f.startsWith('-'))&&await vis('#shTools'));
+  ok('… and clearing the search shows them collapsed again',(await folds()).split(' ').every(f=>f.startsWith('-'))&&await vis('#shTools'));
   // the List view has no shelves to collapse
   await page.click('#segView [data-v="list"]');await page.waitForSelector('.tbl');
   ok('List view: no New shelf or Collapse all, and the table lists every book',!(await vis('#shTools'))&&(await page.$$('.tbl tbody tr')).length===4);
@@ -468,13 +471,13 @@ await t.run(async()=>{
   await page.touchscreen.tap(...Object.values(await spot(nameSel('fantasy'))));await page.waitForSelector('#shelfM:not(.hidden)');
   ok('touch: a tap on a shelf\'s name opens its dialog',(await page.$eval('#shName',i=>i.value))==='Fantasy');
   await page.click('#shelfM [data-cancel]');
-  // while searching, some shelves are hidden: a shelf's name doesn't drag
-  await page.type('#q','salt');
+  // while searching, the results list has no shelf names or covers to drag
+  await searched('salt');
   {
-    const a=await spot(nameSel('finance'));await page.touchscreen.touchStart(a.x,a.y);await sleep(550);
-    ok('while searching, holding a shelf\'s name lifts nothing',!(await page.$('.drag-ghost')));
+    const a=await spot('#shelfBody .lib-b');await page.touchscreen.touchStart(a.x,a.y);await sleep(550);
+    ok('while searching, nothing to drag: no shelf names or covers, and holding a result lifts nothing',!(await page.$('#shelfBody :is(.sl-name,.cover)'))&&!(await page.$('.drag-ghost')));
     await page.touchscreen.touchEnd();await sleep(100);
-    if(await vis('#shelfM')) await page.click('#shelfM [data-cancel]'); // a long press may count as a tap
+    if(!(await shelfNow())) await home(); // a long press may count as a tap, opening the book
   }
   await page.$eval('#q',i=>{i.value='';i.dispatchEvent(new Event('input'));});
   await page.setViewport(DESK);await page.evaluate(()=>scrollTo(0,0));

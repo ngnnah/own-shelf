@@ -36,8 +36,6 @@ const tray=()=>page.$eval('#shelfBody .g-tray',tr=>({name:tr.querySelector('.she
 const tiles=()=>page.$$eval('#shelfBody .g-tile',ts=>ts.map(x=>({id:x.dataset.shelf,name:x.querySelector('.g-name').textContent,count:(x.querySelector('small')||{}).textContent||'',
   minis:x.querySelectorAll('.g-mini').length,hint:!!x.querySelector('.sl-hint'),pressed:x.getAttribute('aria-pressed')==='true'})));
 const tile=async id=>(await tiles()).find(x=>x.id===id);
-// the shelf rows of the Shelves view's layout: names and titles
-const rows=()=>page.$$eval('#shelfBody .shelf-row',rs=>rs.map(r=>r.querySelector('.shelf-label :is(.sl-name,span)').textContent.trim()+':'+[...r.querySelectorAll('.c-t')].map(x=>x.textContent).join(',')).join('|'));
 // a point inside an element; a cover in the tray is first brought into view inside the tray (the page stays put)
 const spot=sel=>page.$eval(sel,e=>{if(e.closest('.g-tray .books'))e.scrollIntoView({block:'nearest',inline:'center'});const r=e.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+Math.min(r.height/2,40)};});
 const toastHas=s=>until(s=>document.querySelector('#toast').classList.contains('on')&&document.querySelector('#toast').textContent.includes(s),s);
@@ -179,15 +177,18 @@ await t.run(async()=>{
   await page.keyboard.press('Enter');
   ok('… and Enter again goes back',(await tray()).name==='Unsorted');
 
-  // search: the Shelves view's results
+  // search: one list of results, as in the Shelves view (libsearch.mjs tests it)
   await page.setViewport(PHONE);await reload();
-  await page.type('#q','or');
-  const found=await rows();
-  ok('search in Grid shows the shelves with a match, as the Shelves view does',!(await tray())&&!(await page.$('#shelfBody .g-tile'))&&found==='Unsorted:Orchard Letters|Travel:Maps of the Interior'&&!(await vis('#shTools')));
-  await page.click('#segView [data-v="shelves"]');
-  ok('… the same as the Shelves view\'s',(await rows())===found);
-  await page.click('#segView [data-v="grid"]');
-  await page.$eval('#q',i=>{i.value='';i.dispatchEvent(new Event('input'));});
+  const search=async()=>{await page.type('#q','orchard');await until(()=>(document.querySelector('#shelfBody .lib-sum')||{}).textContent==='1 book with “orchard”');};
+  const clear=()=>page.$eval('#q',i=>{i.value='';i.dispatchEvent(new Event('input'));});
+  await search();
+  const libRows=()=>page.$$eval('#shelfBody .lib-r',rs=>rs.map(r=>r.querySelector('.lib-t').textContent+': '+r.querySelector('.lib-a').textContent).join('|'));
+  const found=await libRows();
+  ok('search in Grid shows the results list in place of the tray and tiles, the View buttons aside',!(await tray())&&!(await page.$('#shelfBody .g-tile'))&&found==='Orchard Letters: Unsorted'&&!(await vis('#shTools'))&&!(await vis('#ctrl')));
+  await clear();await page.click('#segView [data-v="shelves"]');await search();
+  ok('… the same as the Shelves view\'s',(await libRows())===found);
+  await clear();await page.click('#segView [data-v="grid"]');await search();
+  await clear();
   ok('clearing the search brings the tray and tiles back',!!(await tray())&&(await tiles()).length===6&&await vis('#shTools'));
   await page.setViewport(DESK);await page.evaluate(()=>scrollTo(0,0));await shoot('grid-1280',{fullPage:true});await page.setViewport(PHONE);
 

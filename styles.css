@@ -206,7 +206,7 @@ body.dragging,body.dragging *{cursor:grabbing!important;-webkit-user-select:none
 .tbl tbody tr:hover td{background:color-mix(in srgb,var(--sea) 6%,transparent)}
 .tbl .tt{display:flex;align-items:center;gap:.7rem;font:600 1.08rem/1.25 var(--display)}
 .tbl .tt i{width:12px;height:18px;border-radius:2px 4px 4px 2px;flex:none}
-.tbl .tt i.nb,.g-mini.nb{background:repeating-linear-gradient(180deg,transparent 0 3px,rgba(74,110,165,.45) 3px 4px) #F5EFDF;box-shadow:inset 0 0 0 1px rgba(60,45,25,.3)}
+.tbl .tt i.nb,.g-mini.nb,.lib-b>i.nb{background:repeating-linear-gradient(180deg,transparent 0 3px,rgba(74,110,165,.45) 3px 4px) #F5EFDF;box-shadow:inset 0 0 0 1px rgba(60,45,25,.3)}
 .tbl .mut{color:var(--muted)}
 .tbl .c-words{white-space:nowrap}
 .pbar{display:inline-block;width:70px;height:6px;border-radius:9px;background:var(--rule);vertical-align:middle;margin-right:.4rem;overflow:hidden}
@@ -219,6 +219,18 @@ body.dragging,body.dragging *{cursor:grabbing!important;-webkit-user-select:none
    four columns still don't fit (320 px, long words), the table scrolls in its own box, not the page */
 .tbl .tt{overflow-wrap:anywhere;min-width:7rem}
 #shelfBody:has(>.tbl){overflow-x:auto}
+/* searching the library: one list of books, ranked, each with up to two snippets drawn as the in-book search's hits */
+.lib-sum{font:400 1.05rem var(--display);color:var(--muted);margin:0 0 .9rem;min-height:1.5em}
+.lib-list{max-width:48rem}
+.lib-r{background:var(--sheet);border:1.5px solid var(--rule);border-radius:18px;padding:.3rem;margin-bottom:.8rem}
+.lib-b{display:grid;grid-template-columns:auto minmax(0,1fr);gap:.1rem .8rem;align-items:center;width:100%;border:0;background:transparent;text-align:left;padding:.55rem .7rem;border-radius:14px;color:var(--ink);cursor:pointer}
+.lib-b:hover,.lib-hit:hover{background:color-mix(in srgb,var(--sea) 6%,transparent)}
+.lib-b>i{grid-row:span 2;width:20px;height:30px;border-radius:2px 5px 5px 2px;box-shadow:inset 3px 0 0 rgba(0,0,0,.18)}
+.lib-t{font:600 1.2rem/1.25 var(--display);overflow-wrap:anywhere}
+.lib-a{font:400 .85rem/1.4 var(--ui);color:var(--muted);overflow-wrap:anywhere}
+.lib-n{color:var(--sea);font-weight:600}
+.lib-b b{font-weight:inherit;background:var(--findT);border-radius:3px;padding:0 .08em}
+.lib-hit{font-size:1rem;overflow-wrap:anywhere}
 
 /* ================= MODALS ================= */
 .modal{position:fixed;inset:0;z-index:100;display:grid;place-items:center;padding:1rem;background:rgba(30,20,12,.45)}
@@ -357,9 +369,29 @@ blockquote.hp,pre.hp,figure.fig,h3.hp,h4.hp,hr.hr{clear:left}
 .list .li[data-mark="◦"]::before{content:"";width:.5rem;height:.5rem;top:.68em;left:calc(var(--d,0) * 1.5rem + .6rem);border-radius:50%;background:transparent;box-shadow:inset 0 0 0 2px var(--sea)}
 blockquote.hp,.hp.quote{margin:1.4em 0;padding:.2em 0 .2em 1.1rem;border-left:4px solid var(--wave);font-style:italic;color:color-mix(in srgb,var(--ink) 85%,var(--muted))}
 pre.hp{font:.88rem/1.55 ui-monospace,"SF Mono",Menlo,Consolas,monospace;background:var(--sheet);border:1px solid var(--rule);border-radius:14px;padding:.9rem 1rem;overflow-x:auto;white-space:pre}
-figure.fig{margin:1.8rem 0}
-figure.fig img{display:block;max-width:100%;height:auto;margin:0 auto;border-radius:14px;cursor:zoom-in;background:var(--sheet)}
-figure.fig figcaption{font:500 .88rem var(--display);color:var(--muted);text-align:center;margin-top:.5rem}
+/* as wide as its picture (the caption wraps to it), so a highlight's frame and the picked ring hug the picture; at
+   least 16rem, so a caption under a picture still loading doesn't stand one word a line */
+figure.fig{margin:1.8rem auto;width:fit-content;min-width:min(100%,16rem);max-width:100%;position:relative;border-radius:14px}
+figure.fig img{display:block;max-width:100%;height:auto;margin:0 auto;border-radius:14px;cursor:pointer;background:var(--sheet)}
+figure.fig figcaption{font:500 .88rem var(--display);color:var(--muted);text-align:center;margin-top:.5rem;contain:inline-size}
+/* A highlighted picture (app.js picCls) lies on its colour's highlighter wash, the tint text highlights use, inside a
+   ring of the swatch colour; both are box-shadows outside the figure, so nothing moves and nothing scrolls sideways
+   (9 px of the reader's 16 px gutter at 390 px). With a note, a pencil badge sits on its top left corner. */
+figure.fig.pic{--pw:var(--sun);--ps:var(--sunS);background:var(--pw);box-shadow:0 0 0 6px var(--pw),0 0 0 9px var(--ps)}
+figure.fig.c-mint{--pw:var(--mint);--ps:var(--mintS)} figure.fig.c-coral{--pw:var(--coral);--ps:var(--coralS)} figure.fig.c-sky{--pw:var(--sky);--ps:var(--skyS)} figure.fig.c-amber{--pw:var(--amber);--ps:var(--amberS)}
+figure.fig.pic figcaption{color:var(--ink)}
+figure.fig.pic.noted::before{content:"✎";position:absolute;z-index:1;top:-13px;left:-13px;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:var(--ps);color:#2E2119;font:700 13px/1 var(--ui,system-ui);box-shadow:0 0 0 2px var(--paper)}
+figure.fig.pic.flash{animation:flash 1.2s ease}
+/* picked (the toolbar is for it): a dashed ring just outside a highlight's, and the viewer's button in its corner */
+figure.fig.sel{outline:2px dashed var(--ink);outline-offset:11px}
+figure.fig .zoom{display:none;position:absolute;top:8px;right:8px;width:40px;height:40px;padding:0;border:0;border-radius:50%;place-items:center;background:rgba(24,16,10,.66);color:#fff;cursor:zoom-in}
+figure.fig .zoom svg{width:20px;height:20px}
+figure.fig.sel .zoom{display:grid}
+/* a picture highlight in the drawer and the Notebook: a small square of the picture beside its caption or alt text */
+.hpic{display:flex;align-items:center;gap:.75rem}
+.hpic img{flex:none;width:64px;height:64px;object-fit:cover;border-radius:10px;background:var(--sheet)}
+#nbList .hpic img{width:88px;height:88px}
+.hpic i{color:var(--muted)}
 .imgfail{display:block;text-align:center;padding:1.2rem;border:1.5px dashed var(--rule);border-radius:14px;font:500 .9rem var(--display);color:var(--muted)}
 hr.hr{border:0;height:auto;overflow:visible;margin:2.2rem auto;text-align:center;color:var(--muted)}
 hr.hr::after{content:"⁂";font:1.7rem/1 var(--display)}
@@ -881,6 +913,10 @@ body.picking .tbl tr[data-open] .tt i{position:relative;width:18px;height:18px;b
 body.picking .tbl tr.picked .tt i{background:var(--sea)!important;box-shadow:none}
 body.picking .tbl tr.picked .tt i::after{content:"";position:absolute;left:6px;top:2.5px;width:4px;height:9px;border:solid var(--sheet);border-width:0 2.2px 2.2px 0;transform:rotate(45deg)}
 body.picking .tbl tr.picked td{background:color-mix(in srgb,var(--sea) 10%,transparent)}
+body.picking .lib-b>i{position:relative;align-self:center;width:20px;height:20px;border-radius:5px;background:transparent!important;box-shadow:inset 0 0 0 2px var(--muted)}
+body.picking .lib-b.picked>i{background:var(--sea)!important;box-shadow:none}
+body.picking .lib-b.picked>i::after{content:"";position:absolute;left:7px;top:3.5px;width:4px;height:9px;border:solid var(--sheet);border-width:0 2.2px 2.2px 0;transform:rotate(45deg)}
+body.picking .lib-b.picked{background:color-mix(in srgb,var(--sea) 10%,transparent)}
 .pick-bar{position:fixed;z-index:90;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 14px);transform:translateX(-50%);width:min(560px,calc(100vw - 24px));box-sizing:border-box;
   display:flex;align-items:center;gap:.45rem;padding:.45rem .45rem .45rem 1.1rem;background:var(--ink);color:var(--sheet);border-radius:999px;box-shadow:0 10px 30px rgba(40,24,12,.28)}
 #pickN{flex:1;min-width:0;font:650 .98rem/1.2 var(--display);overflow-wrap:anywhere}

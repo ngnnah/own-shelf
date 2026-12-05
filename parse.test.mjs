@@ -4,7 +4,7 @@ import {ok,done} from './test-util.mjs';
 
 // parse.js is a classic browser script; run it in a sandbox and pick up its globals.
 const P={};vm.runInNewContext(readFileSync(new URL('./parse.js',import.meta.url),'utf8'),Object.assign(P,{TextDecoder,module:{}}));
-const {noteHTML,noteText,editorToNote,firstUrl,isLoneUrl,firstUri,sharedLink,decodeBody,mdToBlocks,finalize,parseDate,isKindleNotebook,kindleNotebook,kindleHighlights,mergeKindle,joinHighlights,withDek,tagSpans,tagsOf,pastedDate,nbFold}=P.module.exports;
+const {noteHTML,noteText,editorToNote,firstUrl,isLoneUrl,firstUri,sharedLink,decodeBody,mdToBlocks,finalize,parseDate,isKindleNotebook,kindleNotebook,kindleHighlights,mergeKindle,joinHighlights,withDek,heldShare,unmatched,tagSpans,tagsOf,pastedDate,nbFold}=P.module.exports;
 
 ok('firstUrl: bare link',firstUrl('https://example.com/a?b=1')==='https://example.com/a?b=1');
 ok('firstUrl: from shared text',firstUrl('Read this: “Great essay” https://example.com/x/y.html.')==='https://example.com/x/y.html');
@@ -197,6 +197,20 @@ ok('withDek: not when the article already holds it, whatever the spacing and pun
 ok('withDek: not when it runs across two of the article’s paragraphs',withDek([P_('A made-up subtitle'),P_('about fog nets.'),...body],dek).length===4);
 ok('withDek: no subtitle, no change',withDek(body,[])===body);
 ok('withDek: letters of any script count',withDek([P_('霧の網についての物語。')],[P_('霧の網')]).length===1&&withDek([P_('霧の網についての物語。')],[P_('山の話。')]).length===2&&withDek([P_('Câu chuyện.')],[P_('Lưới sương mù.')]).length===2);
+
+// link import's completeness check: the page's blocks the import lacks (pageBlocks itself in tests/browser/linkimport.mjs)
+const inKey=s=>s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,'');
+ok('heldShare: all of a text the import holds, whatever its spacing and punctuation',heldShare('Fog nets — catch water!',inKey('Intro. Fog nets catch water. More.'))===1);
+ok('heldShare: else the share of its sentences found',Math.abs(heldShare('The first sentence is here. The second one is not.',inKey('The first sentence is here and more'))-0.5)<0.1&&heldShare('Nothing of this is kept at all.',inKey('Other text entirely.'))===0);
+const pg=[{t:'p',text:'A byline line, above the title.'},{t:'h1',text:'Mending the fog nets'},{t:'p',text:'An intro paragraph the import lost along the way.'},
+  {t:'p',text:'The first paragraph the import kept, about nets.'},{t:'h2',text:'Filed under'},{t:'p',text:'A middle paragraph that went missing as well.'},
+  {t:'h2',text:'A section heading'},{t:'p',text:'The last paragraph the import kept, about water.'},{t:'h2',text:'Related stories'},{t:'p',text:'A related story’s summary under the article.'}];
+const kept=[P_('The first paragraph the import kept, about nets.'),P_('A middle paragraph that went missing as well, in part'),P_('The last paragraph the import kept, about water.')];
+const miss=unmatched(pg,kept).map(m=>m.span+' '+m.at+' '+m.t);
+ok('unmatched: missing blocks with their place and kind, "in" from the title to the last kept block',JSON.stringify(miss)===JSON.stringify(['before 0 p','in 2 p','after 8 h2','after 9 p'])||console.log('  got',miss));
+ok('unmatched: a heading counts only with the text under it missing too; a block half held is kept; the title is never missing',!miss.includes('in 4 h2')&&!miss.includes('in 6 h2')&&!miss.includes('in 5 p')&&!miss.some(m=>/h1/.test(m)));
+ok('unmatched: no title, the span starts at the first kept block',unmatched(pg.filter(b=>b.t!=='h1'),kept).map(m=>m.span+' '+m.at).join()==='before 0,before 1,after 7,after 8');
+ok('unmatched: nothing kept, everything is missing in the article',unmatched(pg,[]).every(m=>m.span==='in')&&unmatched(pg,[]).length===9);
 
 /* ---------- read aloud: the pieces Listen speaks ---------- */
 const {speechChunks,speechWord}=P.module.exports;

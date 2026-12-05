@@ -2,7 +2,7 @@
 // hold) in the Shelves and Grid views, with the toolbar scrolled away: removed as Book details' Remove does ("yes" when
 // it has highlights; Undo). A tap opens the Trash; a right-click or a long press opens its menu (Select books, Open
 // Trash). Select books: covers picked by tap (nothing opens, nothing drags), a shelf's name picks all its books (again:
-// none), Delete with one "yes" for those with highlights and one Undo for all, Cancel and Escape, while searching, the
+// none), Delete with one "yes" for those with highlights and one Undo for all, Cancel and Escape, search results, the
 // Grid tray, the shelf-alone view. A shelf deleted with its books (the shelf dialog), Undo and the Trash's Restore
 // bringing both back, and Nhat's round trip: a restored shelf of 15 books deleted, then the same backup restored.
 // A Grid tile's shelf dialog by its ⋯, a right-click and a long press (a tap still fills the tray): rename, delete, Undo.
@@ -222,12 +222,17 @@ await t.run(async()=>{
   await page.click('#shelfBody .shelf-row[data-shelf=""] .shelf-label span');
   ok('Unsorted’s name picks Unsorted’s books',(await pickN())==='4 selected');
   await page.click('#shelfBody .shelf-row[data-shelf=""] .shelf-label span');
-  // while searching: only the matches
-  await page.type('#q','Letter 1');await sleep(150);
-  await page.click('#shelfBody [data-shelf-edit="love"]');
-  ok('while searching, a shelf’s name picks its matches',(await pickN())==='6 selected'&&(await picks()).length===6);
+  // while searching: a result (or one of its snippets) picks its book, and opens nothing
+  await page.type('#q','plain');await page.waitForSelector('#shelfBody .lib-b[data-open="u3"]'); // a word in every book's text
+  await page.click('#shelfBody .lib-b[data-open="u3"]');await sleep(100);
+  ok('while searching, a tap on a result picks its book (nothing opens)',(await pickN())==='1 selected'&&await page.$eval('#shelfBody .lib-b[data-open="u3"]',e=>e.classList.contains('picked')&&e.getAttribute('aria-pressed')==='true')&&!(await vis('#reader')));
+  await page.waitForSelector('#shelfBody .lib-hit[data-at="u3"]',{timeout:8000});
+  await page.$eval('#shelfBody .lib-b[data-open="u3"]',e=>e.scrollIntoView({block:'center'}));await shoot('pick-search-390');
+  await page.click('#shelfBody .lib-hit[data-at="u3"]');await sleep(100); // libRender redraws as the index fills
+  ok('a tap on its snippet picks it off again, and opens nothing',(await pickN())==='Tap books to select'&&!(await vis('#reader')));
+  await page.click('#shelfBody .lib-b[data-open="u3"]');
   await page.$eval('#q',e=>{e.value='';e.dispatchEvent(new Event('input'));});await sleep(100);
-  ok('the picks survive the search ending',(await pickN())==='6 selected'&&(await picks()).length===6);
+  ok('the picks survive the search ending',(await pickN())==='1 selected'&&(await picks()).join()==='Night Ferries');
   await page.click('#pickCancel');
 
   // Nhat's round trip, by select mode: all of Love Unseen to the Trash, then the same backup restored
