@@ -887,6 +887,11 @@ function missingText(doc,blocks){return unmatched(pageBlocks(doc),blocks);}
 const DATED=new RegExp(MON_RE+'\\s+\\d{1,2},?\\s+\\d{4}|\\d{1,2}\\s+'+MON_RE+',?\\s+\\d{4}|\\d{1,2}:\\d{2}\\s*[ap]\\.?m\\b','i');
 function fillGaps(blocks,doc){
   const page=pageBlocks(doc),gaps=unmatched(page,blocks).filter(g=>g.span==='in'&&/^(p|h[2-6]|li|blockquote|pre|dd|dt)$/.test(g.t)&&!(g.text.length<80&&DATED.test(g.text)));
+  return gaps.length?insertGaps(blocks,page,gaps):blocks;
+}
+// The blocks with the given gaps (from missingText or unmatched, in page order, each with its place `at` in page, the
+// list pageBlocks gave) put back, each before the first kept block that follows it in the page. page: pageBlocks(doc).
+function insertGaps(blocks,page,gaps){
   if(!gaps.length) return blocks;
   // each import block's place in the page: the page block holding its text, or the previous block's place
   const keys=page.map(b=>textKey(b.text));let last=-1;
@@ -908,7 +913,8 @@ function ownBlocks(el){
 }
 // Link import's article extraction, as readable() in app.js runs it (and tools/import-audit.mjs): find the subtitle,
 // box callouts, lift article headers, unwrap paragraphs, mark bare wrappers, Readability, blocks, subtitle first,
-// gaps filled. doc: the fetched page, parsed; changed in place. → Readability's article with .blocks, or null.
+// gaps filled. doc: the fetched page, parsed; changed in place. → Readability's article with .blocks and .page (a
+// copy of the page before Readability changed it; null with fill:false), or null.
 function importArticle(doc,o={}){
   const dek=pageDek(doc); // before Readability, which changes the document
   markBareWrappers(unwrapParagraphs(liftArticleHeaders(boxCallouts(doc))));
@@ -916,7 +922,7 @@ function importArticle(doc,o={}){
   const a=new Readability(doc).parse();
   if(!a||!a.content) return null;
   const blocks=withDek(htmlToBlocks(a.content),dek);
-  return {...a,blocks:page?fillGaps(blocks,page):blocks};
+  return {...a,blocks:page?fillGaps(blocks,page):blocks,page}; // page: the document as it was before Readability, for missingText and insertGaps
 }
 // Fetched bytes → text, honouring the charset in the Content-Type header or a <meta> tag.
 function decodeBody(buf,type){

@@ -448,7 +448,7 @@ const resumeImport=()=>{if(!impDraft) return openImport();impDraft=false;openMod
 function openImport(file){
   pending=null;impDraft=false;$('#paste').innerHTML='';$('#link').value='';$('#paste').classList.add('empty');['#fTitle','#fAuthor','#fWritten'].forEach(s=>{$(s).value='';});
   $('#fTitle').placeholder='Detected automatically';$('#fAuthor').placeholder='Optional';$('#fWritten').placeholder='e.g. July 2023';
-  $('#det').textContent='';$('#impErr').classList.add('hidden');renderPending();openModal('#importM');
+  $('#det').textContent='';$('#detMiss').textContent='';$('#impErr').classList.add('hidden');renderPending();openModal('#importM');
   if(file) loadFile(file); else setTimeout(()=>$('#paste').focus(),50);
 }
 $('#pickFile').onclick=()=>$('#file').click();
@@ -566,11 +566,27 @@ function currentSource(){
 }
 function detect(){
   const s=currentSource();const det=$('#det');
-  if(!s){det.textContent='';$('#fTitle').placeholder='Detected automatically';return;}
+  if(!s){det.textContent='';$('#detMiss').textContent='';$('#fTitle').placeholder='Detected automatically';return;}
   const d=finalize(s.blocks,{title:s.title,hint:s.hint,author:s.author,written:s.written,source:s.source,verbatim:!!s.kindle});
   const c={li:0,img:0,h:0};d.blocks.forEach(b=>{if(c[b.t]!==undefined)c[b.t]++;});const kh=d.blocks.filter(b=>b.kh).length;
   det.innerHTML=`Found <b>${esc(d.title)}</b>${d.author?` by <b>${esc(d.author)}</b>`:''}${d.written?`, written <b>${esc(d.written)}</b>`:''} · ${d.words.toLocaleString()} words · ${d.sections.length} section${d.sections.length===1?'':'s'}${c.li?` · ${c.li} list items`:''}${c.img?` · ${c.img} image${c.img>1?'s':''}`:''}${d.notes.length?` · ${d.notes.length} notes`:''}${kh?` · ${plural(kh,'Kindle highlight')}`:''}${s.note?`<br>${esc(s.note)}.`:''}`;
   $('#fTitle').placeholder=d.title;$('#fAuthor').placeholder=d.author||'Optional';$('#fWritten').placeholder=d.written||'e.g. July 2023';
+  renderMissing(s);
+}
+// After a link import, the page's text inside the article that the import lacks (missingText, kept to span 'in': the
+// blocks before or after the article are mostly page clutter). Nothing is added unless he taps: Add puts one back in
+// its page position (insertGaps), Add all every one. s.page is the page as Readability got it (importArticle).
+let missOpen=true;
+function renderMissing(s){
+  const box=$('#detMiss');
+  if(!s.page||s!==pending){box.textContent='';return;}
+  const gaps=missingText(s.page,s.blocks).filter(g=>g.span==='in');
+  if(!gaps.length){box.innerHTML='<p class="miss-ok">All the page’s text came through.</p>';return;}
+  const put=list=>{s.blocks=insertGaps(s.blocks,pageBlocks(s.page),list);detect();};
+  box.innerHTML=`<details class="miss"${missOpen?' open':''}><summary>${plural(gaps.length,'passage')} on the page didn’t come through</summary><ul>${gaps.map((g,i)=>`<li><span>${esc(g.text)}</span><button class="chip" type="button" data-i="${i}" aria-label="Add this passage">Add</button></li>`).join('')}</ul>${gaps.length>1?'<button class="chip" type="button" id="missAll">Add all</button>':''}</details>`;
+  box.querySelector('details').ontoggle=e=>{missOpen=e.target.open;};
+  box.querySelector('ul').onclick=e=>{const b=e.target.closest('[data-i]');if(b) put([gaps[+b.dataset.i]]);};
+  const all=$('#missAll');if(all) all.onclick=()=>put(gaps);
 }
 $('#impGo').onclick=async()=>{
   const s=currentSource();
@@ -1527,7 +1543,7 @@ function readable(html,url){
   const a=importArticle(doc); // parse.js: the clean-up steps, Readability, the subtitle, gaps filled
   if(!a) throw new Error('no article');
   const by=(a.byline||'').replace(/^\s*by\s+/i,'').trim(),title=(a.title||'').trim();
-  return {blocks:a.blocks,title,hint:title,author:by.length<80?by:'',written:published(a.publishedTime)||pageDate(new DOMParser().parseFromString(html,'text/html'),url),source:url};
+  return {blocks:a.blocks,title,hint:title,author:by.length<80?by:'',written:published(a.publishedTime)||pageDate(new DOMParser().parseFromString(html,'text/html'),url),source:url,page:a.page};
 }
 const LINK_ERR={'pdf.js missing':"The PDF reader didn't load. Try again, or paste the text instead.",'no text':"Couldn't read any text from that PDF.",
   'readability missing':"The article reader didn't load. Try again.",'no article':"Couldn't find an article on that page. Copy the text and paste it instead."};
