@@ -1,5 +1,5 @@
 // own-shelf app (formerly Upwind). Ported from legacy/app-script.js; all data goes through the store.js adapters.
-import {makeLocal,makeCloud,exportShelf,importShelf,BOOKPLATE_MAX,PLATE_BYTES,validPlates,plateRefs,movePlates} from './store.js';
+import {makeLocal,makeCloud,exportShelf,importShelf,BOOKPLATE_MAX,PLATE_BYTES,validPlates,plateRefs,movePlates,mergeState} from './store.js';
 import {firebaseConfig,WORKER_URL} from './config.js';
 import {wordId,normTerm,termKey,sentenceAround,isDue,schedule,nextLabel,dayStart,progress,dueByDay,LOG_DAYS,logReview,newOn,pruneLog,reviewsByDay,streak,cloze,datamuseUrl,parseDatamuse,wiktionaryUrl,parseWiktionary,baseForms,isFact,factId,factCloze,wordsIn,snapWords,
   datamuseRelUrl,parseDatamuseWords,wikitextUrl,parseWikitext,cleanText,parseList,parseExamples,mergeExtras} from './vocab.js';
@@ -111,7 +111,47 @@ function metaFor(doc,st){
     color:doc.color,shelf:st.shelf||'',words:doc.words,secs:doc.sections.length,opened:st.opened||0,progress:st.finished?1:Math.min(1,st.maxP||0),finished:!!st.finished,hl:(st.hl||[]).length};
 }
 async function saveMeta(){ if(!DOC) return; const m=metaFor(DOC,ST); META=META.filter(x=>x.id!==m.id).concat(m); await DB.put('meta:'+m.id,m); }
-let stT;function saveState(now){clearTimeout(stT);const f=async()=>{if(!DOC)return;ST.hl=HL;await DB.put('state:'+DOC.id,ST);await saveMeta();};if(now) return f(); stT=setTimeout(f,500);}
+// Reading state is written whole, so before each write the open book's copy is merged with the latest stored one (mergeState,
+// store.js): what another device or tab added or removed since this one last read or wrote the state is kept. STBASE holds the
+// ids of hl and bm as last read or written. In the cloud the read is the server copy, at most one per 2.5 s (the store's own
+// write delay), and a save as the page hides waits at most 1.2 s for it. The merge itself is synchronous with the write.
+let STBASE={hl:[],bm:[]},stReset=false,stRead=0;
+const stBase=st=>({hl:(st.hl||[]).map(x=>x.id),bm:(st.bm||[]).map(x=>x.id)});
+function applyMerged(m,was){
+  const ids=l=>new Set((l||[]).map(x=>x.id)),had=ids(was.hl),now=ids(m.hl),hbm=ids(was.bm),nbm=ids(m.bm);
+  const pids=[...(m.hl||[]).filter(h=>!had.has(h.id)),...(was.hl||[]).filter(h=>!now.has(h.id))].flatMap(h=>(h.segs||[]).map(s=>s.pid));
+  const bmChanged=[...nbm].some(i=>!hbm.has(i))||[...hbm].some(i=>!nbm.has(i));
+  Object.assign(ST,m);HL=ST.hl=m.hl;
+  if(pids.length||m.hl.length!==was.hl.length){rerender(pids);updateCount();if($('#drawer').classList.contains('open')) renderDrawer();}
+  if(bmChanged) bmRefresh();
+}
+const stChanged=()=>{const b=stBase(ST),ne=(x,y)=>x.length!==y.length||x.some(i=>!y.includes(i));return ne(b.hl,STBASE.hl)||ne(b.bm,STBASE.bm);};
+let stT;function saveState(now){clearTimeout(stT);const f=async()=>{
+  if(!DOC)return;const id=DOC.id,cloud=DB.kind==='cloud';
+  let stored=null,unknown=false;
+  if(!cloud||now||Date.now()-stRead>=2500){
+    stRead=Date.now();
+    try{stored=await (now&&cloud?Promise.race([DB.get('state:'+id,{stored:true}),new Promise((_,r)=>setTimeout(()=>r(new Error('slow')),1200))]):DB.get('state:'+id,{stored:true}));}catch(e){unknown=true;}
+  }
+  if(!DOC||DOC.id!==id)return; // left the book while reading
+  ST.hl=HL; // from here to the write nothing awaits, so the merge sees the copy it writes
+  if(unknown){ // the server's copy couldn't be read: writing would risk erasing what another device added
+    if(!now){stT=setTimeout(f,15000);return;} // hold and try again
+    if(!stChanged()) return; // leaving or hiding: only unsynced bookmarks or highlights are worth that risk
+  } else if(stored){const was={hl:HL,bm:ST.bm};applyMerged(mergeState(STBASE,ST,stored,{reset:stReset}),was);}
+  stReset=false;STBASE=stBase(ST);
+  await DB.put('state:'+id,ST);await saveMeta();};
+  if(now) return f(); stT=setTimeout(f,500);}
+// The open book's state document, watched in the cloud: what another device writes is merged in as it arrives, so a bookmark
+// made on the laptop shows on the phone with the chapter open. The store's ids become the base (what it holds).
+let stUnwatch=()=>{};
+function watchOpenState(){
+  stUnwatch();const id=DOC.id,db=DB;
+  stUnwatch=DB.watchState(id,data=>{
+    if(!DOC||DOC.id!==id||db!==DB){return;}
+    ST.hl=HL;applyMerged(mergeState(STBASE,ST,data),{hl:HL,bm:ST.bm});STBASE=stBase(data);
+  },e=>console.warn('state watch',e));
+}
 
 /* ================= views ================= */
 function show(view){
@@ -137,7 +177,7 @@ async function goShelf(keepUrl){
   saveCards(); // an open note box or word card is saved, as by a tap outside
   if(DOC){ST.pos=scrollY;await saveState(true);}
   resetFind();
-  DOC=null;ST=null;HL=[];show('shelf');ls.set('last',null);renderShelf();
+  stUnwatch();DOC=null;ST=null;HL=[];show('shelf');ls.set('last',null);renderShelf();
   const sb=shelfBack;shelfBack=null;window.scrollTo(0,sb&&shelfOnly&&sb.id===shelfOnly?sb.y:0); // back from a book to a shelf page: where it was left
   if(keepUrl!==true) history.replaceState(null,'',shelfUrl());
 }
@@ -823,7 +863,7 @@ $('#dFinish').onclick=async()=>{
   const id=detId,m=META.find(x=>x.id===id),open=!!(DOC&&DOC.id===id),d=open?DOC:await DB.get('doc:'+id);if(!d||!m)return;
   const st=open?ST:((await DB.get('state:'+id))||{hl:[],pos:0,maxP:0,done:[]}),fin=!m.finished;
   if(fin){st.finished=true;st.maxP=1;}
-  else{st.finished=false;st.readMs=0;st.maxP=Math.min(.99,(st.done||[]).length/Math.max(1,(d.sections||[]).length));}
+  else{st.finished=false;st.readMs=0;st.maxP=Math.min(.99,(st.done||[]).length/Math.max(1,(d.sections||[]).length));if(open) stReset=true;}
   if(open){await saveState(true);onScroll();}
   else{await DB.put('state:'+id,st);const nm=metaFor(d,st);META=META.filter(x=>x.id!==id).concat(nm);await DB.put('meta:'+id,nm);renderShelf();}
   renderDone(META.find(x=>x.id===id));toast(fin?'Marked as finished':'Marked as reading');
@@ -889,7 +929,7 @@ async function openBook(id,opts){
   resetFind(id);
   const st=(await DB.get('state:'+id))||{hl:[],pos:0,maxP:0,done:[]}; // read first: the save timers expect DOC and ST together
   const sm=META.find(x=>x.id===id);if(sm) st.shelf=sm.shelf||''; // a move just before opening may not be in the state yet
-  DOC=d;ST=st;ST.done=ST.done||[];HL=ST.hl||[];ST.opened=Date.now();landSeen=false;lastTick=Date.now();
+  DOC=d;ST=st;ST.done=ST.done||[];HL=ST.hl||[];STBASE=stBase(ST);stReset=false;watchOpenState();ST.opened=Date.now();landSeen=false;lastTick=Date.now();
   show('reader');buildReader();$('#busy').classList.add('hidden');
   ls.set('last',id);
   if(nav!=='none'&&new URLSearchParams(location.search).get('book')!==id){

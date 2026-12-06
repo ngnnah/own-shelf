@@ -1,5 +1,5 @@
 // Storage adapters. Both expose the same small key/value API the app uses:
-//   get(key), put(key, value), del(key), all(prefix), watchMeta(cb, onErr), flush()
+//   get(key), put(key, value), del(key), all(prefix), watchMeta(cb, onErr), watchState(id, cb, onErr), flush()
 // watchMeta calls cb(list) at least once with the current shelf, then again on remote changes.
 // Keys: "meta:<id>" (shelf entry), "doc:<id>" (book content), "state:<id>" (highlights,
 // position), "settings:app", "plate:<id>" (one bookplate's picture), "trash:<id>", "word:<id>", "entry:<id>".
@@ -23,7 +23,7 @@ export function makeLocal({ onError = () => {} } = {}) {
         });
       } catch (e) { db = null; }
     },
-    async get(k) { if (!db) return mem.get(k); try { return await req(tx('readonly').get(k)); } catch (e) { return mem.get(k); } },
+    async get(k, opts) { if (!db) return mem.get(k); try { return await req(tx('readonly').get(k)); } catch (e) { return mem.get(k); } },
     async put(k, v) { mem.set(k, v); if (!db) return; try { await req(tx('readwrite').put(v, k)); } catch (e) { onError(e); } },
     async del(k) { mem.delete(k); if (!db) return; try { await req(tx('readwrite').delete(k)); } catch (e) {} },
     async all(prefix) {
@@ -31,6 +31,7 @@ export function makeLocal({ onError = () => {} } = {}) {
       try { return await req(tx('readonly').getAll(IDBKeyRange.bound(prefix, prefix + '￿'))); } catch (e) { return []; }
     },
     watchMeta(cb) { api.all('meta:').then(list => cb(list, false)); return () => {}; },
+    watchState() { return () => {}; },   // tabs in one browser merge when they save (mergeState)
     async flush() {}
   };
   return api;
@@ -112,8 +113,20 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500 } = {}
   return {
     kind: 'cloud', uid,
     async open() {},
-    async get(k) {
+    // opts.stored: the server's copy, for the app to merge its own against (see mergeState): never this device's queued
+    // write, never the offline cache (which can be older than the server's copy, and a merge would then take its missing
+    // items for removals). If the server doesn't answer within opts.ms (4 s) or the SDK answers from its cache, it throws.
+    async get(k, opts) {
       const [kind, id] = split(k);
+      if (opts && opts.stored) {
+        const p = pathFor(kind, id); if (!p) return undefined;
+        let timer;
+        try {
+          const s = await Promise.race([fs.getDoc(ref(...p)), new Promise((_, rej) => { timer = setTimeout(() => rej(new Error('server unreachable')), opts.ms || 4000); })]);
+          if (s.metadata && s.metadata.fromCache) throw new Error('server unreachable');
+          return s.exists() ? s.data() : undefined;
+        } finally { clearTimeout(timer); }
+      }
       if (pending.has(k)) return plain(pending.get(k).v);
       if (kind === 'doc') {
         const h = await cacheFirst(ref('books', id));
@@ -179,8 +192,50 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500 } = {}
         cb(list, s.metadata.fromCache);
       }, onErr);
     },
+    // live reading state of one book: cb(state) when another device writes it (not for this device's own writes or the cache)
+    watchState(id, cb, onErr = onError) {
+      return fs.onSnapshot(ref('state', id), s => {
+        if (!s.exists() || (s.metadata && (s.metadata.fromCache || s.metadata.hasPendingWrites))) return;
+        cb(s.data());
+      }, onErr);
+    },
     flush
   };
+}
+
+/* ---------------- merging a book's reading state ---------------- */
+// A book's state is written whole, so a device holding an older copy would erase what another device added. Before a write
+// the app merges its copy (local) with the latest stored one (stored), against base, the ids of hl and bm as last read
+// from or written to the store: { hl: [ids], bm: [ids] }.
+//   hl, bm: an item only in the store and not in base was added elsewhere: kept. One in base but gone from the store was
+//     removed elsewhere: dropped. Local adds and removes win for their own items. On both sides, the newer stamp (up, else
+//     at) wins, local on a tie.
+//   pos, shelf and the rest: local. maxP and readMs: the larger. done: the union. finished: true if either is.
+// Returns a new state; the lists keep local order, items from elsewhere after.
+const stamp = x => x.up || x.at || 0;
+function mergeList(baseIds, local, stored) {
+  const base = new Set(baseIds || []), mine = new Map(local.map(x => [x.id, x])), theirs = new Map(stored.map(x => [x.id, x]));
+  const out = [];
+  for (const x of local) {
+    const o = theirs.get(x.id);
+    if (o) out.push(stamp(o) > stamp(x) ? o : x);
+    else if (!base.has(x.id)) out.push(x);
+  }
+  for (const x of stored) if (!mine.has(x.id) && !base.has(x.id)) out.push(x);
+  return out;
+}
+export function mergeState(base, local, stored, { reset = false } = {}) {   // reset: the reader reset progress on purpose (Mark as reading), so the plain fields stay local
+  if (!stored) return local;
+  const out = { ...stored, ...local };
+  out.hl = mergeList(base && base.hl, local.hl || [], stored.hl || []);
+  if (local.bm || stored.bm) out.bm = mergeList(base && base.bm, local.bm || [], stored.bm || []);
+  if (reset) return out;
+  out.maxP = Math.max(local.maxP || 0, stored.maxP || 0);
+  out.readMs = Math.max(local.readMs || 0, stored.readMs || 0);
+  out.done = [...new Set([...(local.done || []), ...(stored.done || [])])];
+  out.finished = !!(local.finished || stored.finished);
+  if (!out.finished) delete out.finished;
+  return out;
 }
 
 /* ---------------- backup and restore ---------------- */
