@@ -34,8 +34,9 @@ const headings=()=>prev().then(p=>[...p.matchAll(/^#{1,2} (.+)$/gm)].map(m=>m[1]
 const pressed=()=>page.$eval('#expScope [aria-pressed=true]',b=>b.dataset.s);
 const scopeBtns=()=>page.$$eval('#expScope button',bs=>bs.filter(b=>!b.hidden).map(b=>b.textContent));
 const rows=()=>page.$$eval('#expPick .xp-shelf',s=>s.map(x=>({shelf:x.querySelector('.xp-head b').textContent,books:[...x.querySelectorAll('.xp-book')].map(b=>b.querySelector('span').textContent+'|'+b.querySelector('small').textContent)})));
-const tick=(sel)=>page.click(`#expPick ${sel}`);
-const tickBook=id=>page.click(`#expPick [data-book="${id}"]`);
+// a click in script: the list scrolls under a pointer click as the focus moves, and a click can then land on its neighbour
+const tick=sel=>page.$eval(`#expPick ${sel}`,e=>e.click());
+const tickBook=id=>tick(`[data-book="${id}"]`);
 const waitSum=re=>until(re=>new RegExp(re).test(document.querySelector('#expSum').textContent),re.source);
 const openNotebookExport=async()=>{await home();await page.click('#nbBtn');await page.waitForSelector('#nbList .hcard');await page.click('#nbExp');await page.waitForSelector('#expM:not(.hidden)');await until(()=>document.querySelector('#expSum').textContent.length>0);};
 const closeExport=async()=>{await page.keyboard.press('Escape');await page.waitForFunction(()=>document.querySelector('#expM').classList.contains('hidden'));};
@@ -111,7 +112,8 @@ await t.run(async()=>{
   ok('a book from another shelf too: "My reading notes"',(await headings())[0]==='My reading notes');
   await tickBook(id['Stray Note']);await tick('[data-shelf=travel]');await tick('[data-shelf=fantasy]');await tickBook(id['Afterword']);await tickBook(id['Afterword']);
   // HTML and plain text name it too
-  await page.click('#expFmt [data-f=html]');await until(()=>document.querySelector('#expPrev').textContent.includes('<title>'));
+  await waitSum(/from 4 books/);
+  await page.click('#expFmt [data-f=html]');await until(()=>document.querySelector('#expPrev').textContent.includes('<title>Notes: Love Unseen</title>'));
   ok('the HTML file has the same title',(await prev()).includes('<title>Notes: Love Unseen</title>')&&(await prev()).includes('<h1>Notes: Love Unseen</h1>'));
   await page.click('#expFmt [data-f=txt]');await until(()=>document.querySelector('#expPrev').textContent.startsWith('NOTES: LOVE UNSEEN'));
   ok('the plain text file has it in capitals',(await prev()).startsWith('NOTES: LOVE UNSEEN'));

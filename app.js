@@ -1463,7 +1463,9 @@ async function refreshExport(){
   $('#expErr').classList.add('hidden');
   $('#expPick').classList.toggle('hidden',EX.scope!=='pick');
   if(EX.scope==='pick') syncPick();
-  const books=await gatherExport();EX.books=books;
+  const run=EX.run=(EX.run||0)+1,books=await gatherExport();
+  if(run!==EX.run) return; // a later tick or choice is already refreshing; the last one wins
+  EX.books=books;
   const n=books.reduce((a,b)=>a+b.entries.length,0),nn=books.reduce((a,b)=>a+b.entries.filter(e=>e.note).length,0);
   if(!n){EX.text='';$('#expSum').textContent=EX.notesOnly?'No highlights with notes yet.':(EX.scope==='pick'&&!EX.pick.size?'Tick the books to export.':'No highlights to export yet. Select text while reading to add some.');$('#expPrev').textContent='';$('#expPrev').classList.add('hidden');return;}
   EX.text=renderExport(books,EX.fmt);
