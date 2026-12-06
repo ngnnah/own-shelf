@@ -42,6 +42,8 @@ The Notebook gathers what you saved from every book.
 
 On the shelf, **Shelves** sort books into categories such as Travel or History. Drag a book onto a shelf. **Grid** view shows Unsorted books in a tray at the top and one tile per shelf, so you can sort many books fast. To rename, move or delete a shelf there, tap the **⋯** on its tile, or right-click or press and hold the tile.
 
+**Contents.** Open a shelf's own page (tap its name in the Shelves view, then **Contents**; or tap the shelf's name in the reader's top line) to see it as a table of contents: its books in reading order, a novel's chapters under its name with "k of N read", each with its reading time and a ✓ or a percentage, the book you read last marked, and a **Continue** button for the one to read next. Tap a row to open that book; Back returns to the same place in the list. **Contents | Covers** switches the page to covers, and the choice stays on that device. A shelf that holds a novel opens on Contents, any other on Covers.
+
 **Links.** Every book and shelf has its own address. In **Book details** or a shelf's dialog (tap the shelf's name), tap **Copy link**. Opening a link takes you straight to that book, or shows that shelf alone with **← All shelves** to get back. The browser's Back and Forward move between the shelf and the book you opened. A link only works on a device signed in to the same shelf.
 
 **Bookplates.** In Settings, under Bookplates, add up to six small pictures (each under 700 KB) and put them in the order you like. Under your last shelf, one plate shows each day, the next in line the next day, with a dot for each plate. Remove one and Undo brings it back; it also waits in the Trash for 30 days. Plates travel with your account and are in backups.
