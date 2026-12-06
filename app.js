@@ -372,7 +372,8 @@ $('#q').oninput=()=>{clearTimeout(LIB.t);syncClear();
     LIB.t=setTimeout(renderShelf,200);return;}
   searchEnded();LIB.ix.forEach((x,id)=>{if(x.err) LIB.ix.delete(id);});renderShelf();};
 $('#q').addEventListener('keydown',e=>{if(e.key==='Escape'&&$('#q').value){e.preventDefault();e.stopPropagation();clearSearch();}});
-$('#qClear').onclick=()=>{clearSearch();$('#q').focus({preventScroll:true});};
+// A finger ends the search: the box blurs, so the iPhone keyboard drops and the shelf shows. A mouse keeps the focus to type again.
+$('#qClear').onclick=e=>{clearSearch();if(e.pointerType==='touch'||matchMedia('(pointer: coarse)').matches) $('#q').blur(); else $('#q').focus({preventScroll:true});};
 // The brand goes home: no search, the whole shelf (a shelf's own page included), the top of the page.
 $('#brandHome').onclick=e=>{
   if(e.button||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey) return; // a middle or modified click opens the link itself

@@ -68,6 +68,11 @@ await t.run(async()=>{
   ok('the entry is gone: history is no longer than with it',(await hist()).n<=h1.n);
   await page.evaluate(()=>{document.body.style.minHeight='';scrollTo(0,0);});
 
+  // a finger's tap ends the search: the box blurs (the keyboard drops); a click with no touch keeps it focused (above)
+  await type('salt');
+  await page.$eval('#qClear',e=>e.dispatchEvent(new PointerEvent('click',{pointerType:'touch',bubbles:true,cancelable:true})));
+  ok('a touch tap on × clears the box and blurs it',(await box())===''&&(await ctrlShown())&&await page.evaluate(()=>document.activeElement.id!=='q'));
+
   /* ---------- Escape ---------- */
   await type('harbour');
   ok('a second search shows its results',(await results())&&(await clearVis()));
