@@ -12,7 +12,8 @@ const {page,ok,must,vis,text,until}=t;
 const shots=join(dirname(fileURLToPath(import.meta.url)),'out','swipe');mkdirSync(shots,{recursive:true});
 // clipboard writes and navigator.share, stubbed before the app loads
 await page.evaluateOnNewDocument(()=>{
-  window.__copied=[];window.__shared=[];
+  window.__copied=[];window.__shared=[];window.__ev=[];
+  for(const n of ['touchstart','touchend','touchcancel','pointerdown','pointerup','pointercancel','click','contextmenu']) addEventListener(n,e=>{window.__ev.push(Math.round(performance.now())+' '+n+' '+(e.target.className||e.target.tagName)+' '+(e.clientX|0)+','+(e.clientY|0));if(window.__ev.length>40)window.__ev.shift();},true);
   Object.defineProperty(Navigator.prototype,'clipboard',{configurable:true,get:()=>({writeText:s=>{window.__copied.push(s);return Promise.resolve();},readText:()=>Promise.resolve(''),read:()=>Promise.resolve([])})});
   navigator.share=d=>{window.__shared.push(d.text);return Promise.resolve();};
 });
@@ -110,10 +111,12 @@ await t.run(async()=>{
   await until(()=>window.__copied.length&&document.querySelector('#toast').textContent.includes('Copied'));
   const cp=JSON.stringify(await page.evaluate(()=>__copied)),open2=await isOpen('s2');
   ok('Copy puts the entry text on the clipboard, says Copied and closes',cp==='["Second note"]'&&!open2,cp+' '+open2);
+  if(!(cp==='["Second note"]'&&!open2)) console.log('DIAG copy',cp,open2,JSON.stringify(await page.evaluate(()=>({ev:__ev,toast:document.querySelector('#toast').textContent,t:performance.now()|0}))));
   await sleep(350);if(await isOpen('s2')) await page.touchscreen.tap(40,(await center('s2',true)).y);
   await tapAct('s2','share');await until(()=>window.__shared.length);
   const sh=JSON.stringify(await page.evaluate(()=>__shared)),open3=await isOpen('s2');
   ok('Share hands the text to navigator.share',sh==='["Second note"]'&&!open3,sh+' '+open3);
+  if(!(sh==='["Second note"]'&&!open3)) console.log('DIAG share',sh,open3,JSON.stringify(await page.evaluate(()=>({ev:__ev,toast:document.querySelector('#toast').textContent,t:performance.now()|0}))));
 
   // the button Delete
   await tapAct('s3','del');await until(()=>!document.querySelector('.cp-card[data-id="s3"]'));
