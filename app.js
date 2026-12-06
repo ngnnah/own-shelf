@@ -837,8 +837,22 @@ function seriesOf(id){
     order=[...rest.filter(x=>at.get(x.id)<first),...best.slice().sort((a,b)=>a.n-b.n||b.x.added-a.x.added).map(g=>g.x),...rest.filter(x=>at.get(x.id)>first)];
   }
   const i=order.findIndex(x=>x.id===id);if(i<0||order.length<2) return null;
-  return {series,pre,name:shelfName(sh),pos:i+1,total:order.length,prev:order[i-1]||null,next:order[i+1]||null};
+  return {series,pre,ids:order.map(x=>x.id),name:shelfName(sh),pos:i+1,total:order.length,prev:order[i-1]||null,next:order[i+1]||null};
 }
+// A shelf's books in the order Next and Previous use, as parts: a series ({series: its name, books}) or a run of books in
+// none ({series:'', books}). A shelf with two novels keeps each together, at its first book's place; Unsorted has no
+// series. Export's checklist and its files read in this order.
+const seriesName=pre=>(pre.replace(/[^·:|–—-]*$/,'').replace(/[\s·:|–—-]+$/,''))||pre.replace(/[\s·:|–—-]+$/,'');
+function shelfParts(sh){
+  const l=META.filter(x=>shelfOf(x)===sh).sort((a,b)=>b.added-a.added);
+  if(!sh) return l.length?[{series:'',books:l}]:[];
+  const groups=new Map();l.forEach(x=>{const c=chapNum(x.title);if(c) groups.set(c.pre,[...(groups.get(c.pre)||[]),{x,n:c.n}]);});
+  const of=new Map([...groups].filter(([,g])=>g.length>=2).flatMap(([pre,g])=>g.map(e=>[e.x.id,{pre,g}]))),done=new Set(),out=[];
+  const plain=x=>{const o=out[out.length-1];if(o&&!o.series) o.books.push(x);else out.push({series:'',books:[x]});};
+  l.forEach(x=>{const e=of.get(x.id);if(!e) plain(x);else if(!done.has(e.g)){done.add(e.g);out.push({series:seriesName(e.pre),books:e.g.slice().sort((a,b)=>a.n-b.n||b.x.added-a.x.added).map(y=>y.x)});}});
+  return out;
+}
+const shelfBooks=sh=>shelfParts(sh).flatMap(p=>p.books);
 // a book's title in a link, without the shared text before the number up to its last separator ("Love Unseen · "; for
 // "Pride · Chapter 2: …" only "Pride · ", so "Chapter 2: …" stays whole)
 const seqTitle=(pre,t)=>{const p=pre.replace(/[^·:|–—-]*$/,'').trim();return p&&t.startsWith(p+' ')&&t.length>p.length+1?t.slice(p.length+1):t;};
@@ -1347,7 +1361,7 @@ function copyAll(){if(!HL.length){toast('No highlights to copy yet');return;}cop
 $('#copyAll').onclick=copyAll;
 
 /* ================= export ================= */
-let EX={scope:'book',fmt:prefs.exFmt||'md',notesOnly:false,byColor:!!prefs.exByColor,items:[],text:''};
+let EX={scope:'book',pick:new Set(),fmt:prefs.exFmt||'md',notesOnly:false,byColor:!!prefs.exByColor,items:[],text:''};
 const COLORHEX={sun:'#F4C21B',mint:'#2FBF8A',coral:'#F2668A',sky:'#4E8FF0',amber:'#F28C28'};
 // A book's highlights in reading order as {id, at, text: [each block's part], note, color, section}; a picture
 // highlight has no text and its picture block as pic.
@@ -1364,11 +1378,35 @@ async function gatherExport(){
   let books=[];
   if(EX.scope==='book'&&DOC) books=[{doc:DOC,hl:HL}];
   else{
-    const ms=META.filter(m=>m.hl>0).sort((a,b)=>b.added-a.added);
-    for(const m of ms){const d=await DB.get('doc:'+m.id),s=await DB.get('state:'+m.id);if(d&&s) books.push({doc:d,hl:s.hl||[]});}
+    let ms=META.filter(m=>m.hl>0).sort((a,b)=>b.added-a.added);
+    if(EX.scope==='pick') ms=pickGroups().flatMap(g=>g.books).filter(m=>EX.pick.has(m.id));
+    else if(EX.scope==='series'&&DOC){const ids=(seriesOf(DOC.id)||{ids:[DOC.id]}).ids;ms=ids.map(id=>META.find(m=>m.id===id)).filter(m=>m&&(m.hl>0||m.id===DOC.id));}
+    for(const m of ms){
+      if(DOC&&m.id===DOC.id){books.push({doc:DOC,hl:HL});continue;} // the open book's highlights may not be saved yet
+      const d=await DB.get('doc:'+m.id),s=await DB.get('state:'+m.id);if(d&&s) books.push({doc:d,hl:s.hl||[]});
+    }
   }
   return books.map(b=>({doc:b.doc,entries:entriesFor(b.doc,b.hl).filter(e=>!EX.notesOnly||e.note)})).filter(b=>b.entries.length);
 }
+// The books that have highlights, by shelf in shelf order (Unsorted last), each shelf's books in reading order.
+const pickGroups=()=>[...shelves().map(s=>s.id),''].map(id=>{
+  const parts=shelfParts(id).map(p=>({...p,books:p.books.filter(m=>m.hl>0)})).filter(p=>p.books.length);
+  return {id,name:shelfName(id),parts,books:parts.flatMap(p=>p.books)};
+}).filter(g=>g.books.length);
+// What the file is called when it holds several books: the series, or else the shelf, when every book is from one.
+function exportName(books){
+  const ids=books.map(b=>b.doc.id),ms=ids.map(id=>META.find(m=>m.id===id));
+  if(ms.length<2||ms.some(m=>!m)) return '';
+  const sh=shelfOf(ms[0]);if(ms.some(m=>shelfOf(m)!==sh)) return '';
+  const sr=seriesOf(ids[0]);
+  if(sr&&sr.series&&ids.every(id=>sr.ids.includes(id))){
+    const n=seriesName(sr.pre);
+    if(n) return n;
+  }
+  return sh?shelfName(sh):'';
+}
+const exportMulti=books=>EX.scope==='shelf'||books.length>1;
+const exportTitle=books=>{const n=exportMulti(books)&&exportName(books);return n?'Notes: '+n:'My reading notes';};
 function metaLine(d){return [d.author&&'by '+d.author,d.written,d.source].filter(Boolean);}
 // A book's entries under their headings → [{head, color, entries}]: runs of one section (no heading when it has none),
 // or, grouped by colour, one group per colour in meaning order, headed by its meaning.
@@ -1379,10 +1417,10 @@ function exportGroups(entries){
   return gs;
 }
 function renderExport(books,fmt){
-  const multi=EX.scope==='shelf';
+  const multi=exportMulti(books),mtitle=exportTitle(books);
   const today=new Date().toLocaleDateString(undefined,{year:'numeric',month:'long',day:'numeric'});
   if(fmt==='md'){
-    let o=multi?`# My reading notes\n_Exported ${today} · ${books.length} book${books.length===1?'':'s'}_\n\n`:'';
+    let o=multi?`# ${mtitle}\n_Exported ${today} · ${books.length} book${books.length===1?'':'s'}_\n\n`:'';
     books.forEach(b=>{
       const H=multi?'##':'#',S=multi?'###':'##';
       o+=`${H} ${b.doc.title}\n`;const ml=metaLine(b.doc);if(ml.length)o+=ml.map(x=>`_${x}_`).join(' · ')+'\n';o+='\n';
@@ -1392,7 +1430,7 @@ function renderExport(books,fmt){
     return o.trim()+'\n';
   }
   if(fmt==='txt'){
-    let o=multi?`MY READING NOTES\nExported ${today}\n\n`:'';
+    let o=multi?`${mtitle.toUpperCase()}\nExported ${today}\n\n`:'';
     books.forEach(b=>{
       o+=b.doc.title.toUpperCase()+'\n';const ml=metaLine(b.doc);if(ml.length)o+=ml.join(' · ')+'\n';o+='\n';
       let n=0;
@@ -1402,7 +1440,7 @@ function renderExport(books,fmt){
     });
     return o.trim()+'\n';
   }
-  const title=multi?'My reading notes':'Notes: '+books[0].doc.title;
+  const title=multi?mtitle:'Notes: '+books[0].doc.title;
   let body='';
   books.forEach(b=>{
     body+=`<article><h${multi?2:1}>${esc(b.doc.title)}</h${multi?2:1}>`;const ml=metaLine(b.doc);
@@ -1416,26 +1454,62 @@ function renderExport(books,fmt){
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>
 <style>body{font:18px/1.6 Georgia,serif;color:#2E2119;background:#FBF6EA;max-width:40rem;margin:0 auto;padding:2.5rem 1.2rem}h1,h2,h3{font-family:system-ui,sans-serif;line-height:1.15}h1{font-size:2.2rem}h2{margin-top:2.4rem}h3{color:#2F5A43;font-size:1.05rem;margin-top:1.8rem}.meta{color:#6B5A48;font:15px system-ui,sans-serif}blockquote{margin:1.1rem 0;padding:.2rem 0 .2rem 1rem;border-left:5px solid}blockquote p{margin:.3rem 0}.note{font:15px/1.5 system-ui,sans-serif;background:#F3EAD7;border-radius:10px;padding:.5rem .8rem;margin:-.4rem 0 1.4rem}article+article{border-top:2px solid #DCCBA8;margin-top:3rem}a{color:#2F5A43}.stamp{color:#6B5A48;font:14px system-ui,sans-serif}.sw{display:inline-block;width:.7em;height:.7em;border-radius:50%;margin-right:.45em}figure{margin:.4rem 0}figure img{display:block;max-width:100%;height:auto;border-radius:8px}figcaption{color:#6B5A48;font:15px/1.4 system-ui,sans-serif;margin-top:.35rem}</style></head>
-<body>${multi?`<h1>My reading notes</h1><p class="stamp">Exported ${esc(today)}</p>`:''}${body}</body></html>
+<body>${multi?`<h1>${esc(mtitle)}</h1><p class="stamp">Exported ${esc(today)}</p>`:''}${body}</body></html>
 `;
 }
 async function refreshExport(){
   document.querySelectorAll('#expScope button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.s===EX.scope));
   document.querySelectorAll('#expFmt button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.f===EX.fmt));
   $('#expErr').classList.add('hidden');
+  $('#expPick').classList.toggle('hidden',EX.scope!=='pick');
+  if(EX.scope==='pick') syncPick();
   const books=await gatherExport();EX.books=books;
   const n=books.reduce((a,b)=>a+b.entries.length,0),nn=books.reduce((a,b)=>a+b.entries.filter(e=>e.note).length,0);
-  if(!n){EX.text='';$('#expSum').textContent=EX.notesOnly?'No highlights with notes yet.':'No highlights to export yet. Select text while reading to add some.';$('#expPrev').textContent='';$('#expPrev').classList.add('hidden');return;}
+  if(!n){EX.text='';$('#expSum').textContent=EX.notesOnly?'No highlights with notes yet.':(EX.scope==='pick'&&!EX.pick.size?'Tick the books to export.':'No highlights to export yet. Select text while reading to add some.');$('#expPrev').textContent='';$('#expPrev').classList.add('hidden');return;}
   EX.text=renderExport(books,EX.fmt);
-  $('#expSum').textContent=`${n} highlight${n===1?'':'s'}, ${nn} with notes${EX.scope==='shelf'?`, from ${books.length} book${books.length===1?'':'s'}`:''}.`;
+  $('#expSum').textContent=`${n} highlight${n===1?'':'s'}, ${nn} with notes${EX.scope!=='book'?`, from ${books.length} book${books.length===1?'':'s'}`:''}.`;
   $('#expPrev').classList.remove('hidden');$('#expPrev').textContent=EX.text.length>6000?EX.text.slice(0,6000)+'\n…':EX.text;
 }
-async function openExport(scope){
-  EX.scope=DOC?scope:'shelf';$('#expScopeWrap').classList.toggle('hidden',!DOC);$('#expByColor').checked=EX.byColor;
+// Scopes: book (the open one), series (the open book's series, in reading order), pick (the checklist; ids tick the
+// books to start with) and shelf (everything). Nothing of the ticks outlives the dialog.
+async function openExport(scope,ids){
+  const sr=DOC&&seriesOf(DOC.id);
+  if(!DOC&&(scope==='book'||scope==='series')) scope='shelf';
+  if(scope==='series'&&!(sr&&sr.series)) scope='book';
+  EX.scope=scope;EX.pick=new Set(ids||[]);
+  $('#expScope [data-s=book]').hidden=!DOC;$('#expScope [data-s=series]').hidden=!(sr&&sr.series);
+  $('#expByColor').checked=EX.byColor;
   closeDrawers();openModal('#expM');
+  if(scope==='pick') buildPick();
   await refreshExport();
 }
-$('#expScope').onclick=e=>{const b=e.target.closest('button');if(!b)return;EX.scope=b.dataset.s;refreshExport();};
+// The checklist: a tick per shelf (all its books, or none) over a tick per book with its highlight count. Built when
+// "Choose books" is picked or the dialog opens on it; a tick then only changes the boxes in place, so the list keeps its
+// scroll and focus.
+function buildPick(){
+  const book=m=>`<label class="xp-book"><input type="checkbox" data-book="${esc(m.id)}"><span>${esc(m.title)}</span><small>${m.hl}</small></label>`;
+  const head=(cls,attr,name)=>`<label class="${cls}"><input type="checkbox" ${attr}><b>${esc(name)}</b><small></small></label>`;
+  $('#expPick').innerHTML=pickGroups().map(g=>`<div class="xp-grp xp-shelf">${head('xp-head',`data-shelf="${esc(g.id)}"`,g.name)}${g.parts.map((p,i)=>p.series?`<div class="xp-grp xp-series">${head('xp-sub',`data-series="${esc(g.id+':'+i)}"`,p.series)}${p.books.map(book).join('')}</div>`:p.books.map(book).join('')).join('')}</div>`).join('')||'<p class="sub">No highlights on the shelf yet.</p>';
+}
+// Each group's tick shows all, none or part-way, and its line the books picked of its books and their highlights.
+function syncPick(){
+  const n=(k,w)=>`${k} ${w}${k===1?'':'s'}`;
+  document.querySelectorAll('#expPick [data-book]').forEach(i=>{i.checked=EX.pick.has(i.dataset.book);});
+  document.querySelectorAll('#expPick .xp-grp').forEach(g=>{
+    const bs=[...g.querySelectorAll('[data-book]')],k=bs.filter(i=>i.checked).length,h=g.querySelector(':scope>.xp-head,:scope>.xp-sub'),t=h.querySelector('input');
+    t.checked=k===bs.length;t.indeterminate=k>0&&k<bs.length;
+    h.querySelector('small').textContent=`${k} of ${n(bs.length,'book')} · ${n(bs.reduce((a,i)=>a+(+i.closest('.xp-book').querySelector('small').textContent),0),'highlight')}`;
+  });
+}
+$('#expPick').onchange=e=>{
+  const i=e.target,g=i.closest('.xp-grp');if(!g) return;
+  if(i.dataset.book===undefined) g.querySelectorAll('[data-book]').forEach(b=>EX.pick[i.checked?'add':'delete'](b.dataset.book));
+  else EX.pick[i.checked?'add':'delete'](i.dataset.book);
+  refreshExport();
+};
+$('#expScope').onclick=e=>{const b=e.target.closest('button');if(!b)return;EX.scope=b.dataset.s;
+  if(EX.scope==='pick'){if(!EX.pick.size&&DOC) EX.pick.add(DOC.id);buildPick();}
+  refreshExport();};
 $('#expFmt').onclick=e=>{const b=e.target.closest('button');if(!b)return;EX.fmt=b.dataset.f;prefs.exFmt=EX.fmt;savePrefs();refreshExport();};
 $('#expNotesOnly').onchange=e=>{EX.notesOnly=e.target.checked;refreshExport();};
 $('#expByColor').onchange=e=>{EX.byColor=prefs.exByColor=e.target.checked;savePrefs();refreshExport();};
@@ -1446,7 +1520,8 @@ function download(name,text,type){
 }
 $('#expDl').onclick=()=>{
   if(!EX.text){toast('Nothing to export yet');return;}
-  const slug=(EX.scope==='shelf'||!DOC?'reading-notes':DOC.title.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,60)+'-notes')||'notes';
+  const bs=EX.books||[],multi=exportMulti(bs),named=multi?exportName(bs):'',slugify=x=>x.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,60);
+  const slug=(multi?(named?slugify(named)+'-notes':'reading-notes'):slugify(bs[0].doc.title)+'-notes')||'notes';
   download(`${slug}.${EX.fmt}`,EX.text,{md:'text/markdown',html:'text/html',txt:'text/plain'}[EX.fmt]+';charset=utf-8');toast('Downloaded');
 };
 $('#nbBtn').onclick=()=>openNotebook();
@@ -1916,7 +1991,7 @@ $('#nbQ').oninput=renderNotebook;
 $('#nbBook').onchange=renderNotebook;
 $('#nbChips').onclick=e=>{const b=e.target.closest('[data-f]');if(!b)return;NB.f=b.dataset.f;renderNotebook();};
 $('#nbGroup').onclick=e=>groupBy(e,renderNotebook);
-$('#nbExp').onclick=()=>openExport('shelf');
+$('#nbExp').onclick=()=>{const b=$('#nbBook').value;if(b) openExport('pick',[b]);else openExport('shelf');}; // a book filter carries into the export as a pick
 $('#nbList').onclick=e=>nbOpen(e.target.closest('[data-hl]'));
 $('#nbList').onkeydown=e=>{if(e.key==='Enter') nbOpen(e.target.closest('[data-hl]'));};
 // Three tabs: Highlights (above), Words (see vocabulary) and Commonplace (see commonplace). The last one picked opens
