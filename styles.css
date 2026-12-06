@@ -576,6 +576,16 @@ body.focus .fn-card .hp{opacity:1}
 .bmx{flex:none;width:2.4rem;height:2.4rem;border:0;background:transparent;border-radius:50%;font:400 1.4rem/1 var(--ui,system-ui);color:var(--muted)}
 .bmx:hover{background:var(--paper);color:var(--buoy)}
 #hbar .bmks{display:none}
+/* a ribbon in the text: hangs from a bookmarked paragraph's top into the right margin, inside the reader's padding (16 px
+   on a phone), so it never covers a word. Indicator only: no pointer events. */
+.hp.bmk{position:relative}
+.hp.bmk::after{content:"";position:absolute;top:0;right:-13px;width:10px;height:17px;background:var(--buoy);clip-path:polygon(0 0,100% 0,100% 100%,50% 72%,0 100%);pointer-events:none}
+pre.hp.bmk::after{right:5px}
+#tool .bmt{flex:none;display:inline-grid;place-items:center;min-width:34px;height:36px;padding:0;border:0;border-radius:999px;background:transparent;color:inherit}
+#tool .bmt:hover{background:color-mix(in srgb,var(--sheet) 15%,transparent)}
+@media (max-width:380px){#tool .bmt{min-width:30px}}
+@media (max-width:340px){#tool .bmt{min-width:28px}#tool .sep{display:none}#tool .tb{padding-inline:.15rem}}
+#tool .bmt svg{display:block}
 #scrim{position:fixed;inset:0;z-index:45;background:rgba(40,24,12,.25);opacity:0;pointer-events:none;transition:opacity .3s}
 #scrim.on{opacity:1;pointer-events:auto}
 .opt{display:grid;gap:.4rem;margin-top:1rem}

@@ -1069,13 +1069,20 @@ function layoutBm(){
   if(!DOC) return;
   const l=bmSorted().map(b=>bmPlace(b));
   hbar.querySelector('.bmks').innerHTML=l.map(p=>`<b style="--t:${p.toFixed(4)}"></b>`).join('');
+  const on=new Set(bmSorted().map(b=>b.pid)); // a small ribbon hangs from each bookmarked paragraph (styles.css, .bmk)
+  document.querySelectorAll('#col .hp[data-pid]').forEach(e=>e.classList.toggle('bmk',on.has(e.dataset.pid)&&!e.closest('.fn-card')));
   $('#rbm').innerHTML=l.map(p=>`<b style="top:${(p*100).toFixed(2)}%"></b>`).join('');
 }
+// the toolbar's button: a ribbon, filled when the paragraph is bookmarked (then it removes the bookmark)
+function bmButton(pid){
+  const on=!!pid&&bmList().some(b=>b.pid===pid);
+  return `<button class="bmt" data-a="bm" aria-label="Bookmark" aria-pressed="${on}" title="Bookmark"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M7 3.5h10v17l-5-4.2-5 4.2z" fill="${on?'currentColor':'none'}" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></button>`;
+}
 function bmRefresh(){layoutBm();if($('#toc').classList.contains('open')) renderToc();}
-function bmAdd(){
+function bmAdd(at){
   if(!DOC||!ST) return;
-  const e=topBlock();if(!e) return;
-  const pid=e.dataset.pid;
+  const e=at?null:topBlock();if(!at&&!e) return;
+  const pid=at||e.dataset.pid;
   if(bmList().some(b=>b.pid===pid)){toast('Already bookmarked');return;}
   const b={id:'b'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),pid,at:Date.now()};
   bmList().push(b);saveState();bmRefresh();
@@ -1092,7 +1099,7 @@ function bmRemove(id){
   const e=toTrash('bookmark',{bookId:DOC.id,title:DOC.title,bm:b,quote:bmWords(b.pid)});
   ST.bm=bmList().filter(x=>x.id!==id);saveState();bmRefresh();movedToTrash(e);
 }
-$('#bmAdd').onclick=bmAdd;
+$('#bmAdd').onclick=()=>bmAdd();
 $('#tocList').addEventListener('click',e=>{
   const g=e.target.closest('[data-bmgo]'),x=e.target.closest('[data-bmx]');
   if(g) bmGo(g.dataset.bmgo); else if(x) bmRemove(x.dataset.bmx);
@@ -1318,7 +1325,7 @@ function showTool(rect,h,pic){
   editing=h||null;picPid=pic||null;markPicked();
   // background-color, not the background shorthand, so the stylesheet's background-clip holds (styles.css, #tool .sw)
   tool.innerHTML=PICKS.map((c,i)=>{const m=`${esc(meaning(c[0]))} (${i+1})`;return `<button class="sw${h&&h.color===c[0]?' on':''}" style="background-color:var(--${c[0]}S)" data-c="${c[0]}" aria-label="${m}" title="${m}"></button>`;}).join('')+
-    `<span class="sep"></span><button class="tb" data-a="note">${h&&h.note?'Edit note':'Note'}</button>`+(h?`<button class="tb" data-a="del">Remove</button>`:pic?'':`<button class="tb" data-a="word">Word</button>`);
+    `<span class="sep"></span><button class="tb" data-a="note">${h&&h.note?'Edit note':'Note'}</button>`+(h?`<button class="tb" data-a="del">Remove</button>`:pic?'':`<button class="tb" data-a="word">Word</button>`+bmButton(pendingSegs&&pendingSegs[0]&&pendingSegs[0].pid));
   tool.classList.remove('hidden');
   if(coarse){tool.classList.add('docked');return;}
   tool.classList.remove('docked');const w=tool.offsetWidth,hh=tool.offsetHeight;
@@ -1335,6 +1342,9 @@ tool.addEventListener('click',e=>{
     else if(picPid) addPic(picPid,b.dataset.c);
     hideTool();return;}
   if(b.dataset.a==='del'&&editing){const pids=editing.segs.map(s=>s.pid),tr=trashHighlights([editing]);HL=HL.filter(x=>x!==editing);commit();rerender(pids);hideTool();movedToTrash(tr);return;}
+  if(b.dataset.a==='bm'&&pendingSegs){ // bookmarks, or un-bookmarks, the paragraph where the selection starts
+    const pid=pendingSegs[0].pid,had=bmList().find(x=>x.pid===pid);getSelection().removeAllRanges();hideTool();
+    if(had) bmRemove(had.id); else bmAdd(pid);return;}
   if(b.dataset.a==='word'&&pendingSegs){saveWordFromSel(pendingSegs);return;}
   if(b.dataset.a==='note'){let h=editing;if(!h&&pendingSegs){h=addHighlight(pendingSegs,null);getSelection().removeAllRanges();}else if(!h&&picPid) h=addPic(picPid,null);if(h)openNote(h,tool.getBoundingClientRect());hideTool();}
 });
@@ -1344,7 +1354,7 @@ function checkSel(){
   if(!DOC||sel.isCollapsed||!sel.rangeCount){if(!editing&&!picPid)hideTool();return;}
   const r=sel.getRangeAt(0);if(!$('#col').contains(r.commonAncestorContainer))return;
   const segs=rangeToSegs(r);if(!segs.length){hideTool();return;}
-  showTool(r.getBoundingClientRect(),null);pendingSegs=segs;
+  pendingSegs=segs;showTool(r.getBoundingClientRect(),null);
 }
 document.addEventListener('selectionchange',()=>{clearTimeout(selT);selT=setTimeout(checkSel,coarse?350:180);});
 document.addEventListener('mousedown',e=>{if(!tool.contains(e.target)&&!e.target.closest('mark.hl,#col figure.fig,#lightbox')&&!$('#noteBox').contains(e.target)){editing=null;if(getSelection().isCollapsed)hideTool();}});

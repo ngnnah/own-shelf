@@ -183,6 +183,99 @@ await t.run(async()=>{
   ok('× at 1280 px removes one',(await bmStored(l=>l.length===3)).length===3);
   await view(390);
 
+  /* ---------- the selection toolbar's bookmark button, and the ribbons in the text (touch, as on a phone) ---------- */
+  const phone=async w=>{await page.setViewport({width:w,height:844,deviceScaleFactor:2,hasTouch:true,isMobile:true});await page.reload({waitUntil:'networkidle0'});
+    await page.waitForSelector('#shelf:not(.hidden),#reader:not(.hidden)');if(!(await vis('#reader'))) await page.click('.cover[aria-label^="Atlas of Winds"]');await t.reader();await settle();await frames();};
+  const marked=()=>page.$$eval('#col .hp.bmk',es=>es.map(e=>e.dataset.pid));
+  // each ribbon (the paragraph's ::after) against the paragraph's text: its left edge is right of every line, its right edge on screen
+  const ribbonGeo=()=>page.evaluate(()=>[...document.querySelectorAll('#col .hp.bmk')].map(e=>{
+    const cs=getComputedStyle(e,'::after'),r=e.getBoundingClientRect(),g=document.createRange();g.selectNodeContents(e);
+    const text=Math.max(...[...g.getClientRects()].map(x=>x.right)),edge=r.right-parseFloat(cs.right),left=edge-parseFloat(cs.width);
+    return {gap:left-text,edge,vw:innerWidth,pe:cs.pointerEvents,bg:cs.backgroundColor,w:parseFloat(cs.width)};}));
+  const selectPara=async(s,p)=>{const pid=await pidOf(s,p);await scrollTo(s,p);await t.select(`#col .hp[data-pid="${pid}"]`);await sleep(100);return pid;};
+  const toolInfo=()=>page.evaluate(()=>{const tl=document.querySelector('#tool'),r=tl.getBoundingClientRect(),b=tl.querySelector('[data-a="bm"]'),kids=[...tl.children].map(k=>k.getBoundingClientRect()).filter(k=>k.width>0);
+    return {docked:tl.classList.contains('docked'),left:r.left,right:r.right,h:r.height,fits:tl.scrollWidth<=tl.clientWidth,oneRow:Math.max(...kids.map(k=>k.top+k.height/2))-Math.min(...kids.map(k=>k.top+k.height/2))<3,inside:kids.every(k=>k.left>=r.left-.5&&k.right<=r.right+.5),
+      bm:!!b,label:b&&b.getAttribute('aria-label'),pressed:b&&b.getAttribute('aria-pressed'),filled:b&&b.querySelector('path').getAttribute('fill'),bw:b&&b.getBoundingClientRect().width,bh:b&&b.getBoundingClientRect().height,sw:Math.min(...[...tl.querySelectorAll('.sw')].map(x=>x.getBoundingClientRect().width))};});
+  await phone(390);
+  must('touch is on',await page.evaluate(()=>matchMedia('(pointer:coarse)').matches));
+  const base=await marked();
+  ok('a ribbon hangs from each bookmarked paragraph, and from no other',base.length===3&&base.join()===[await pidOf(1,4),await pidOf(2,3),await pidOf(3,5)].join());
+  let geo=await ribbonGeo();
+  ok('at 390 px each ribbon sits beside its text, not over it, and on screen; not a tap target',geo.every(g=>g.gap>=2&&g.edge<=g.vw&&g.pe==='none'&&g.w>=8));
+  const pA=await selectPara(1,2);
+  let ti=await toolInfo();
+  ok('selecting text at 390 px shows the toolbar with a Bookmark button, not pressed',ti.docked&&ti.bm&&ti.label==='Bookmark'&&ti.pressed==='false'&&ti.filled==='none'&&ti.bw>=30&&ti.bh>=34);
+  ok('the toolbar still fits at 390 px: one row, inside the screen',ti.fits&&ti.oneRow&&ti.inside&&ti.left>=0&&ti.right<=390&&ti.h<80);
+  await page.screenshot({path:join(shots,'toolbar-390.png')});
+  await page.click('#tool [data-a="bm"]');
+  await until(()=>document.querySelectorAll('#col .hp.bmk').length===4);
+  ok('the button bookmarks the paragraph where the selection starts, clears the selection and closes the toolbar',(await toast())==='Bookmarked · Undo'&&await page.evaluate(()=>getSelection().isCollapsed)&&!(await vis('#tool'))&&(await bmStored(l=>l.length===4)).some(b=>b.pid===pA)&&(await marked()).includes(pA));
+  await page.click('#toast button');
+  await until(()=>document.querySelectorAll('#col .hp.bmk').length===3);
+  ok('Undo takes the ribbon off again',(await bmStored(l=>l.length===3)).length===3&&!(await marked()).includes(pA));
+  await selectPara(1,2);await page.click('#tool [data-a="bm"]');await until(()=>document.querySelectorAll('#col .hp.bmk').length===4);
+  await selectPara(1,2);
+  ti=await toolInfo();
+  ok('on a bookmarked paragraph the button shows filled and pressed',ti.pressed==='true'&&ti.filled==='currentColor');
+  await page.click('#tool [data-a="bm"]');
+  await until(()=>document.querySelectorAll('#col .hp.bmk').length===3);
+  ok('tapping it removes the bookmark to the Trash with "Moved to Trash · Undo", and the ribbon goes',(await toast())==='Moved to Trash · Undo'&&(await bmStored(l=>l.length===3)).length===3&&!(await marked()).includes(pA));
+  await page.click('#toast button');await until(()=>document.querySelectorAll('#col .hp.bmk').length===4);
+  ok('Undo brings the bookmark and its ribbon back',(await marked()).includes(pA)&&(await bmStored(l=>l.length===4)).length===4);
+  // a selection that starts in a bookmarked paragraph and runs on into the next one: that paragraph counts
+  await scrollTo(1,4);
+  await page.evaluate(()=>{const a=[...document.querySelectorAll('#col .hp')],i=a.findIndex(e=>e.textContent.startsWith('Section 1 paragraph 4')),r=document.createRange();r.setStart(a[i].firstChild,3);r.setEnd(a[i+1].firstChild,20);const s=getSelection();s.removeAllRanges();s.addRange(r);});
+  await until(()=>!document.querySelector('#tool').classList.contains('hidden'));
+  ok('a selection across two paragraphs bookmarks the one it starts in (pressed when that one is marked)',(await toolInfo()).pressed==='true');
+  await page.evaluate(()=>getSelection().removeAllRanges());await sleep(500);
+  // moving, going and coming with the text
+  await page.reload({waitUntil:'networkidle0'});await t.reader();await settle();await frames();
+  ok('after a reload the ribbons are there',(await marked()).length===4);
+  const topOf=()=>page.evaluate(()=>[...document.querySelectorAll('#col .hp.bmk')].map(e=>Math.round(e.getBoundingClientRect().top+scrollY)));
+  const t0=await topOf();await page.click('#bSize');await frames();
+  const t1=await topOf();geo=await ribbonGeo();
+  ok('a text-size change moves the ribbons with their paragraphs and keeps them off the words',(await marked()).length===4&&t0.join()!==t1.join()&&geo.every(g=>g.gap>=2&&g.edge<=g.vw));
+  await page.click('#bSize');await page.click('#bSize');await frames();
+  await scrollTo(2,4);await page.keyboard.press('b');await until(()=>document.querySelectorAll('#col .hp.bmk').length===5);
+  await scrollTo(2,3);await frames();
+  await shot('marked-390-day');
+  // tapping the text where a ribbon hangs, or the paragraph itself, never removes a mark
+  await page.touchscreen.tap(385,await page.evaluate(()=>[...document.querySelectorAll('#col .hp.bmk')].find(e=>e.getBoundingClientRect().top>100).getBoundingClientRect().top+8));
+  await sleep(500);
+  ok('a tap on a ribbon removes nothing',(await marked()).length===5&&(await bmStored(l=>l.length===5)).length===5);
+  await page.evaluate(()=>scrollTo(0,0));await frames();
+  await page.click('#bTheme');await frames();await scrollTo(2,3);await frames();
+  ok('night: the ribbons have a colour and still sit beside the text',(await ribbonGeo()).every(g=>g.gap>=2&&g.bg!=='rgba(0, 0, 0, 0)'));
+  await shot('marked-390-night');
+  await page.click('#bTheme');await frames();
+  // 320 px
+  await phone(320);
+  geo=await ribbonGeo();
+  ok('at 320 px the ribbons sit beside the text too',geo.length===5&&geo.every(g=>g.gap>=2&&g.edge<=g.vw));
+  await selectPara(1,2);ti=await toolInfo();
+  ok('at 320 px the toolbar fits with the Bookmark button: one row, inside the screen, no wrapping',ti.docked&&ti.bm&&ti.fits&&ti.oneRow&&ti.inside&&ti.left>=0&&ti.right<=320&&ti.bw>=28&&ti.bh>=34);
+  ok('at 320 px each colour swatch is still wide enough to tap',ti.sw>=30);
+  await page.screenshot({path:join(shots,'toolbar-320.png')});
+  await noSideways('with the toolbar at 320 px');
+  await page.evaluate(()=>getSelection().removeAllRanges());await sleep(500);
+  // 1280
+  await page.setViewport({width:1280,height:800,deviceScaleFactor:1,hasTouch:false,isMobile:false});await page.reload({waitUntil:'networkidle0'});await t.reader();await settle();
+  await scrollTo(2,3);await frames();
+  geo=await ribbonGeo();
+  ok('at 1280 px the ribbons hang in the margin beside the text',geo.length===5&&geo.every(g=>g.gap>=2&&g.edge<=g.vw));
+  await shot('marked-1280');
+  const pm=await pidOf(2,3);await t.select(`#col .hp[data-pid="${pm}"]`);
+  ok('with a mouse the floating toolbar has the button too, pressed on a marked paragraph',(await toolInfo()).pressed==='true');
+  await page.evaluate(()=>getSelection().removeAllRanges());await sleep(400);
+  // back to three bookmarks and the phone-sized window for the Looks
+  for(const w of [WORDS(1,2),WORDS(2,4)]){
+    await openToc();
+    await page.evaluate(w=>{[...document.querySelectorAll('#tocList .bmr')].find(r=>r.querySelector('.bmw').textContent===w).querySelector('.bmx').click();},w);
+    await t.closeDrawer();
+  }
+  ok('two removed again: three bookmarks and three ribbons',(await bmStored(l=>l.length===3)).length===3&&(await marked()).length===3);
+  await view(390);
+
   /* ---------- every Look, day and night ---------- */
   const looks=['classic','leather','ukiyoe','scroll','lotus','river'];
   for(const look of looks) for(const night of [false,true]){
