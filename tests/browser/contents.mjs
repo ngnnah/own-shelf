@@ -26,7 +26,8 @@ const rowsText=()=>page.$$eval('#shelfBody .ct-row .ct-t',r=>r.map(x=>x.firstChi
 const heads=()=>page.$$eval('#shelfBody .ct-h',h=>h.map(x=>x.textContent));
 const row=title=>page.evaluate(x=>{const r=[...document.querySelectorAll('#shelfBody .ct-row')].find(e=>e.querySelector('.ct-t').firstChild.textContent===x);return r?{m:r.querySelector('.ct-m').textContent,s:r.querySelector('.ct-s').textContent,last:r.classList.contains('last'),id:r.dataset.open}:null;},title);
 const goText=()=>page.$eval('#shelfBody .ct-go',e=>[...e.children].map(c=>c.textContent).join(' ')).catch(()=>null);
-const sum=()=>page.$eval('#shelfBody .ct-sum',e=>e.textContent).catch(()=>null);
+const sum=()=>page.$eval('#stats',e=>e.textContent);
+const hero=()=>page.$eval('#shH1',e=>e.textContent);
 const noSide=()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth);
 const h1=()=>page.$$eval('.hero h1 .ln',ls=>ls.map(l=>l.textContent).join(' '));
 const view=async w=>{await page.setViewport({...PHONE,width:w});await sleep(120);};
@@ -76,6 +77,7 @@ await t.run(async()=>{
   await visit('?shelf=fantasy');
   ok('the choice is kept per device: Fantasy stays on Contents',(await mode())==='contents');
   await page.click('#shelfBody [data-so="covers"]');
+  ok('Covers has the shelf as its hero too',(await hero())==='Fantasy'&&/^7 books · \d+ finished$/.test(await sum()));
   ok('Covers shows the shelf as covers',(await mode())==='covers'&&(await pressed())==='Covers'&&(await page.$$('#shelfBody .book')).length===7);
   await visit('?shelf=saga');
   ok('the choice holds on every shelf and across a reload: Covers',(await mode())==='covers'&&(await page.evaluate(()=>JSON.parse(localStorage.getItem('upwind:prefs')).shelfPage))==='covers');
@@ -86,7 +88,11 @@ await t.run(async()=>{
   const rt=await rowsText();
   ok('Illustrations in front, the chapters 1, 2, 3, 10, 11 with their shared words dropped, the Afterword behind',rt.join('|')==='Illustrations|1. First Meeting|2. The Letter|3. A Wager|10. The Storm|11. Home Again|Afterword');
   ok('one heading: the novel, with "2 of 5 read"',(await heads()).join('|')==='Love Unseen2 of 5 read');
-  ok('the top of the page: the shelf\'s name and "7 books · 2 finished"',(await t.text('#shelfBody .ct .shelf-label')).trim()==='Fantasy'&&(await sum())==='7 books · 2 finished');
+  ok('the hero is the shelf: "Fantasy" and "7 books · 2 finished", no second heading on Contents',(await hero())==='Fantasy'&&(await sum())==='7 books · 2 finished'&&!(await page.$('#shelfBody .ct .shelf-label')));
+  const gap=await page.evaluate(()=>{const r=id=>[...document.querySelectorAll('#shelfBody .ct-row')].find(e=>e.dataset.open===id).getBoundingClientRect();return r('af').top-r('l11').bottom;});
+  ok(`between the last chapter and the Afterword one rule, no empty band (${gap} px)`,gap>=0&&gap<=2);
+  ok('the root page keeps its own hero',await (async()=>{await visit('');return (await hero())==='Your shelf'&&/texts/.test(await sum());})());
+  await visit('?shelf=fantasy');
   const r1=await row('1. First Meeting'),r3=await row('3. A Wager'),r10=await row('10. The Storm');
   ok('a finished book shows ✓, a started one its percentage, an unread one nothing',r1.s==='✓'&&r3.s==='40%'&&r10.s==='');
   ok('each row has its reading time',/^\d+ min$/.test(r1.m)&&r1.m==='1 min');
@@ -198,9 +204,12 @@ await t.run(async()=>{
   await setPrefs({look:'leather',theme:'light'});await visit('?shelf=fantasy');await scheme('light');
   await page.setViewport({width:1280,height:900,deviceScaleFactor:1});await sleep(200);
   ok('1280 px: contents, no sideways scroll',await noSide());
+  ok('1280 px: the switch stays in the list\'s column, at its right edge',await page.evaluate(()=>{const s=document.querySelector('.so-seg').getBoundingClientRect(),l=document.querySelector('.ct-list').getBoundingClientRect();return Math.abs(s.right-l.right)<2&&s.right<800;}));
   await page.screenshot({path:join(shots,'desktop-1280.png')});
   // the switch at 1280 and in covers
   await page.click('[data-so="covers"]');ok('1280 px: covers, no sideways scroll',await noSide());
   await page.click('[data-so="contents"]');
   await page.setViewport(PHONE);
+  await visit('?shelf=saga');await page.evaluate(()=>scrollTo(0,document.documentElement.scrollHeight));await sleep(200);
+  ok('scrolled to the end on a phone, the last row clears the bin',await page.evaluate(()=>{const r=[...document.querySelectorAll('#shelfBody .ct-row')].pop().getBoundingClientRect(),b=document.querySelector('#bin').getBoundingClientRect();return r.bottom<=b.top||r.right<=b.left||r.top>=b.bottom;}));
 });

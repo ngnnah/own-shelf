@@ -182,7 +182,9 @@ function renderShelf(){
   const all=META;
   const shown=shelfOnly&&shelves().some(x=>x.id===shelfOnly)?all.filter(m=>shelfOf(m)===shelfOnly):all; // a shelf shown alone counts its own books
   const hl=shown.reduce((a,m)=>a+m.hl,0), fin=shown.filter(m=>m.finished).length;
-  $('#stats').innerHTML=all.length?`<b>${shown.length}</b> ${shown.length===1?'text':'texts'} · <b>${hl}</b> highlights · <b>${fin}</b> finished`:'Nothing here yet';
+  const so=shelfOnly&&shelves().find(x=>x.id===shelfOnly); // a shelf's own page: the hero is that shelf
+  $('#shH1').textContent=so?so.name:'Your shelf';
+  $('#stats').innerHTML=so?`<b>${plural(shown.length,'book')}</b> · <b>${fin}</b> finished`:all.length?`<b>${shown.length}</b> ${shown.length===1?'text':'texts'} · <b>${hl}</b> highlights · <b>${fin}</b> finished`:'Nothing here yet';
   const cont=[...all].filter(m=>!m.finished&&m.progress>0.01).sort((a,b)=>b.opened-a.opened)[0];
   $('#contWrap').innerHTML=cont?`<div class="cont"><span class="cv" style="background:${cover(cont.id)[0]}"></span><div class="ct"><small>Continue reading</small><b>${esc(cont.title)}</b><span>${Math.round(cont.progress*100)}%${cont.words?` · about ${Math.max(1,Math.round(cont.words*(1-cont.progress)/230))} min left`:''}</span></div><button class="btn" data-open="${cont.id}">Continue</button></div>`:'';
   const body=$('#shelfBody'),q=!!$('#q').value.trim();
@@ -231,13 +233,13 @@ function shelfOnlyHTML(list){
   const s=shelves().find(x=>x.id===shelfOnly),q=$('#q').value.trim(),mode=shelfPageMode(s.id);
   const top=`<div class="so-top"><button class="btn ghost so-back" data-all-shelves>← All shelves</button><div class="seg so-seg" role="group" aria-label="Show this shelf as">`+
     [['contents','Contents'],['covers','Covers']].map(([k,l])=>`<button data-so="${k}" aria-pressed="${k===mode}">${l}</button>`).join('')+`</div></div>`;
-  if(mode==='contents') return top+contentsHTML(s);
+  if(mode==='contents') return `<div class="ct-col">${top}${contentsHTML(s)}</div>`;
   const l=list.filter(m=>shelfOf(m)===shelfOnly).sort((a,b)=>b.added-a.added);
   return top+`<section class="shelf-row so" data-shelf="${esc(s.id)}"><h3 class="shelf-label">`+
     `<button class="sl-name" data-shelf-edit="${esc(s.id)}" aria-label="${esc(s.name)}: rename, copy link or delete">${esc(s.name)}</button>${l.length?`<small>${l.length}</small>`:''}</h3>`+
     `<div class="books">${l.length?l.map(bookHTML).join(''):`<p class="sl-hint">${q?`Nothing on this shelf matches “${esc(q)}”.`:'No books on this shelf yet.'}</p>`}</div><div class="plank"></div></section>`;
 }
-// A shelf's Contents: its name, "N books · M finished", Continue (the book last opened on the shelf if unfinished, else
+// A shelf's Contents (its name and "N books · M finished" are the page's hero): Continue (the book last opened on the shelf if unfinished, else
 // the next unfinished one after it in reading order, else the first), then each series as a heading ("k of N read")
 // over its books in reading order, titles shortened as Next and Previous shorten them (they keep their chapter number);
 // books in no series stay in their place with no heading. A row: title, reading time, ✓ or a percentage; the book last
@@ -257,8 +259,8 @@ function contentsHTML(s){
       `<span class="ct-s">${m.finished?'✓':m.progress>=.01?pc(m)+'%':''}</span></button></li>`;
   };
   const withSeries=parts.some(p=>p.series);
-  return `<section class="ct" data-shelf="${esc(s.id)}"><h3 class="shelf-label"><button class="sl-name" data-shelf-edit="${esc(s.id)}" aria-label="${esc(s.name)}: rename, copy link or delete">${esc(s.name)}</button></h3>`+
-    `<p class="ct-sum">${books.length?`${plural(books.length,'book')} · ${fin} finished`:'No books on this shelf yet.'}</p>`+
+  return `<section class="ct" data-shelf="${esc(s.id)}">`+
+    (books.length?'':`<p class="ct-sum">No books on this shelf yet.</p>`)+
     (next?`<button class="btn ct-go" data-open="${esc(next.id)}" aria-label="Continue: ${esc(short(next))}"><b>Continue</b><span>${esc(short(next))}${next.progress>=.01&&!next.finished?` · ${pc(next)}%`:''}</span></button>`:'')+
     parts.map(p=>`<div class="ct-part${p.series?'':withSeries?' plain':''}">${p.series?`<h4 class="ct-h">${esc(p.series)}<small>${p.books.filter(m=>m.finished).length} of ${p.books.length} read</small></h4>`:''}<ol class="ct-list">${p.books.map(row).join('')}</ol></div>`).join('')+`</section>`;
 }
