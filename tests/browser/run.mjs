@@ -42,6 +42,10 @@
 //                   day and night within a Look, only the chosen Look's font and textures loading, Classic pixel for
 //                   pixel as without the Looks' CSS, no SVG filters, the band clipped by #shelf, Scroll's edge curls,
 //                   ink on the highlight tints; screenshots beside the themes lab's mocks
+//   looks-personal.mjs  the two personal Looks, Lotus & peach and Perfume River: their cards, picking, font and art files
+//                   loading only when chosen, the ornaments (bookends, shelf line, checkpoints, "The end.", quill and
+//                   inkpot, the night plate), the peach bookmark as the scrubber's handle (size, hit area, drag),
+//                   contrast, no sideways scroll at 390, 375 and 320 px; screenshots in out/looks-personal/
 //   commonplace.mjs the Notebook's Commonplace tab: your own entries by month, #tag topics and search, the entry sheet
 //                   and its save rules, Paste, Markdown cards, Show more, delete, the Trash and Undo, a backup round trip
 //   swipe.mjs       swipe actions on Commonplace cards: a touch swipe left shows Copy, Share and Delete, a long swipe deletes with
@@ -135,7 +139,7 @@ import {fileURLToPath} from 'node:url';
 import {launch,quit} from './lib.mjs';
 
 const here=dirname(fileURLToPath(import.meta.url));
-const files=['smoke.mjs','notebook.mjs','search.mjs','notefilter.mjs','join.mjs','deletes.mjs','trash.mjs','undo.mjs','length.mjs','finish.mjs','shelf.mjs','shelves.mjs','grid.mjs','kindle.mjs','words.mjs','wordbox.mjs','notesheet.mjs','wordsheet.mjs','fastscroll.mjs','wordcard.mjs','study.mjs','progress.mjs','sort.mjs','migrate.mjs','linkimport.mjs','paste.mjs','setup.mjs','colours.mjs','signin.mjs','dialogs.mjs','overflow.mjs','listen.mjs','looks.mjs','commonplace.mjs','links.mjs','libsearch.mjs','pictures.mjs','bookplates.mjs','series.mjs','swipe.mjs'];
+const files=['smoke.mjs','notebook.mjs','search.mjs','notefilter.mjs','join.mjs','deletes.mjs','trash.mjs','undo.mjs','length.mjs','finish.mjs','shelf.mjs','shelves.mjs','grid.mjs','kindle.mjs','words.mjs','wordbox.mjs','notesheet.mjs','wordsheet.mjs','fastscroll.mjs','wordcard.mjs','study.mjs','progress.mjs','sort.mjs','migrate.mjs','linkimport.mjs','paste.mjs','setup.mjs','colours.mjs','signin.mjs','dialogs.mjs','overflow.mjs','listen.mjs','looks.mjs','looks-personal.mjs','commonplace.mjs','links.mjs','libsearch.mjs','pictures.mjs','bookplates.mjs','series.mjs','swipe.mjs'];
 const jobs=Math.max(1,Math.floor(Number(process.env.TEST_JOBS))||4),live=jobs===1;
 const timesFile=join(here,'times.json'); // committed, so GitHub's shards balance too
 let last={};try{last=JSON.parse(readFileSync(timesFile,'utf8'));}catch{}
@@ -159,7 +163,8 @@ const covers=[
   ['sw.js',sel('smoke')],['manifest.webmanifest',sel('smoke')],
   ['config.js',sel('setup','signin','paste')],
   ['textures/',sel('looks')],
-  ['styles.css',sel('overflow','looks','wordbox','notesheet','wordsheet','fastscroll','grid','shelves','colours','length','progress','libsearch','pictures','bookplates')],
+  ['art/',sel('looks-personal')],
+  ['styles.css',sel('overflow','looks','looks-personal','wordbox','notesheet','wordsheet','fastscroll','grid','shelves','colours','length','progress','libsearch','pictures','bookplates')],
   ['legacy/app-artifact.html',sel('migrate')],
   ['legacy/test-fixture-rich-paste.html',sel('smoke','notebook','join','undo','words','wordcard','wordbox','notesheet','wordsheet','sort','paste','signin','setup','study')],
   ['tests/fixtures/kindle-notebook.html',sel('kindle','grid','colours','overflow','shelves','shelf')],

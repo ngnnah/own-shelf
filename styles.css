@@ -1091,6 +1091,183 @@ body.focus .hp.ls-block{opacity:1}
   background-blend-mode:normal,normal,overlay,normal;
   -webkit-mask:linear-gradient(#000 0 0) 0 0/100% 4px no-repeat,radial-gradient(circle at 8px 4px,#000 6.5px,transparent 7px) 0 0/16px 12px repeat-x;
   mask:linear-gradient(#000 0 0) 0 0/100% 4px no-repeat,radial-gradient(circle at 8px 4px,#000 6.5px,transparent 7px) 0 0/16px 12px repeat-x}
+/* Lotus & peach */
+:root[data-look="lotus"]{--paper:#EBD7BA;--sheet:#F6EDE0;--ink:#2A1B12;--muted:#645344;--sea:#2F5A3A;--buoy:#8E2B22;--rule:#DCC08E;--wave:#D3B171;--plank:#4B2C19;--display:"Cormorant Garamond","EB Garamond","Hoefler Text","Iowan Old Style",Palatino,Georgia,serif;--chrome:#753322;--chrome-hi:#834738;--chrome-ink:#F5EBDD;--gilt:#C49A45;--paper-tex:linear-gradient(color-mix(in srgb,#EBD7BA 30%,transparent),color-mix(in srgb,#EBD7BA 30%,transparent)),url("art/textures/paper-lotus-day.jpg");--chrome-tex:linear-gradient(color-mix(in srgb,#753322 10%,transparent),color-mix(in srgb,#753322 10%,transparent)),url("art/textures/leather-peach.webp");--plank-tex:url(textures/wood.webp);--plate:transparent;--lift:none}
+:root[data-look="lotus"] .book{--leaf:#E6CEAA}
+:root[data-look="lotus"][data-theme="dark"]{--paper:#2A2017;--sheet:#352B22;--ink:#F6ECD8;--muted:#B9AF9E;--sea:#A9CBA2;--buoy:#E8967E;--rule:#473620;--wave:#664F2A;--plank:#3A2416;--display:"Cormorant Garamond","EB Garamond","Hoefler Text","Iowan Old Style",Palatino,Georgia,serif;--chrome:#4A1E14;--chrome-hi:#572E24;--chrome-ink:#F6ECD8;--gilt:#B98F45;--paper-tex:linear-gradient(color-mix(in srgb,#2A2017 30%,transparent),color-mix(in srgb,#2A2017 30%,transparent)),url("art/textures/paper-lotus-night.jpg");--chrome-tex:linear-gradient(color-mix(in srgb,#4A1E14 10%,transparent),color-mix(in srgb,#4A1E14 10%,transparent)),url("art/textures/leather-peach.webp");--plank-tex:url(textures/wood.webp);--plate:#EFE3C8;--lift:brightness(1.32)}
+:root[data-look="lotus"][data-theme="dark"] .book{--leaf:#C9BFAE}
+@media (prefers-color-scheme:dark){:root[data-look="lotus"]:not([data-theme="light"]){--paper:#2A2017;--sheet:#352B22;--ink:#F6ECD8;--muted:#B9AF9E;--sea:#A9CBA2;--buoy:#E8967E;--rule:#473620;--wave:#664F2A;--plank:#3A2416;--display:"Cormorant Garamond","EB Garamond","Hoefler Text","Iowan Old Style",Palatino,Georgia,serif;--chrome:#4A1E14;--chrome-hi:#572E24;--chrome-ink:#F6ECD8;--gilt:#B98F45;--paper-tex:linear-gradient(color-mix(in srgb,#2A2017 30%,transparent),color-mix(in srgb,#2A2017 30%,transparent)),url("art/textures/paper-lotus-night.jpg");--chrome-tex:linear-gradient(color-mix(in srgb,#4A1E14 10%,transparent),color-mix(in srgb,#4A1E14 10%,transparent)),url("art/textures/leather-peach.webp");--plank-tex:url(textures/wood.webp);--plate:#EFE3C8;--lift:brightness(1.32)}:root[data-look="lotus"]:not([data-theme="light"]) .book{--leaf:#C9BFAE}}
+:root[data-look="lotus"]{font-synthesis:none}
+:root[data-look="lotus"] #shelf{max-width:none;padding-inline:max(clamp(1rem,4vw,3rem),calc(50% - 620px + clamp(1rem,4vw,3rem)));overflow-x:clip}
+:root[data-look="lotus"] body{background:var(--paper-tex),var(--paper)}
+:root[data-look="lotus"] .cover::before,:root[data-look="lotus"] .cover::after{border-block-color:color-mix(in srgb,var(--gilt) 62%,var(--bt))}
+:root[data-look="lotus"] .land::before{border-color:color-mix(in srgb,var(--gilt) 60%,transparent)}
+:root[data-look="lotus"] .plank{background:var(--plank-tex),linear-gradient(rgba(255,255,255,.05),rgba(0,0,0,.24)),var(--plank)}
+:root[data-look="lotus"] .sh-top{position:relative;isolation:isolate;padding:.1rem 0 .15rem}
+:root[data-look="lotus"] .sh-top::before{content:"";position:absolute;z-index:-1;left:calc(50% - 50vw);right:calc(50% - 50vw);top:calc(-1.2rem - env(safe-area-inset-top,0px));bottom:-.8rem;background:var(--band);background-blend-mode:var(--band-blend);box-shadow:var(--band-shadow)}
+:root[data-look="lotus"] .sh-top .brand,:root[data-look="lotus"] .sh-top .ib{color:var(--chrome-ink)}
+:root[data-look="lotus"] .sh-top .ib:hover,:root[data-look="lotus"] #bar .ib:hover,:root[data-look="lotus"] .bar-title:hover{background:color-mix(in srgb,var(--chrome-ink) 14%,transparent)}
+:root[data-look="lotus"] .sh-top .btn.ghost{color:var(--chrome-ink);box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--gilt) 80%,transparent)}
+:root[data-look="lotus"] .sh-top .search input{background:var(--sheet);border-color:color-mix(in srgb,var(--gilt) 55%,var(--rule))}
+:root[data-look="lotus"] .brand img{width:36px;height:36px;margin:-3px 3px -3px 0;border-radius:50%;background:var(--sheet);box-shadow:0 0 0 1.5px var(--gilt)}
+:root[data-look="lotus"] #bar{background:var(--band);background-blend-mode:var(--band-blend);-webkit-backdrop-filter:none;backdrop-filter:none;border-bottom:0;box-shadow:var(--band-shadow);color:var(--chrome-ink)}
+:root[data-look="lotus"] #bar .ib,:root[data-look="lotus"] .bar-title{color:var(--chrome-ink)}
+:root[data-look="lotus"] .bar-title small{color:color-mix(in srgb,var(--chrome-ink) 72%,var(--chrome))}
+:root[data-look="lotus"] #tool{background:var(--band);background-blend-mode:var(--band-blend);color:var(--chrome-ink);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--gilt) 55%,transparent),0 10px 30px rgba(20,10,4,.35)}
+:root[data-look="lotus"] #tool .tb{color:var(--chrome-ink)}
+:root[data-look="lotus"] #tool .sw.on{border-color:var(--chrome-ink)}
+:root[data-look="lotus"] #tool .sep{background:color-mix(in srgb,var(--chrome-ink) 30%,transparent)}
+:root[data-look="lotus"] .land{background:var(--band);background-blend-mode:var(--band-blend);color:var(--chrome-ink)}
+:root[data-look="lotus"] .land .btn{background:var(--chrome-ink);color:var(--chrome)}
+:root[data-look="lotus"] .land .btn.ghost{background:transparent;color:var(--chrome-ink);box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--chrome-ink) 40%,transparent)}
+:root[data-look="lotus"]{--band:linear-gradient(180deg,rgba(255,255,255,.07),rgba(0,0,0,.22)),var(--chrome-tex),var(--chrome);--band-blend:normal;--band-shadow:0 1px 0 color-mix(in srgb,var(--gilt) 50%,transparent),0 6px 14px -6px rgba(20,8,2,.45)}
+:root[data-look="lotus"] #bar .badge{background:var(--gilt);color:#1A0F08}
+:root[data-look="lotus"] #hbar{background:color-mix(in srgb,var(--chrome) 70%,#000)}
+:root[data-look="lotus"] #hbar .fill{background:var(--buoy)}
+:root[data-look="lotus"] .cp{border-style:solid;border-color:var(--rule)}
+:root[data-look="lotus"] .leg .n{border-color:var(--buoy);color:var(--buoy)}
+:root[data-look="lotus"] p.hp.first::first-letter{color:var(--buoy);font-size:3.6em;line-height:.82;padding:.06em .1em 0 0}
+:root[data-look="lotus"] .home{background:transparent;color:var(--chrome-ink);box-shadow:inset 0 0 0 1.5px var(--gilt)}
+
+/* between sections: the Look's ornament between two gilt rules */
+:root[data-look="lotus"] .leg .orn{color:transparent;font-size:0;gap:0;background:url("art/ornaments/divider-lotus.svg") center/84px 34px no-repeat;height:34px}
+:root[data-look="lotus"] .leg .orn::before{margin-right:50px}
+:root[data-look="lotus"] .leg .orn::after{margin-left:50px}
+:root[data-look="lotus"] .leg .orn::before,:root[data-look="lotus"] .leg .orn::after{height:3px;background:none;border-block:1px solid color-mix(in srgb,var(--gilt) 75%,transparent)}
+:root[data-look="lotus"] .hero{position:relative}
+:root[data-look="lotus"] .hero::after{content:"";position:absolute;right:-.4rem;top:-.6rem;width:64px;height:70px;background:url("art/ornaments/corner-vine.svg") center/contain no-repeat;opacity:.85;pointer-events:none}
+/* the end of the text */
+:root[data-look="lotus"] .land::after{content:"";position:absolute;right:1.2rem;top:1rem;width:46px;height:58px;background:url("art/ornaments/peach.svg") center/auto 82% no-repeat;background-color:var(--plate);border-radius:10px;background-color:#EFE3C8}
+:root[data-look="lotus"] .land .acts{margin-top:.2rem}
+/* the shelf's top: the Look's ornament at the right of the title */
+:root[data-look="lotus"] .sh-hero{position:relative}
+:root[data-look="lotus"] .sh-hero::after{content:"";position:absolute;right:0;bottom:-.2rem;width:70px;height:76px;background:url("art/ornaments/corner-vine.svg") center/contain no-repeat;opacity:.85;pointer-events:none;transform:scaleY(-1)}
+/* the reading ribbon: Momo's peach, hung from the progress line and on the rail. Under the bar it keeps the app's own size
+   and hit area (it is the scrubber's handle there), so only the art changes */
+:root[data-look="lotus"] .bookmark use{display:none}
+:root[data-look="lotus"] svg.bookmark{background:url("art/ornaments/bookmark-peach.svg") center/contain no-repeat}
+:root[data-look="lotus"] #rail .bookmark{width:22px;height:60px;margin:-6px 0 0 -11px}
+/* a peach for every checkpoint reached; the stations on the rail */
+:root[data-look="lotus"] .cp .dot{background:url("art/ornaments/peach.svg") center/19px 23px no-repeat;color:transparent;border-color:transparent}
+:root[data-look="lotus"] .cp.reached .dot{background-color:transparent;transform:none}
+:root[data-look="lotus"] .cp.reached{border-color:color-mix(in srgb,var(--gilt) 70%,transparent);box-shadow:inset 0 0 0 3px var(--sheet),inset 0 0 0 4px color-mix(in srgb,var(--gilt) 45%,transparent)}
+:root[data-look="lotus"] #rail .wp::before{left:3px;top:1px;width:16px;height:20px;transform:none;border:0;border-radius:0;background:url("art/ornaments/peach.svg") center/contain no-repeat;opacity:.38}
+:root[data-look="lotus"] #rail .wp.done::before{background-color:transparent;opacity:1}
+:root[data-look="lotus"] #rail .wp:hover::before{transform:scale(1.25)}
+/* bookends on every open shelf: the horse at the left end, the pig at the right (Momo and Mom are Horses, Dad a Pig) */
+:root[data-look="lotus"] .shelf-row:not(.shut) .books::before,:root[data-look="lotus"] .shelf-row:not(.shut) .books::after{content:"";flex:none;align-self:flex-end;height:62px;background:url("art/ornaments/bookends-horse-pig.svg") no-repeat;background-size:auto 100%;margin-bottom:-1px;scroll-snap-align:start;filter:var(--lift)}
+:root[data-look="lotus"] .shelf-row:not(.shut) .books::before{width:39px;background-position:left bottom}
+:root[data-look="lotus"] .shelf-row:not(.shut) .books::after{width:36px;background-position:right bottom}
+:root[data-look="lotus"] .shelf-row.bare .books{align-items:flex-end;justify-content:space-between;min-height:62px}
+:root[data-look="lotus"] .shelf-row.bare .sl-hint{margin:0 auto;align-self:center}
+:root[data-look="lotus"] .shelf-label::after{content:"";width:20px;height:24px;margin-left:.5rem;background:url("art/ornaments/peach.svg") center/contain no-repeat;opacity:.9;align-self:center;flex:none}
+/* the note editor: the quill and inkpot beside Done */
+:root[data-look="lotus"] #noteBox{border-color:color-mix(in srgb,var(--gilt) 70%,var(--rule));box-shadow:inset 0 0 0 4px var(--sheet),inset 0 0 0 5px color-mix(in srgb,var(--gilt) 45%,transparent),0 14px 40px rgba(40,24,12,.3)}
+:root[data-look="lotus"] #noteBox.sheet{box-shadow:inset 0 0 0 4px var(--sheet),inset 0 0 0 5px color-mix(in srgb,var(--gilt) 45%,transparent),0 0 0 100vmax rgba(30,20,10,.38)}
+:root[data-look="lotus"] #noteQuote{border-left-color:var(--buoy)}
+:root[data-look="lotus"] #noteBox .row::before{content:"";order:1;flex:none;width:42px;height:64px;margin-bottom:-6px;background:url("art/ornaments/quill-inkpot.svg") center bottom/contain no-repeat}
+:root[data-look="lotus"] #noteBox .fmt{order:0}
+:root[data-look="lotus"] #noteBox .btn{order:2}
+:root[data-look="lotus"] #noteBox .btn{background:var(--chrome);color:var(--chrome-ink)}
+
+/* peach-tooled leather: the same tile under each board's edge */
+:root[data-look="lotus"] .plank::before{content:"";position:absolute;left:0;right:0;top:calc(100% - 1px);height:11px;background:var(--chrome-tex),var(--chrome);border-radius:0 0 8px 8px;box-shadow:inset 0 1px 0 color-mix(in srgb,var(--gilt) 80%,transparent),0 5px 8px -5px rgba(20,8,2,.45)}
+:root[data-look="lotus"] .shelf-row.bare .plank::before,:root[data-look="lotus"] .shelf-row.shut .plank::before{height:7px}
+
+:root[data-look="lotus"] .empty-shelf{border:1.5px solid color-mix(in srgb,var(--gilt) 60%,var(--rule));box-shadow:inset 0 0 0 5px var(--sheet),inset 0 0 0 6px color-mix(in srgb,var(--gilt) 40%,transparent);padding-bottom:2.2rem}
+:root[data-look="lotus"] .empty-shelf img{display:none}
+:root[data-look="lotus"] .empty-shelf::before{content:"";display:block;height:56px;margin:0 auto .6rem;background:url("art/ornaments/divider-lotus.svg") center/contain no-repeat}
+:root[data-look="lotus"] .empty-shelf::after{content:"";display:block;width:240px;max-width:80%;height:92px;margin:1.6rem auto -2.2rem;background:url("art/ornaments/bookends-horse-pig.svg") center calc(100% - 7px)/auto 84px no-repeat,linear-gradient(var(--plank),var(--plank)) 0 100%/100% 8px no-repeat;filter:var(--lift)}
+:root[data-look="lotus"] .empty-shelf>.btn{margin-bottom:0}
+/* Perfume River */
+:root[data-look="river"]{--paper:#EFDFC6;--sheet:#F8F1E5;--ink:#1D2626;--muted:#5C5E56;--sea:#255650;--buoy:#6A3468;--rule:#D4BC91;--wave:#C4A76F;--plank:#3E3A30;--display:"EB Garamond",Georgia,serif;--chrome:#D9CDB2;--chrome-hi:#D9CDB2;--chrome-ink:#1D2626;--gilt:#A9843A;--paper-tex:linear-gradient(color-mix(in srgb,#EFDFC6 25%,transparent),color-mix(in srgb,#EFDFC6 25%,transparent)),url("art/textures/vellum-river-day.jpg");--chrome-tex:linear-gradient(color-mix(in srgb,#D9CDB2 55%,transparent),color-mix(in srgb,#D9CDB2 55%,transparent)),url("art/textures/waves-day.webp");--plank-tex:url(textures/wood.webp);--plate:transparent;--lift:none;--river-img:url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20width%3D'48'%20height%3D'12'%20viewBox%3D'0%200%2048%2012'%3E%3Cg%20fill%3D'none'%20stroke-linecap%3D'round'%3E%3Cpath%20d%3D'M0%204Q6%20.5%2012%204T24%204T36%204T48%204'%20stroke%3D'%235E7C71'%20stroke-width%3D'1.6'%2F%3E%3Cpath%20d%3D'M0%209Q6%205.5%2012%209T24%209T36%209T48%209'%20stroke%3D'%2394A191'%20stroke-width%3D'1.1'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E");--river-land:url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20width%3D'48'%20height%3D'12'%20viewBox%3D'0%200%2048%2012'%3E%3Cg%20fill%3D'none'%20stroke-linecap%3D'round'%3E%3Cpath%20d%3D'M0%204Q6%20.5%2012%204T24%204T36%204T48%204'%20stroke%3D'%23848273'%20stroke-width%3D'1.6'%2F%3E%3Cpath%20d%3D'M0%209Q6%205.5%2012%209T24%209T36%209T48%209'%20stroke%3D'%23AAA38F'%20stroke-width%3D'1.1'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E")}
+:root[data-look="river"] .book{--leaf:#E5D2B2}
+:root[data-look="river"][data-theme="dark"]{--paper:#1C2224;--sheet:#282D2E;--ink:#F3EEE2;--muted:#B3B1A9;--sea:#97C8BD;--buoy:#CFA6D4;--rule:#3E3C2E;--wave:#635839;--plank:#2E2924;--display:"EB Garamond",Georgia,serif;--chrome:#2B261B;--chrome-hi:#2B261B;--chrome-ink:#F3EEE2;--gilt:#C4A256;--paper-tex:linear-gradient(color-mix(in srgb,#1C2224 25%,transparent),color-mix(in srgb,#1C2224 25%,transparent)),url("art/textures/vellum-river-night.jpg");--chrome-tex:linear-gradient(color-mix(in srgb,#2B261B 55%,transparent),color-mix(in srgb,#2B261B 55%,transparent)),url("art/textures/waves-night.webp");--plank-tex:url(textures/wood.webp);--plate:#EFE3C8;--lift:brightness(1.32);--river-img:url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20width%3D'48'%20height%3D'12'%20viewBox%3D'0%200%2048%2012'%3E%3Cg%20fill%3D'none'%20stroke-linecap%3D'round'%3E%3Cpath%20d%3D'M0%204Q6%20.5%2012%204T24%204T36%204T48%204'%20stroke%3D'%23759A92'%20stroke-width%3D'1.6'%2F%3E%3Cpath%20d%3D'M0%209Q6%205.5%2012%209T24%209T36%209T48%209'%20stroke%3D'%23536D69'%20stroke-width%3D'1.1'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E");--river-land:url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20width%3D'48'%20height%3D'12'%20viewBox%3D'0%200%2048%2012'%3E%3Cg%20fill%3D'none'%20stroke-linecap%3D'round'%3E%3Cpath%20d%3D'M0%204Q6%20.5%2012%204T24%204T36%204T48%204'%20stroke%3D'%23858075'%20stroke-width%3D'1.6'%2F%3E%3Cpath%20d%3D'M0%209Q6%205.5%2012%209T24%209T36%209T48%209'%20stroke%3D'%235D584D'%20stroke-width%3D'1.1'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E")}
+:root[data-look="river"][data-theme="dark"] .book{--leaf:#C4C1B8}
+@media (prefers-color-scheme:dark){:root[data-look="river"]:not([data-theme="light"]){--paper:#1C2224;--sheet:#282D2E;--ink:#F3EEE2;--muted:#B3B1A9;--sea:#97C8BD;--buoy:#CFA6D4;--rule:#3E3C2E;--wave:#635839;--plank:#2E2924;--display:"EB Garamond",Georgia,serif;--chrome:#2B261B;--chrome-hi:#2B261B;--chrome-ink:#F3EEE2;--gilt:#C4A256;--paper-tex:linear-gradient(color-mix(in srgb,#1C2224 25%,transparent),color-mix(in srgb,#1C2224 25%,transparent)),url("art/textures/vellum-river-night.jpg");--chrome-tex:linear-gradient(color-mix(in srgb,#2B261B 55%,transparent),color-mix(in srgb,#2B261B 55%,transparent)),url("art/textures/waves-night.webp");--plank-tex:url(textures/wood.webp);--plate:#EFE3C8;--lift:brightness(1.32);--river-img:url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20width%3D'48'%20height%3D'12'%20viewBox%3D'0%200%2048%2012'%3E%3Cg%20fill%3D'none'%20stroke-linecap%3D'round'%3E%3Cpath%20d%3D'M0%204Q6%20.5%2012%204T24%204T36%204T48%204'%20stroke%3D'%23759A92'%20stroke-width%3D'1.6'%2F%3E%3Cpath%20d%3D'M0%209Q6%205.5%2012%209T24%209T36%209T48%209'%20stroke%3D'%23536D69'%20stroke-width%3D'1.1'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E");--river-land:url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20width%3D'48'%20height%3D'12'%20viewBox%3D'0%200%2048%2012'%3E%3Cg%20fill%3D'none'%20stroke-linecap%3D'round'%3E%3Cpath%20d%3D'M0%204Q6%20.5%2012%204T24%204T36%204T48%204'%20stroke%3D'%23858075'%20stroke-width%3D'1.6'%2F%3E%3Cpath%20d%3D'M0%209Q6%205.5%2012%209T24%209T36%209T48%209'%20stroke%3D'%235D584D'%20stroke-width%3D'1.1'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E")}:root[data-look="river"]:not([data-theme="light"]) .book{--leaf:#C4C1B8}}
+:root[data-look="river"]{font-synthesis:none}
+:root[data-look="river"] #shelf{max-width:none;padding-inline:max(clamp(1rem,4vw,3rem),calc(50% - 620px + clamp(1rem,4vw,3rem)));overflow-x:clip}
+:root[data-look="river"] body{background:var(--paper-tex),var(--paper)}
+:root[data-look="river"] .cover::before,:root[data-look="river"] .cover::after{border-block-color:color-mix(in srgb,var(--gilt) 62%,var(--bt))}
+:root[data-look="river"] .land::before{border-color:color-mix(in srgb,var(--gilt) 60%,transparent)}
+:root[data-look="river"] .plank{background:var(--plank-tex),linear-gradient(rgba(255,255,255,.05),rgba(0,0,0,.24)),var(--plank)}
+:root[data-look="river"] .sh-top{position:relative;isolation:isolate;padding:.1rem 0 .15rem}
+:root[data-look="river"] .sh-top::before{content:"";position:absolute;z-index:-1;left:calc(50% - 50vw);right:calc(50% - 50vw);top:calc(-1.2rem - env(safe-area-inset-top,0px));bottom:-.8rem;background:var(--band);background-blend-mode:var(--band-blend);box-shadow:var(--band-shadow)}
+:root[data-look="river"] .sh-top .brand,:root[data-look="river"] .sh-top .ib{color:var(--chrome-ink)}
+:root[data-look="river"] .sh-top .ib:hover,:root[data-look="river"] #bar .ib:hover,:root[data-look="river"] .bar-title:hover{background:color-mix(in srgb,var(--chrome-ink) 14%,transparent)}
+:root[data-look="river"] .sh-top .btn.ghost{color:var(--chrome-ink);box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--gilt) 80%,transparent)}
+:root[data-look="river"] .sh-top .search input{background:var(--sheet);border-color:color-mix(in srgb,var(--gilt) 55%,var(--rule))}
+:root[data-look="river"] .brand img{width:36px;height:36px;margin:-3px 3px -3px 0;border-radius:50%;background:var(--sheet);box-shadow:0 0 0 1.5px var(--gilt)}
+:root[data-look="river"] #bar{background:var(--band);background-blend-mode:var(--band-blend);-webkit-backdrop-filter:none;backdrop-filter:none;border-bottom:0;box-shadow:var(--band-shadow);color:var(--chrome-ink)}
+:root[data-look="river"] #bar .ib,:root[data-look="river"] .bar-title{color:var(--chrome-ink)}
+:root[data-look="river"] .bar-title small{color:color-mix(in srgb,var(--chrome-ink) 72%,var(--chrome))}
+:root[data-look="river"] #tool{background:var(--band);background-blend-mode:var(--band-blend);color:var(--chrome-ink);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--gilt) 55%,transparent),0 10px 30px rgba(20,10,4,.35)}
+:root[data-look="river"] #tool .tb{color:var(--chrome-ink)}
+:root[data-look="river"] #tool .sw.on{border-color:var(--chrome-ink)}
+:root[data-look="river"] #tool .sep{background:color-mix(in srgb,var(--chrome-ink) 30%,transparent)}
+:root[data-look="river"] .land{background:var(--band);background-blend-mode:var(--band-blend);color:var(--chrome-ink)}
+:root[data-look="river"] .land .btn{background:var(--chrome-ink);color:var(--chrome)}
+:root[data-look="river"] .land .btn.ghost{background:transparent;color:var(--chrome-ink);box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--chrome-ink) 40%,transparent)}
+:root[data-look="river"]{--band:var(--chrome-tex),var(--chrome);--band-blend:normal;--band-shadow:0 1px 0 color-mix(in srgb,var(--gilt) 50%,transparent),0 6px 14px -6px rgba(20,8,2,.45)}
+:root[data-look="river"] #bar .badge{background:var(--gilt);color:#1A0F08}
+:root[data-look="river"] #hbar{background:color-mix(in srgb,var(--chrome) 70%,#000)}
+:root[data-look="river"] #hbar .fill{background:var(--buoy)}
+:root[data-look="river"] .cp{border-style:solid;border-color:var(--rule)}
+:root[data-look="river"] .leg .n{border-color:var(--buoy);color:var(--buoy)}
+:root[data-look="river"] p.hp.first::first-letter{color:var(--buoy);font-size:3.6em;line-height:.82;padding:.06em .1em 0 0}
+:root[data-look="river"] .home{background:var(--buoy);color:var(--sheet)}
+
+/* between sections: the Look's ornament between two gilt rules */
+:root[data-look="river"] .leg .orn{color:transparent;font-size:0;gap:0;background:url("art/ornaments/wave-sun.svg") center/46px 43px no-repeat;height:43px}
+:root[data-look="river"] .leg .orn::before{margin-right:31px}
+:root[data-look="river"] .leg .orn::after{margin-left:31px}
+:root[data-look="river"] .leg .orn::before,:root[data-look="river"] .leg .orn::after{height:3px;background:none;border-block:1px solid color-mix(in srgb,var(--sea) 75%,transparent)}
+:root[data-look="river"] .hero{position:relative}
+:root[data-look="river"] .hero::after{content:"";position:absolute;right:-.4rem;top:-.6rem;width:44px;height:55px;background:url("art/ornaments/lily.svg") center/contain no-repeat;opacity:.85;pointer-events:none}
+/* the end of the text */
+:root[data-look="river"] .land::after{content:"";position:absolute;right:1.2rem;top:1rem;width:46px;height:70px;background:url("art/ornaments/thien-mu-tower.svg") center/auto 86% no-repeat;background-color:var(--plate);border-radius:10px}
+:root[data-look="river"] .land .acts{margin-top:.2rem}
+/* the shelf's top: the Look's ornament at the right of the title */
+:root[data-look="river"] .sh-hero{position:relative}
+:root[data-look="river"] .sh-hero::after{content:"";position:absolute;right:0;bottom:-.2rem;width:54px;height:68px;background:url("art/ornaments/lily.svg") center/contain no-repeat;opacity:.85;pointer-events:none;}
+/* the reading ribbon: Momo's peach, hung from the progress line and on the rail. Under the bar it keeps the app's own size
+   and hit area (it is the scrubber's handle there), so only the art changes */
+:root[data-look="river"] .bookmark use{display:none}
+:root[data-look="river"] svg.bookmark{background:url("art/ornaments/bookmark-peach.svg") center/contain no-repeat}
+:root[data-look="river"] #rail .bookmark{width:22px;height:60px;margin:-6px 0 0 -11px}
+/* a peach for every checkpoint reached; the stations on the rail */
+:root[data-look="river"] .cp .dot{background:url("art/ornaments/checkpoint-flag.svg") center/18px 23px no-repeat;color:transparent;border-color:transparent}
+:root[data-look="river"] .cp.reached .dot{background-color:transparent;transform:none}
+:root[data-look="river"] .cp.reached{border-color:color-mix(in srgb,var(--gilt) 70%,transparent);box-shadow:inset 0 0 0 3px var(--sheet),inset 0 0 0 4px color-mix(in srgb,var(--gilt) 45%,transparent)}
+:root[data-look="river"] #rail .wp::before{left:3px;top:1px;width:16px;height:20px;transform:none;border:0;border-radius:0;background:url("art/ornaments/checkpoint-flag.svg") center/contain no-repeat;opacity:.38}
+:root[data-look="river"] #rail .wp.done::before{background-color:transparent;opacity:1}
+:root[data-look="river"] #rail .wp:hover::before{transform:scale(1.25)}
+/* bookends on every open shelf: the horse at the left end, the pig at the right (Momo and Mom are Horses, Dad a Pig) */
+:root[data-look="river"] .shelf-row:not(.shut) .books::before,:root[data-look="river"] .shelf-row:not(.shut) .books::after{content:"";flex:none;align-self:flex-end;height:62px;background:url("art/ornaments/bookends-horse-pig.svg") no-repeat;background-size:auto 100%;margin-bottom:-1px;scroll-snap-align:start;filter:var(--lift)}
+:root[data-look="river"] .shelf-row:not(.shut) .books::before{width:39px;background-position:left bottom}
+:root[data-look="river"] .shelf-row:not(.shut) .books::after{width:36px;background-position:right bottom}
+:root[data-look="river"] .shelf-row.bare .books{align-items:flex-end;justify-content:space-between;min-height:62px}
+:root[data-look="river"] .shelf-row.bare .sl-hint{margin:0 auto;align-self:center}
+:root[data-look="river"] .shelf-label::after{content:"";width:20px;height:24px;margin-left:.5rem;background:url("art/ornaments/lily.svg") center/contain no-repeat;opacity:.9;align-self:center;flex:none}
+/* the note editor: the quill and inkpot beside Done */
+:root[data-look="river"] #noteBox{border-color:color-mix(in srgb,var(--gilt) 70%,var(--rule));box-shadow:inset 0 0 0 4px var(--sheet),inset 0 0 0 5px color-mix(in srgb,var(--gilt) 45%,transparent),0 14px 40px rgba(40,24,12,.3)}
+:root[data-look="river"] #noteBox.sheet{box-shadow:inset 0 0 0 4px var(--sheet),inset 0 0 0 5px color-mix(in srgb,var(--gilt) 45%,transparent),0 0 0 100vmax rgba(30,20,10,.38)}
+:root[data-look="river"] #noteQuote{border-left-color:var(--buoy)}
+:root[data-look="river"] #noteBox .row::before{content:"";order:1;flex:none;width:42px;height:64px;margin-bottom:-6px;background:url("art/ornaments/quill-inkpot.svg") center bottom/contain no-repeat}
+:root[data-look="river"] #noteBox .fmt{order:0}
+:root[data-look="river"] #noteBox .btn{order:2}
+:root[data-look="river"] #noteBox .btn{background:var(--sea);color:var(--sheet)}
+
+/* the Perfume River runs under every board */
+:root[data-look="river"] .plank::before{content:"";position:absolute;left:0;right:0;top:calc(100% + 1px);height:12px;background:var(--river-img) 0 0/48px 12px repeat-x;pointer-events:none}
+:root[data-look="river"] .shelf-row{margin-bottom:3rem}
+:root[data-look="river"] .land{background:var(--river-land) 0 calc(100% - 10px)/48px 12px repeat-x,var(--band);background-blend-mode:normal,var(--band-blend)}
+
+:root[data-look="river"] .empty-shelf{border:1.5px solid color-mix(in srgb,var(--gilt) 60%,var(--rule));box-shadow:inset 0 0 0 5px var(--sheet),inset 0 0 0 6px color-mix(in srgb,var(--gilt) 40%,transparent);padding-bottom:2.2rem}
+:root[data-look="river"] .empty-shelf img{display:none}
+:root[data-look="river"] .empty-shelf::before{content:"";display:block;height:64px;margin:0 auto .6rem;background:url("art/ornaments/wave-sun.svg") center/contain no-repeat}
+:root[data-look="river"] .empty-shelf::after{content:"";display:block;width:240px;max-width:80%;height:92px;margin:1.6rem auto -2.2rem;background:url("art/ornaments/bookends-horse-pig.svg") center calc(100% - 7px)/auto 84px no-repeat,linear-gradient(var(--plank),var(--plank)) 0 100%/100% 8px no-repeat;filter:var(--lift)}
+:root[data-look="river"] .empty-shelf>.btn{margin-bottom:0}
 /* end looks */
 
 /* Settings → Look: a grid of cards, each a small shelf drawn in its own Look. Hand-written, outside the generated block:
@@ -1109,6 +1286,11 @@ body.focus .hp.ls-block{opacity:1}
 .lk-grid.n .lk[data-look="ukiyoe"]{--paper:#121826;--sheet:#1E232F;--ink:#EAE3D2;--muted:#A9A69E;--sea:#9CB9DE;--buoy:#EF7F64;--rule:#363532;--wave:#5E543F;--plank:#2E2924;--chrome:#13284A;--gilt:#C8A862}
 .lk[data-look="scroll"]{--paper:#EBDAB3;--sheet:#F6EEDD;--ink:#2A1C10;--muted:#645541;--sea:#2A4A7E;--buoy:#A3261B;--rule:#D6BB81;--wave:#C9A761;--plank:#5A3A22;--chrome:#E2CB9C;--gilt:#B4882F}
 .lk-grid.n .lk[data-look="scroll"]{--paper:#1F1812;--sheet:#2B231C;--ink:#F2E4C4;--muted:#B3A78F;--sea:#A3B9E2;--buoy:#E98C6C;--rule:#40321D;--wave:#644F2A;--plank:#3A2416;--chrome:#3B2E20;--gilt:#C49B4B}
+.lk[data-look="lotus"]{--paper:#EBD7BA;--sheet:#F6EDE0;--ink:#2A1B12;--muted:#645344;--sea:#2F5A3A;--buoy:#8E2B22;--rule:#DCC08E;--wave:#D3B171;--plank:#4B2C19;--chrome:#753322;--gilt:#C49A45}
+.lk-grid.n .lk[data-look="lotus"]{--paper:#2A2017;--sheet:#352B22;--ink:#F6ECD8;--muted:#B9AF9E;--sea:#A9CBA2;--buoy:#E8967E;--rule:#473620;--wave:#664F2A;--plank:#3A2416;--chrome:#4A1E14;--gilt:#B98F45}
+.lk[data-look="river"]{--paper:#EFDFC6;--sheet:#F8F1E5;--ink:#1D2626;--muted:#5C5E56;--sea:#255650;--buoy:#6A3468;--rule:#D4BC91;--wave:#C4A76F;--plank:#3E3A30;--chrome:#D9CDB2;--gilt:#A9843A}
+.lk-grid.n .lk[data-look="river"]{--paper:#1C2224;--sheet:#282D2E;--ink:#F3EEE2;--muted:#B3B1A9;--sea:#97C8BD;--buoy:#CFA6D4;--rule:#3E3C2E;--wave:#635839;--plank:#2E2924;--chrome:#2B261B;--gilt:#C4A256}
+.lk[data-look="lotus"]{--display:"Cormorant Garamond","EB Garamond",Georgia,serif}
 .lk[data-look="leather"],.lk[data-look="scroll"]{--display:"IM Fell English","EB Garamond",Georgia,serif}
 .lk[data-look="ukiyoe"]{--display:"Zen Old Mincho","Hiragino Mincho ProN","Yu Mincho","EB Garamond",Georgia,serif}
 .lk-pic{position:relative;height:84px;border-radius:9px;overflow:hidden;background:var(--paper);display:block;box-shadow:inset 0 0 0 1px rgba(0,0,0,.12)}

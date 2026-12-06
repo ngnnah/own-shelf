@@ -72,10 +72,10 @@ function savePrefs(){ls.set('prefs',prefs);}
 if(!prefs.byShelf){prefs.byShelf=1;prefs.group='shelf';if(prefs.view==='list'){prefs.sort='shelf';prefs.dir=1;}savePrefs();}
 // Looks (design/themes-lab.html; styles.css scopes each by data-look on <html>), per device in prefs.look. The Theme
 // button switches day and night within the Look. Each loads its heading font only when chosen.
-const LOOKS={classic:{name:'Classic'},leather:{name:'Leather & vellum',font:'IM+Fell+English:ital@0;1'},ukiyoe:{name:'Ukiyo-e',font:'Zen+Old+Mincho:wght@400;500;600;700;900'},scroll:{name:'Scroll',font:'IM+Fell+English:ital@0;1'}};
+const LOOKS={classic:{name:'Classic'},leather:{name:'Leather & vellum',font:'IM+Fell+English:ital@0;1'},ukiyoe:{name:'Ukiyo-e',font:'Zen+Old+Mincho:wght@400;500;600;700;900'},scroll:{name:'Scroll',font:'IM+Fell+English:ital@0;1'},lotus:{name:'Lotus & peach',font:'Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500'},river:{name:'Perfume River'}};
 const LOOK_DEFAULT='leather';
 const lookOf=()=>LOOKS[prefs.look]?prefs.look:LOOK_DEFAULT;
-const LOOK_BLURB={classic:'Library green',leather:'Navy leather, gilt',ukiyoe:'Washi and indigo',scroll:'Parchment, curled edges'};
+const LOOK_BLURB={classic:'Library green',leather:'Navy leather, gilt',ukiyoe:'Washi and indigo',scroll:'Parchment, curled edges',lotus:'Peach leather, lotus paper',river:'Huế, waves and a tower'};
 // Settings → Look cards: one radio per Look; the grid's .n is night, so each card draws its Look in the mode on screen
 function markLookCards(look){
   const g=document.getElementById('sLook');if(!g) return;
