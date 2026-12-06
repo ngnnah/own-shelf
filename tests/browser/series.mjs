@@ -1,5 +1,6 @@
 // Next and Previous between the books of a shelf that reads as a series: chapter numbers sort numerically (2 before 10),
-// books without a number go in front or behind by when they were added, the links at the end of a book and the
+// books without a number keep their place against the series as the shelf shows them (newest first), a shelf with
+// two numbered novels keeps each apart, the links at the end of a book and the
 // "Shelf · 2 of 5" line at the top, none on an ordinary shelf's top, none in Unsorted, the address bar, Back.
 // Usage: node tests/browser/series.mjs [repo dir]. Screenshots: tests/browser/out/series-*.png (390 px, day and night).
 import {start,enterLocalMode,addMarkdown,sleep} from './lib.mjs';
@@ -23,16 +24,19 @@ const idOf=title=>page.$eval(`.cover[aria-label^="${title}"]`,c=>c.dataset.open)
 
 await t.run(async()=>{
   await enterLocalMode(t,must);
-  // Fantasy holds a novel in chapters, added out of order, "Illustrations" first and "Afterword" last
+  // Fantasy holds a novel in chapters, added out of order; as a restore sets them, "Afterword" is added first and
+  // "Illustrations" last, so the shelf (newest first) shows Illustrations in front and Afterword behind
   const P='Love Unseen · ';
-  const titles=['Illustrations',P+'1. First Meeting',P+'10. The Storm',P+'2. The Letter',P+'11. Home Again',P+'3. A Wager','Afterword'];
+  const titles=['Afterword',P+'1. First Meeting',P+'10. The Storm',P+'2. The Letter',P+'11. Home Again',P+'3. A Wager','Illustrations'];
   for(const x of titles) await add(x,'fantasy');
   // an ordinary shelf, no numbers; Unsorted: one numbered book
   await add('Atlas of Winds','travel');await add('Harbour Notes','travel');
   await add('Stray · 1. Alone');
+  // History holds two numbered novels, added interleaved: each keeps its own order
+  for(const x of ['Alice · 2. The Pool of Tears','Pride · Chapter 2: The Visit','Alice · 1. Down the Rabbit-Hole','Pride · Chapter 1: Netherfield','Pride · Chapter 3: The Ball']) await add(x,'history');
   await home();
 
-  // the first book: no Previous. Illustrations was added first, so it opens the series
+  // the first book: no Previous. Illustrations sits in front of the chapters on the shelf, so it opens the series
   await open('Illustrations');await toEnd();
   ok('the first book has Next only',JSON.stringify(await links())==='["1. First Meeting →"]');
   ok('the top line counts it 1 of 7',(await top())==='‹Fantasy · 1 of 7›');
@@ -76,6 +80,13 @@ await t.run(async()=>{
   for(const w of [375,320]){await page.setViewport({width:w,height:844,deviceScaleFactor:2});await toEnd();await sleep(150);
     ok(`no sideways scroll at ${w} px`,await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));}
   await page.setViewport({width:390,height:844,deviceScaleFactor:2});
+
+  // two novels on one shelf: each book reads in its own series, its words kept ("Chapter 2: …")
+  await open('Pride · Chapter 2: The Visit');await toEnd();
+  ok('two novels on one shelf: a Pride chapter links to Pride\'s, in number order',JSON.stringify(await links())==='["← Chapter 1: Netherfield","Chapter 3: The Ball →"]');
+  ok('…and counts only Pride\'s',(await top())==='‹History · 2 of 3›');
+  await open('Alice · 1. Down the Rabbit-Hole');await toEnd();
+  ok('an Alice chapter links to Alice\'s',JSON.stringify(await links())==='["2. The Pool of Tears →"]');
 
   // an ordinary shelf: the shelf's own order (newest first), links at the end, no line at the top
   await open('Harbour Notes');await toEnd();

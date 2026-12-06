@@ -817,28 +817,31 @@ function blockHTML(b,first,plain){
 function listMark(b,depth){return b.list==='ol'?(b.num||1)+'.':(depth%2?'◦':'•');}
 /* Series: books on one shelf that read in order, such as a novel split into chapters. A title with a chapter number
    ("Love Unseen · 2. The Letter") sorts by it, so 2 comes before 10; two or more books on a shelf sharing the text before
-   the number make the series. Books on the shelf without a number go in front when added before the first chapter, else
-   at the back (an "Illustrations" imported first, an "Afterword" last). A shelf with no such series keeps its own order,
-   newest added first. Unsorted has none. */
+   the number make a series, and a numbered book reads in its own series (a shelf holding two novels keeps them apart).
+   Books on the shelf without a number keep their place against the series as the shelf shows them (newest added
+   first): before its first chapter there, or after its last (an "Illustrations" in front, an "Afterword" behind). A
+   shelf with no series keeps its own order, newest added first. Unsorted has none. */
 const chapNum=t=>{const m=/^(.*?)\b(\d{1,4})[.):]\s+\S/.exec(t||'');return m?{n:+m[2],pre:m[1].trim()}:null;};
 function seriesOf(id){
   const m=META.find(x=>x.id===id);if(!m) return null;
   const sh=shelfOf(m);if(!sh) return null;
-  const l=META.filter(x=>shelfOf(x)===sh);
+  const l=META.filter(x=>shelfOf(x)===sh).sort((a,b)=>b.added-a.added); // the shelf's own order
   const groups=new Map();l.forEach(x=>{const c=chapNum(x.title);if(c) groups.set(c.pre,[...(groups.get(c.pre)||[]),{x,n:c.n}]);});
-  const best=[...groups.values()].filter(g=>g.length>=2).sort((a,b)=>b.length-a.length)[0];
-  let order,series=false,pre='';
+  const all=[...groups.values()].filter(g=>g.length>=2),inSeries=new Set(all.flatMap(g=>g.map(e=>e.x.id)));
+  const best=all.find(g=>g.some(e=>e.x.id===id))||all.sort((a,b)=>b.length-a.length)[0]; // its own series, else the biggest
+  let order=l,series=false,pre='';
   if(best){
     series=true;pre=chapNum(best[0].x.title).pre;
-    const ids=new Set(best.map(g=>g.x.id)),first=Math.min(...best.map(g=>g.x.added));
-    const rest=l.filter(x=>!ids.has(x.id)).sort((a,b)=>a.added-b.added);
-    order=[...rest.filter(x=>x.added<first),...best.sort((a,b)=>a.n-b.n||a.x.added-b.x.added).map(g=>g.x),...rest.filter(x=>x.added>=first)];
-  } else order=l.sort((a,b)=>b.added-a.added);
+    const at=new Map(l.map((x,i)=>[x.id,i])),first=Math.min(...best.map(g=>at.get(g.x.id)));
+    const rest=l.filter(x=>!inSeries.has(x.id));
+    order=[...rest.filter(x=>at.get(x.id)<first),...best.slice().sort((a,b)=>a.n-b.n||b.x.added-a.x.added).map(g=>g.x),...rest.filter(x=>at.get(x.id)>first)];
+  }
   const i=order.findIndex(x=>x.id===id);if(i<0||order.length<2) return null;
   return {series,pre,name:shelfName(sh),pos:i+1,total:order.length,prev:order[i-1]||null,next:order[i+1]||null};
 }
-// a book's title in a link, without the "Love Unseen ·" the numbered books share
-const seqTitle=(pre,t)=>pre&&t.startsWith(pre+' ')&&t.length>pre.length+1?t.slice(pre.length+1):t;
+// a book's title in a link, without the shared text before the number up to its last separator ("Love Unseen · "; for
+// "Pride · Chapter 2: …" only "Pride · ", so "Chapter 2: …" stays whole)
+const seqTitle=(pre,t)=>{const p=pre.replace(/[^·:|–—-]*$/,'').trim();return p&&t.startsWith(p+' ')&&t.length>p.length+1?t.slice(p.length+1):t;};
 function seriesHTML(){
   const sr=seriesOf(DOC.id);if(!sr) return {top:'',end:''};
   const a=(b,cls,txt)=>`<a class="btn ghost ${cls}" href="${esc(appUrl('book',b.id))}" data-seq="${esc(b.id)}">${txt}</a>`;
