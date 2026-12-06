@@ -9,6 +9,8 @@
 //                   across paragraphs, a recolour inside one, notes joined, Note, keys 1–4, the pull quote,
 //                   "Joined N highlights · Undo", a sorted Coral highlight keeping its id (To sort, its fact card)
 //   deletes.mjs     deletes that lose highlights or notes ask for "yes"
+//   series.mjs      Next and Previous between a shelf's books that read as a series (chapter numbers sort numerically, the
+//                   unnumbered in front or behind), at the end of a book and in a line at the top; none in Unsorted
 //   trash.mjs       the Trash: removed books, highlights and notes, restore, delete forever, the 30-day purge
 //   undo.mjs        "Moved to Trash · Undo" after every delete: Undo per kind, the toast's lifetime, hover and focus,
 //                   a second delete, Escape, none after Delete forever or Empty Trash
@@ -42,8 +44,12 @@
 //                   ink on the highlight tints; screenshots beside the themes lab's mocks
 //   commonplace.mjs the Notebook's Commonplace tab: your own entries by month, #tag topics and search, the entry sheet
 //                   and its save rules, Paste, Markdown cards, Show more, delete, the Trash and Undo, a backup round trip
-//   fastscroll.mjs  the fast-scroll handle under 1180 px: shown while scrolling, dragged by finger or mouse to any part
-//                   with the section and percentage beside it, the position saved, none at 1280 px or for short texts
+//   swipe.mjs       swipe actions on Commonplace cards: a touch swipe left shows Copy, Share and Delete, a long swipe deletes with
+//                   Undo, a vertical scroll and a tap are unchanged, another card closes the open one, the ⋯ button for a
+//                   mouse and Tab; no sideways scroll at 390, 375 and 320 px; screenshots
+//   fastscroll.mjs  the scrubber under the reader's bar below 1180 px: the ribbon dragged by finger or mouse, a tap on
+//                   the track jumping, the section and percentage under it, section marks, keys and its aria value,
+//                   the inert edges, Focus mode folding it, every Look day and night; no right-edge handle anywhere
 //   wordcard.mjs    the richer word card (lookups mocked): synonyms, antonyms and the dictionary's examples on saving,
 //                   editing, meanings' line breaks, Study backs, older words filled once when shown, saving offline,
 //                   fact cards never looked up; no pictures (Wikipedia never asked, a pasted one not taken), and a card
@@ -135,7 +141,7 @@ import {fileURLToPath} from 'node:url';
 import {launch,quit} from './lib.mjs';
 
 const here=dirname(fileURLToPath(import.meta.url));
-const files=['smoke.mjs','notebook.mjs','search.mjs','notefilter.mjs','join.mjs','deletes.mjs','trash.mjs','undo.mjs','length.mjs','finish.mjs','shelf.mjs','shelves.mjs','grid.mjs','kindle.mjs','words.mjs','wordbox.mjs','notesheet.mjs','wordsheet.mjs','fastscroll.mjs','wordcard.mjs','study.mjs','progress.mjs','sort.mjs','migrate.mjs','linkimport.mjs','paste.mjs','setup.mjs','colours.mjs','signin.mjs','dialogs.mjs','overflow.mjs','listen.mjs','looks.mjs','commonplace.mjs','links.mjs','libsearch.mjs','pictures.mjs','bookplates.mjs','trashbin.mjs'];
+const files=['smoke.mjs','notebook.mjs','search.mjs','notefilter.mjs','join.mjs','deletes.mjs','trash.mjs','undo.mjs','length.mjs','finish.mjs','shelf.mjs','shelves.mjs','grid.mjs','kindle.mjs','words.mjs','wordbox.mjs','notesheet.mjs','wordsheet.mjs','fastscroll.mjs','wordcard.mjs','study.mjs','progress.mjs','sort.mjs','migrate.mjs','linkimport.mjs','paste.mjs','setup.mjs','colours.mjs','signin.mjs','dialogs.mjs','overflow.mjs','listen.mjs','looks.mjs','commonplace.mjs','links.mjs','libsearch.mjs','pictures.mjs','bookplates.mjs','series.mjs','swipe.mjs','trashbin.mjs'];
 const jobs=Math.max(1,Math.floor(Number(process.env.TEST_JOBS))||4),live=jobs===1;
 const timesFile=join(here,'times.json'); // committed, so GitHub's shards balance too
 let last={};try{last=JSON.parse(readFileSync(timesFile,'utf8'));}catch{}

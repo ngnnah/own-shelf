@@ -28,7 +28,8 @@ Select text to open the toolbar.
 - **Word.** Select a word to save it with its sentence and see its meaning.
 - **Listen.** Tap Listen in the reader bar to hear the page read aloud. Pause and Resume sit in the same place.
 - **Search** inside a book from the reader bar.
-- **Fast-scroll handle.** Drag the handle at the edge to jump through a long text.
+- **Move through a long text.** On a phone or a narrow window, the red bookmark under the reader bar is a handle: drag it left or right, or tap anywhere along its track, and the section and the percentage show as you go. A diamond marks each section. In Focus mode it folds back to a thin line. On a wide screen, the line of sections on the left does this job.
+- **Next and Previous.** A novel split into chapters on one shelf (titles like "Love Unseen · 2. The Letter") reads in number order: the end of each chapter links to the one before and after, and a small ‹ › line under the title shows where you are.
 
 ## After reading: the Notebook
 

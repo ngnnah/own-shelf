@@ -120,7 +120,7 @@ function show(view){
   $('#shelf').classList.toggle('hidden',view!=='shelf');
   $('#notebook').classList.toggle('hidden',view!=='notebook');
   $('#study').classList.toggle('hidden',view!=='study');
-  ['#bar','#rail','#scrub','#reader'].forEach(s=>$(s).classList.toggle('hidden',view!=='reader'));
+  ['#bar','#rail','#reader'].forEach(s=>$(s).classList.toggle('hidden',view!=='reader'));
   hideTool();closeDrawers();lsStop(); // leaving the reader, opening another book or signing out stops Listen
   if(view!=='shelf'){endPick();binMenuClose();} // select mode and the bin's menu end with the shelf
 }
@@ -917,6 +917,39 @@ function blockHTML(b,first,plain){
   return `<p class="hp${first&&b.text.length>140&&/^[A-Za-z"“]/.test(b.text)?' first':''}" ${pid}>${inlineHTML(b,plain)}</p>`;
 }
 function listMark(b,depth){return b.list==='ol'?(b.num||1)+'.':(depth%2?'◦':'•');}
+/* Series: books on one shelf that read in order, such as a novel split into chapters. A title with a chapter number
+   ("Love Unseen · 2. The Letter") sorts by it, so 2 comes before 10; two or more books on a shelf sharing the text before
+   the number make the series. Books on the shelf without a number go in front when added before the first chapter, else
+   at the back (an "Illustrations" imported first, an "Afterword" last). A shelf with no such series keeps its own order,
+   newest added first. Unsorted has none. */
+const chapNum=t=>{const m=/^(.*?)\b(\d{1,4})[.):]\s+\S/.exec(t||'');return m?{n:+m[2],pre:m[1].trim()}:null;};
+function seriesOf(id){
+  const m=META.find(x=>x.id===id);if(!m) return null;
+  const sh=shelfOf(m);if(!sh) return null;
+  const l=META.filter(x=>shelfOf(x)===sh);
+  const groups=new Map();l.forEach(x=>{const c=chapNum(x.title);if(c) groups.set(c.pre,[...(groups.get(c.pre)||[]),{x,n:c.n}]);});
+  const best=[...groups.values()].filter(g=>g.length>=2).sort((a,b)=>b.length-a.length)[0];
+  let order,series=false,pre='';
+  if(best){
+    series=true;pre=chapNum(best[0].x.title).pre;
+    const ids=new Set(best.map(g=>g.x.id)),first=Math.min(...best.map(g=>g.x.added));
+    const rest=l.filter(x=>!ids.has(x.id)).sort((a,b)=>a.added-b.added);
+    order=[...rest.filter(x=>x.added<first),...best.sort((a,b)=>a.n-b.n||a.x.added-b.x.added).map(g=>g.x),...rest.filter(x=>x.added>=first)];
+  } else order=l.sort((a,b)=>b.added-a.added);
+  const i=order.findIndex(x=>x.id===id);if(i<0||order.length<2) return null;
+  return {series,pre,name:shelfName(sh),pos:i+1,total:order.length,prev:order[i-1]||null,next:order[i+1]||null};
+}
+// a book's title in a link, without the "Love Unseen ·" the numbered books share
+const seqTitle=(pre,t)=>pre&&t.startsWith(pre+' ')&&t.length>pre.length+1?t.slice(pre.length+1):t;
+function seriesHTML(){
+  const sr=seriesOf(DOC.id);if(!sr) return {top:'',end:''};
+  const a=(b,cls,txt)=>`<a class="btn ghost ${cls}" href="${esc(appUrl('book',b.id))}" data-seq="${esc(b.id)}">${txt}</a>`;
+  const t=b=>esc(seqTitle(sr.pre,b.title));
+  return {
+    top:sr.series?`<p class="seriesline">${sr.prev?`<a href="${esc(appUrl('book',sr.prev.id))}" data-seq="${esc(sr.prev.id)}" aria-label="Previous: ${esc(seqTitle(sr.pre,sr.prev.title))}">‹</a>`:'<span class="off">‹</span>'}<span>${esc(sr.name)} · ${sr.pos} of ${sr.total}</span>${sr.next?`<a href="${esc(appUrl('book',sr.next.id))}" data-seq="${esc(sr.next.id)}" aria-label="Next: ${esc(seqTitle(sr.pre,sr.next.title))}">›</a>`:'<span class="off">›</span>'}</p>`:'',
+    end:`<nav class="seq" aria-label="${esc(sr.name)}">${sr.prev?a(sr.prev,'prev',`<span aria-hidden="true">←</span> ${t(sr.prev)}`):'<span></span>'}${sr.next?a(sr.next,'next',`${t(sr.next)} <span aria-hidden="true">→</span>`):'<span></span>'}</nav>`};
+}
+document.addEventListener('click',e=>{const a=e.target.closest('a[data-seq]');if(!a||e.metaKey||e.ctrlKey||e.shiftKey||e.button) return;e.preventDefault();(async()=>{if(DOC){ST.pos=scrollY;await saveState(true);}openBook(a.dataset.seq);})();}); // this book's place is kept first, as leaving for the shelf does
 function buildReader(){
   const col=$('#col');blockIndex={};order={};secOf={};picIndex={};
   const S=DOC.sections,N=S.length,mins=minsOf(DOC.words);
@@ -925,9 +958,10 @@ function buildReader(){
   const tw=DOC.title.split(/\s+/),per=Math.ceil(tw.length/Math.min(3,tw.length)),lines=[];
   for(let i=0;i<tw.length;i+=per) lines.push(tw.slice(i,i+per).join(' '));
   const by=(DOC.author?'by '+esc(DOC.author):'')+(DOC.source?`<a href="${esc(DOC.source)}" target="_blank" rel="noopener noreferrer">Original ↗</a>`:'');
+  const sq=seriesHTML();
   let h=`<header class="hero"><h1${DOC.title.length>34?' class="long"':''} title="Edit details">${lines.map(l=>`<span class="ln">${esc(l)}</span>`).join('')}</h1>
     <p class="byline">${by}<button class="ed${by?'':' solo'}" aria-label="Edit details" title="Edit details">${PENCIL}</button></p>
-    <div class="log">${DOC.written?`<span>Written <b>${esc(DOC.written)}</b></span>`:''}<span><b>${DOC.words.toLocaleString()}</b> words</span><span><b>${mins}</b> min</span><span><b>${N}</b> section${N>1?'s':''}</span>${DOC.notes.length?`<span><b>${DOC.notes.length}</b> notes</span>`:''}</div>
+    <div class="log">${DOC.written?`<span>Written <b>${esc(DOC.written)}</b></span>`:''}<span><b>${DOC.words.toLocaleString()}</b> words</span><span><b>${mins}</b> min</span><span><b>${N}</b> section${N>1?'s':''}</span>${DOC.notes.length?`<span><b>${DOC.notes.length}</b> notes</span>`:''}</div>${sq.top}
     <div class="howto">Select text${DOC.blocks.some(b=>b.t==='img')?' or tap a picture':''} to highlight in ${PICKS.map(c=>`<span class="sw" style="background:var(--${c[0]}S)" title="${esc(meaning(c[0]))}"></span>`).join('')} · keys 1–${PICKS.length} work too</div>
     ${N>1?`<details class="toc-inline"${N<=12?' open':''}><summary>Contents · ${N} sections</summary><ol class="tocl">${tocItems()}</ol></details>`:''}</header>`;
   const pulls=pickPulls();let idx=0,wordsAfter=DOC.words;
@@ -963,7 +997,7 @@ function buildReader(){
     if(DOC.thanks) h+=`<p class="thanks">${esc(DOC.thanks)}</p>`;
     h+='</section>';
   }
-  h+=`<section class="land" id="land"><h2>The end.</h2><p id="landMsg"></p><div class="acts"><button class="btn" id="landCopy">Copy all highlights</button><button class="btn ghost" id="landOpen">Review them</button><button class="btn ghost" id="landExp">Export</button><button class="btn ghost" id="landShelf">Back to shelf</button></div></section>`;
+  h+=`<section class="land" id="land"><h2>The end.</h2><p id="landMsg"></p>${sq.end}<div class="acts"><button class="btn" id="landCopy">Copy all highlights</button><button class="btn ghost" id="landOpen">Review them</button><button class="btn ghost" id="landExp">Export</button><button class="btn ghost" id="landShelf">Back to shelf</button></div></section>`;
   col.innerHTML=h;
   col.querySelectorAll('.pull button').forEach(btn=>btn.onclick=()=>{const [pid,s,e]=btn.dataset.pq.split(':');addHighlight([{pid,s:+s,e:+e}],'sun','','Highlighted');});
   col.querySelectorAll('figure.fig img').forEach(im=>{im.onerror=()=>{const f=im.closest('figure');f.innerHTML=`<span class="imgfail">This image can't load here${/^https?:/.test(im.src)?` · <a href="${esc(im.src)}" target="_blank" rel="noopener noreferrer">open it</a>`:''}</span>`;};});
@@ -1016,12 +1050,17 @@ function observeCheckpoints(){
   document.querySelectorAll('.cp').forEach(c=>cpObs.observe(c));cpObs.observe($('#land'));
 }
 
-/* rail + scroll. The rail is a straight spine drawn in index.html and centred by CSS; JS only sets each mark's top */
+/* rail + scroll. The rail is a straight spine drawn in index.html and centred by CSS; JS only sets each mark's top.
+   A section starts 20 px above where a jump to it puts its heading (scroll-padding-top, taller under the scrubber). */
 let legPos=[],curSec=0,lastH=0,ticking=false;
+const hbar=$('#hbar');
 function layoutRail(){
-  const total=Math.max(1,document.documentElement.scrollHeight-innerHeight);
-  legPos=[...document.querySelectorAll('.leg')].map(l=>({i:+l.dataset.sec,y:l.getBoundingClientRect().top+scrollY-110}));
+  const total=Math.max(1,document.documentElement.scrollHeight-innerHeight),off=(parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop)||90)+20;
+  legPos=[...document.querySelectorAll('.leg')].map(l=>({i:+l.dataset.sec,y:l.getBoundingClientRect().top+scrollY-off}));
   $('#wps').innerHTML=legPos.map(l=>{const p=Math.min(1,Math.max(0,l.y/total));return `<button class="wp" style="top:${p*100}%" data-go="${l.i}" aria-label="Section ${l.i+1}"><span class="tip">${l.i+1}. ${esc(DOC.sections[l.i].title)}</span></button>`;}).join('');
+  // the scrubber's section marks, thinned so two are never closer than 10 px on a phone's track
+  let last=-1;const tw=Math.max(1,innerWidth-44);
+  hbar.querySelector('.ticks').innerHTML=legPos.map(l=>{const p=Math.min(1,l.y/total);if(p<=0||(p-last)*tw<10) return '';last=p;return `<i style="--t:${p.toFixed(4)}" data-t="${p.toFixed(4)}"></i>`;}).join('');
 }
 const secAt=y=>{let i=0;legPos.forEach(l=>{if(y>=l.y-5)i=l.i;});return i;}; // the section at scroll position y
 function onScroll(){
@@ -1030,8 +1069,8 @@ function onScroll(){
   const p=Math.min(1,Math.max(0,scrollY/Math.max(1,H-innerHeight)));
   $('#routeFg').setAttribute('stroke-dasharray',`${(p*1000).toFixed(1)} 1000`);
   $('#railMark').style.top=(p*100)+'%';
-  $('#hbar .fill').style.width=(p*100)+'%';$('#hbar .bookmark').style.left=`clamp(8px,${p*100}%,calc(100% - 8px))`;
   curSec=secAt(scrollY);
+  trackAt(p);
   document.querySelectorAll('#wps .wp').forEach((w,i)=>w.classList.toggle('done',ST.done.includes(i)||!!ST.finished||(legPos[i]&&scrollY>=legPos[i].y+5&&i<curSec)));
   if(p>(ST.maxP||0)+0.004){ST.maxP=p;saveState();}
   if(document.body.classList.contains('focus')){
@@ -1041,38 +1080,74 @@ function onScroll(){
   }
   clearTimeout(onScroll.t);onScroll.t=setTimeout(()=>{if(DOC){ST.pos=scrollY;saveState();}},400);
 }
-addEventListener('scroll',()=>{if(!ticking){ticking=true;requestAnimationFrame(()=>{ticking=false;onScroll();showScrub();});}},{passive:true});
+addEventListener('scroll',()=>{if(!ticking){ticking=true;requestAnimationFrame(()=>{ticking=false;onScroll();});}},{passive:true});
 addEventListener('resize',()=>{lastH=0;onScroll();});
 
-/* fast scroll: where the rail isn't shown (under 1180 px, styles.css), a handle at the right edge shows while you scroll
-   a text over three screens long, and fades 1.5 s after. Dragging it moves through the whole text, with the section
-   and the percentage beside it. Its place always follows scrollY, so a jump saves the reading position like any scroll. */
-const scrub=$('#scrub'),thumb=$('#scrub .sc-thumb');let scDrag=null,scT;
-function showScrub(){
-  const room=document.documentElement.scrollHeight-innerHeight;
-  if(!DOC||room<innerHeight*2){scrub.classList.remove('on');return;}
-  thumb.style.top=`calc(${Math.min(1,Math.max(0,scrollY/room))} * (100% - ${thumb.offsetHeight}px))`;
-  scrub.classList.add('on');clearTimeout(scT);if(!scDrag) scT=setTimeout(()=>scrub.classList.remove('on'),1500);
+/* The scrubber: under 1180 px, where the rail isn't shown, and out of Focus mode, the bookmark under the bar is a handle
+   on a thin track (styles.css). Drag it, or tap the track to jump there, to move through the whole text, with
+   "N. Section · 42%" under it while you hold; with the track focused, the arrow keys move by a section (by a tenth in a
+   text of one section), Page Up and Down by a tenth, Home and End to either end. Its place always follows scrollY, so a
+   jump saves the reading position like any scroll. It replaces a handle at the right edge, which showed beside iOS's
+   own scroll indicator. */
+const trackMQ=matchMedia('(max-width:1179.98px)');let trDrag=null,trKb;
+const trackOn=()=>trackMQ.matches&&!document.body.classList.contains('focus');
+const trRoom=()=>Math.max(1,document.documentElement.scrollHeight-innerHeight);
+function trLabel(){
+  const i=secAt(scrollY),s=DOC.sections[i];
+  return (DOC.sections.length>1&&s?`${i+1}. ${s.title} · `:'')+Math.round(Math.min(1,scrollY/trRoom())*100)+'%';
 }
-function scrubTip(){
-  const room=Math.max(1,document.documentElement.scrollHeight-innerHeight),i=secAt(scrollY),s=DOC.sections[i];
-  $('#scrub .sc-tip').textContent=(DOC.sections.length>1&&s?`${i+1}. ${s.title} · `:'')+Math.round(Math.min(1,scrollY/room)*100)+'%';
+function syncTrack(){ // only a working scrubber is focusable and read out
+  const on=trackOn();hbar.tabIndex=on?0:-1;
+  if(on) hbar.removeAttribute('aria-hidden'); else{hbar.setAttribute('aria-hidden','true');if(document.activeElement===hbar) hbar.blur();}
 }
-thumb.addEventListener('pointerdown',e=>{
-  if(!DOC||e.button) return;
-  scDrag={id:e.pointerId,dy:e.clientY-thumb.getBoundingClientRect().top};
-  thumb.setPointerCapture(e.pointerId);scrub.classList.add('drag');clearTimeout(scT);scrubTip();e.preventDefault();
+function trackAt(p){
+  hbar.style.setProperty('--p',p.toFixed(5));
+  hbar.setAttribute('aria-valuenow',Math.round(p*100));hbar.setAttribute('aria-valuetext',trLabel());
+  if(!trackOn()) return;
+  const tw=hbar.clientWidth-16;
+  hbar.querySelector('.chev.l').classList.toggle('off',p*tw<30);hbar.querySelector('.chev.r').classList.toggle('off',(1-p)*tw<30);
+  hbar.querySelectorAll('.ticks i').forEach(t=>t.classList.toggle('done',+t.dataset.t<=p+1e-4));
+  if(trDrag||hbar.classList.contains('kb')) trTip();
+}
+function trTip(){ // the label under the ribbon, kept 8 px inside the screen
+  const t=hbar.querySelector('.tr-tip'),r=hbar.getBoundingClientRect();t.textContent=trLabel();
+  const x=8+(r.width-16)*Math.min(1,Math.max(0,scrollY/trRoom())),half=t.offsetWidth/2;
+  t.style.left=Math.max(half+8-r.left,Math.min(innerWidth-8-half-r.left,x))+'px';
+}
+function trGo(y){window.scrollTo(0,Math.max(0,Math.min(trRoom(),y)));onScroll();}
+function trMove(e){
+  const r=hbar.getBoundingClientRect();
+  trGo(Math.min(1,Math.max(0,(e.clientX-trDrag.dx-r.left-8)/Math.max(1,r.width-16)))*trRoom());
+}
+hbar.addEventListener('pointerdown',e=>{
+  const r=hbar.getBoundingClientRect();
+  if(!DOC||!trackOn()||e.button||e.clientX<r.left||e.clientX>r.right) return; // Chrome moves a touch near the track onto it
+  const x=r.left+8+(r.width-16)*Math.min(1,scrollY/trRoom());
+  // a press on the ribbon keeps it under the finger; anywhere else on the track jumps there first
+  trDrag={id:e.pointerId,dx:Math.abs(e.clientX-x)<=14?e.clientX-x:0};
+  hbar.setPointerCapture(e.pointerId);hbar.classList.add('drag');e.preventDefault();trMove(e);
 });
-thumb.addEventListener('pointermove',e=>{
-  if(!scDrag||e.pointerId!==scDrag.id) return;
-  const tr=scrub.getBoundingClientRect(),p=Math.min(1,Math.max(0,(e.clientY-scDrag.dy-tr.top)/Math.max(1,tr.height-thumb.offsetHeight)));
-  window.scrollTo(0,p*(document.documentElement.scrollHeight-innerHeight));scrubTip();
+hbar.addEventListener('pointermove',e=>{if(trDrag&&e.pointerId===trDrag.id) trMove(e);});
+const endTrack=()=>{if(!trDrag) return;trDrag=null;hbar.classList.remove('drag');};
+['pointerup','pointercancel','lostpointercapture'].forEach(n=>hbar.addEventListener(n,endTrack));
+hbar.addEventListener('keydown',e=>{
+  if(!DOC||!trackOn()) return;
+  const room=trRoom(),d={ArrowRight:1,ArrowDown:1,ArrowLeft:-1,ArrowUp:-1}[e.key];let y;
+  if(d&&legPos.length>1) y=d>0?(legPos.find(l=>l.y>scrollY+5)||{y:room}).y:([...legPos].reverse().find(l=>l.y<scrollY-5)||{y:0}).y;
+  else if(d) y=scrollY+d*room/10;
+  else if(e.key==='PageDown'||e.key==='PageUp') y=scrollY+(e.key==='PageDown'?1:-1)*room/10;
+  else if(e.key==='Home') y=0;
+  else if(e.key==='End') y=room;
+  else return;
+  e.preventDefault();hbar.classList.add('kb');trGo(y);trTip();
+  clearTimeout(trKb);trKb=setTimeout(()=>hbar.classList.remove('kb'),1500);
 });
-const endScrub=()=>{if(!scDrag) return;scDrag=null;scrub.classList.remove('drag');showScrub();};
-thumb.addEventListener('pointerup',endScrub);thumb.addEventListener('pointercancel',endScrub);
+hbar.addEventListener('blur',()=>{clearTimeout(trKb);hbar.classList.remove('kb');});
+trackMQ.addEventListener('change',()=>{syncTrack();lastH=0;if(DOC) onScroll();});
+syncTrack();
 
 /* bar actions */
-$('#bFocus').onclick=e=>{const on=document.body.classList.toggle('focus');e.currentTarget.setAttribute('aria-pressed',on);onScroll();};
+$('#bFocus').onclick=e=>{const on=document.body.classList.toggle('focus');e.currentTarget.setAttribute('aria-pressed',on);syncTrack();onScroll();};
 $('#bSize').onclick=()=>{prefs.size=(prefs.size+1)%SIZES.length;savePrefs();applyPrefs();lastH=0;onScroll();toast(['Smaller','Regular','Larger'][prefs.size]+' text');};
 $('#sLook').innerHTML=Object.entries(LOOKS).map(([k,l])=>`<button type="button" class="lk" role="radio" data-look="${k}" aria-checked="false"><span class="lk-pic" aria-hidden="true"><span class="lk-band"></span><span class="lk-t">Aa</span><span class="lk-books"><i></i><i></i><i></i></span><span class="lk-plank"></span></span><span class="lk-name">${l.name}</span><span class="lk-d">${LOOK_BLURB[k]}</span><span class="lk-tick" aria-hidden="true">✓</span></button>`).join('');
 markLookCards(lookOf());
@@ -2046,28 +2121,77 @@ function renderEntries(){
   const n=ENTRIES?ENTRIES.size:0,tp=new Set();
   if(n) ENTRIES.forEach(e=>tagsOf(e.text).forEach(t=>tp.add(t.key)));
   $('#cpStats').innerHTML=n?`<b>${n}</b> ${n===1?'entry':'entries'}${tp.size?` · <b>${tp.size}</b> ${tp.size===1?'topic':'topics'}`:''}`:'';
-  const box=$('#cpList');
+  const box=$('#cpList');cpOpen=null;
   if(!list.length){box.innerHTML=n?'<div class="empty">Nothing matches.</div>'
     :'<div class="empty">Your own notes, lessons and journals. Paste or type one; #tags make topics.</div>';return;}
   const shown=list.slice(0,CP.shown),groups=[];
   shown.forEach(e=>{const m=cpMonth(e.date),g=groups[groups.length-1];if(g&&g.m===m) g.l.push(e);else groups.push({m,l:[e]});});
   const total={};list.forEach(e=>{const m=cpMonth(e.date);total[m]=(total[m]||0)+1;});
   box.innerHTML=groups.map(g=>`<h3 class="cgh">${esc(g.m)}<small> · ${total[g.m]}</small></h3>`+g.l.map(e=>{
-    return `<article class="cp-card" data-id="${esc(e.id)}" tabindex="0"><div class="cp-day">${cpDay(e.date,{month:'short',day:'numeric'})}</div><div class="cp-text">${cpBody(e.text)}</div></article>`;}).join('')).join('')
+    return `<div class="cp-wrap" data-id="${esc(e.id)}"><div class="cp-acts" role="group" aria-label="Entry actions"><button class="cp-act copy" type="button" data-act="copy" aria-label="Copy entry">Copy</button>${navigator.share?'<button class="cp-act share" type="button" data-act="share" aria-label="Share entry">Share</button>':''}<button class="cp-act del" type="button" data-act="del" aria-label="Delete entry">Delete</button></div><article class="cp-card" data-id="${esc(e.id)}" tabindex="0"><div class="cp-head"><div class="cp-day">${cpDay(e.date,{month:'short',day:'numeric'})}</div><button class="cp-dots" type="button" aria-label="Entry actions" aria-expanded="false">⋯</button></div><div class="cp-text">${cpBody(e.text)}</div></article></div>`;}).join('')).join('')
     +(list.length>shown.length?`<button class="btn ghost cp-more-list" id="cpMoreList">Show more</button>`:'');
   box.querySelectorAll('.cp-text').forEach(t=>{
     cpTagify(t);
     if(t.scrollHeight>t.clientHeight+2){t.classList.add('clip');t.insertAdjacentHTML('afterend','<button class="cp-more" type="button">Show more</button>');}
   });
 }
-$('#cpList').onclick=e=>{
+// Swipe actions: a touch swipe left on a card slides it over Copy, Share (where navigator.share exists) and Delete, as in
+// Mail; a swipe past 55% of the card's width deletes. A mouse or the keyboard uses the ⋯ button instead. One card is open
+// at a time (cpOpen): a tap elsewhere, another card or Escape closes it. touch-action: pan-y leaves vertical scrolling to
+// the browser; the first 8 px decide whether a gesture is a swipe.
+let cpOpen=null,cpDrag=null,cpSwiped=0;
+function cpSlide(w,x,anim){const c=w.querySelector('.cp-card');c.style.transition=anim?'':'none';c.style.transform=x?`translateX(${x}px)`:'';w.style.setProperty('--dx',-x+'px');}
+function cpShut(except){if(cpOpen&&cpOpen!==except){const w=cpOpen;cpOpen=null;w.classList.remove('open');cpSlide(w,0,true);const d=w.querySelector('.cp-dots');if(d)d.setAttribute('aria-expanded','false');}}
+function cpReveal(w){cpShut(w);cpOpen=w;w.classList.add('open');cpSlide(w,-w.querySelector('.cp-acts').scrollWidth,true);w.querySelector('.cp-dots').setAttribute('aria-expanded','true');}
+const cpList=$('#cpList');
+document.addEventListener('pointerdown',e=>{if(cpOpen&&!e.target.closest('.cp-wrap')) cpShut();},true);
+cpList.addEventListener('pointerdown',e=>{
+  const w=e.target.closest('.cp-wrap');
+  if(cpOpen&&cpOpen!==w) cpShut(w);
+  if(!w||e.pointerType==='mouse'||e.target.closest('.cp-acts,.cp-dots')) return;
+  cpDrag={w,id:e.pointerId,x:e.clientX,y:e.clientY,on:false,from:w===cpOpen?-w.querySelector('.cp-acts').scrollWidth:0};
+});
+cpList.addEventListener('pointermove',e=>{
+  const d=cpDrag;if(!d||e.pointerId!==d.id) return;
+  const dx=e.clientX-d.x,dy=e.clientY-d.y;
+  if(!d.on){
+    if(Math.abs(dx)<8&&Math.abs(dy)<8) return;
+    if(Math.abs(dy)>=Math.abs(dx)){cpDrag=null;return;} // a vertical scroll stays a scroll
+    d.on=true;d.w.classList.add('open','drag');d.max=d.w.querySelector('.cp-card').offsetWidth;
+  }
+  d.at=Math.max(-d.max,Math.min(0,d.from+dx));cpSlide(d.w,d.at,false);
+});
+const cpEnd=e=>{
+  const d=cpDrag;if(!d||e.pointerId!==d.id) return;cpDrag=null;
+  if(!d.on) return;
+  cpSwiped=Date.now();d.w.classList.remove('drag');
+  const wide=d.w.querySelector('.cp-acts').scrollWidth,en=ENTRIES&&ENTRIES.get(d.w.dataset.id);
+  if(e.type==='pointerup'&&en&&d.at<-d.max*.55){cpOpen=null;deleteEntry(en);}
+  else if(e.type==='pointerup'&&d.at<-wide/2) cpReveal(d.w);
+  else{if(cpOpen===d.w) cpOpen=null;d.w.classList.remove('open');cpSlide(d.w,0,true);const b=d.w.querySelector('.cp-dots');b&&b.setAttribute('aria-expanded','false');}
+};
+cpList.addEventListener('pointerup',cpEnd);cpList.addEventListener('pointercancel',cpEnd);
+addEventListener('keydown',e=>{if(e.key==='Escape'&&cpOpen){const d=cpOpen.querySelector('.cp-dots');cpShut();if(d&&cpList.contains(document.activeElement)) d.focus();}},true);
+cpList.onclick=e=>{
+  const w=e.target.closest('.cp-wrap'),en=w&&ENTRIES&&ENTRIES.get(w.dataset.id);
+  const ab=e.target.closest('.cp-act');
+  if(ab&&en){
+    cpShut();
+    if(ab.dataset.act==='del') deleteEntry(en);
+    else if(ab.dataset.act==='copy') copyText(en.text,'Copied');
+    else navigator.share({text:en.text}).catch(()=>{});
+    return;
+  }
+  if(e.target.closest('.cp-dots')&&w){if(cpOpen===w) cpShut();else{cpReveal(w);const f=w.querySelector('.cp-act');f&&f.focus({preventScroll:true});}return;}
+  if(cpOpen&&w===cpOpen){cpShut();return;} // a tap on the open card closes it
+  if(Date.now()-cpSwiped<350) return;
   const tg=e.target.closest('.cp-tag');if(tg){cpPick(tg.dataset.tag);return;}
   const mb=e.target.closest('.cp-more');if(mb){const tx=mb.previousElementSibling;tx.classList.remove('clip');tx.classList.add('open');mb.remove();return;}
   if(e.target.closest('#cpMoreList')){CP.shown+=100;renderEntries();return;}
   if(e.target.closest('a')) return;
   const c=e.target.closest('.cp-card');if(c&&getSelection().isCollapsed&&ENTRIES.has(c.dataset.id)) openEntry(ENTRIES.get(c.dataset.id));
 };
-$('#cpList').onkeydown=e=>{if(e.key==='Enter'&&e.target.classList.contains('cp-card')&&ENTRIES.has(e.target.dataset.id)) openEntry(ENTRIES.get(e.target.dataset.id));};
+cpList.onkeydown=e=>{if(e.key==='Enter'&&e.target.classList.contains('cp-card')&&ENTRIES.has(e.target.dataset.id)) openEntry(ENTRIES.get(e.target.dataset.id));};
 /* ---------- end of the list ---------- */
 
 /* ---------- commonplace: topics and search ---------- */

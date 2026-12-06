@@ -13,13 +13,15 @@ import {dirname,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {start,sleep,enterLocalMode} from './lib.mjs';
 
-const t=await start('trashbin',8170);
+const t=await start('trashbin',8172);
 const {page,ok,must,vis,text,until}=t;
 const shots=join(dirname(fileURLToPath(import.meta.url)),'out','trashbin');mkdirSync(shots,{recursive:true});
 const PHONE={width:390,height:844,deviceScaleFactor:2},TOUCH={...PHONE,isMobile:true,hasTouch:true},DESK={width:1280,height:900,deviceScaleFactor:1};
 const settle=()=>page.evaluate(()=>new Promise(res=>{const r=indexedDB.open('upwind',1);r.onsuccess=()=>{const tx=r.result.transaction('kv','readwrite');tx.objectStore('kv').get('-');tx.oncomplete=()=>{r.result.close();res();};};}));
 const reload=async()=>{await sleep(150);await settle();await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('#shelf:not(.hidden)');};
-const view=async v=>{await page.setViewport(v);await page.waitForSelector('#shelf:not(.hidden)');await sleep(100);};
+// a viewport whose hasTouch differs reloads the page: the app's last writes (an Undo's, say) land first, or the reload
+// cuts them off (seen after the main merge of 2026-12-06: the Grid shelf's Undo lost, its entry left in the Trash)
+const view=async v=>{await settle();await page.setViewport(v);await page.waitForSelector('#shelf:not(.hidden)');await sleep(100);};
 const scheme=s=>page.emulateMediaFeatures([{name:'prefers-color-scheme',value:s}]);
 const setLook=async look=>{await page.evaluate(l=>{const p=JSON.parse(localStorage.getItem('upwind:prefs')||'{}');p.look=l;localStorage.setItem('upwind:prefs',JSON.stringify(p));},look);await reload();};
 // light and dark of what's on screen now
