@@ -151,6 +151,30 @@ await t.run(async()=>{
   ok('unticked: section headings again',(await text('#expPrev'))===prevSections&&prevSections.includes('## 2. Why small things win'));
   await page.click('#expByColor');await page.keyboard.press('Escape');
 
+  // 3b. ungrouped, every highlight says its colour's meaning: a bold line in Markdown, [Meaning] in plain text, a dot and
+  // the name above the quote in HTML; grouped by colour the heading says it already
+  await page.click('mark.hl.c-sky');await until(()=>!document.querySelector('#tool').classList.contains('hidden'));
+  await page.click('#tool [data-a="note"]');await page.waitForSelector('#noteBox:not(.hidden)');
+  await page.type('#noteTa','Start here.');await page.click('#noteSave');
+  await until(()=>document.querySelectorAll('mark.hl.noted').length>0);
+  await t.openDrawer('#bHl','#drawer');await page.click('#expBook');await page.waitForSelector('#expM:not(.hidden)');
+  ok('export: grouped by colour as left',await page.$eval('#expByColor',e=>e.checked));
+  ok('export grouped by colour: no per-highlight label (md, txt, html)',!/^\*\*(Important|Quotes)\*\*$/m.test(await fmt('md'))&&!/\[(Important|Quotes)\]/.test(await fmt('txt'))&&!(await fmt('html')).includes('class="tag"'));
+  await t.afterChange('#expPrev',()=>page.click('#expByColor'));
+  const md0=await fmt('md');
+  ok('Markdown: a bold meaning on its own line above each quote, before its note',/^\*\*Important\*\*\n> /m.test(md0)&&/^\*\*Quotes\*\*\n> /m.test(md0)&&/^\*\*Lesser\*\*\n> /m.test(md0)&&/^\*\*Important\*\*\n(> [^\n]*\n)+\n\*\*Note:\*\* Start here\./m.test(md0));
+  const tx0=await fmt('txt');
+  ok('plain text: [Meaning] inside the numbered line',/^\d+\. \[Important\] “/m.test(tx0)&&/^\d+\. \[Quotes\] “/m.test(tx0)&&!/^\d+\. “/m.test(tx0));
+  const ht0=await fmt('html');
+  ok('HTML: a dot and the name above each quote, the coloured border kept',/<p class="tag"><i class="sw" style="background:#[0-9A-Fa-f]+"><\/i>Important<\/p><blockquote style="border-color:#/.test(ht0)&&(ht0.match(/class="tag"/g)||[]).length===5);
+  // the file at phone width, for a look
+  writeFileSync(join(t.tmp,'export.html'),ht0);
+  const ep=await t.browser.newPage();await ep.setViewport({width:390,height:844,deviceScaleFactor:2});
+  const exportDir=join(dirname(outDir),'export-colours');mkdirSync(exportDir,{recursive:true});
+  await ep.goto('file://'+join(t.tmp,'export.html'));
+  await ep.screenshot({path:join(exportDir,'export-html-390.png'),fullPage:true});await ep.close();
+  await fmt('md');await page.click('#expByColor');await page.keyboard.press('Escape');
+
   // 4. Settings → Colour meanings: rename Quotes, blank Other (back to its default)
   await page.click('#bHome');await page.waitForSelector('#shelf:not(.hidden)');
   await page.click('#setBtn');await page.waitForSelector('#setM:not(.hidden)');
@@ -169,7 +193,7 @@ await t.run(async()=>{
 
   // 5. the Notebook: renamed chip, grouped by colour (the drawer's choice), newest first inside a colour
   await page.click('#nbBtn');await page.waitForSelector('#nbList .hcard',{timeout:5000});
-  ok('Notebook chips use the new name',same(await page.$$eval('#nbChips .chip',c=>c.map(x=>x.textContent)),['All 5','Important 1','Facts & words 1','Favourite lines 2','Lesser 1']));
+  ok('Notebook chips use the new name',same(await page.$$eval('#nbChips .chip',c=>c.map(x=>x.textContent)),['All 5','With note 1','Important 1','Facts & words 1','Favourite lines 2','Lesser 1']));
   ok('Notebook opens grouped by colour, as the drawer was left',(await page.$eval('#nbGroup [data-hg="color"]',b=>b.getAttribute('aria-pressed')))==='true');
   const ng=await groups('#nbList');
   ok('Notebook grouped: sections in meaning order with counts',same(heads(ng),['Important 1','Facts & words 1','Favourite lines 2','Lesser 1']));
@@ -185,7 +209,9 @@ await t.run(async()=>{
   await page.click('#nbExp');await page.waitForSelector('#expM:not(.hidden)');
   await until(()=>document.querySelector('#expPrev').textContent.includes('Favourite lines'));
   ok('the export uses the new name (whole shelf, grouped)',(await page.$eval('#expByColor',e=>e.checked))&&order(await text('#expPrev'),['### Important','### Facts & words','### Favourite lines','### Lesser']));
-  await page.click('#expByColor');await page.keyboard.press('Escape');
+  await t.afterChange('#expPrev',()=>page.click('#expByColor'));
+  ok('ungrouped, a renamed meaning shows its new name in all three formats',/^\*\*Favourite lines\*\*\n> /m.test(await fmt('md'))&&!(await text('#expPrev')).includes('**Quotes**')&&/\[Favourite lines\] “/.test(await fmt('txt'))&&(await fmt('html')).includes('</i>Favourite lines</p>'));
+  await fmt('md');await page.click('#expByColor');await page.keyboard.press('Escape');
 
   // 6. the toolbar on an existing highlight uses the new name
   await page.click('#nbList .hcard');await t.reader();

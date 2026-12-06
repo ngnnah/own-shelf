@@ -1518,6 +1518,8 @@ function exportGroups(entries){
   entries.forEach(e=>{const g=gs[gs.length-1];if(g&&(!e.section||e.section===g.head)) g.entries.push(e); else gs.push({head:e.section,entries:[e]});});
   return gs;
 }
+// A highlight's colour in words: its meaning (as Settings names it), unless the export is grouped by colour (the heading says it)
+const exportTag=e=>!EX.byColor&&e.color&&COLORHEX[e.color]?meaning(e.color):'';
 function renderExport(books,fmt){
   const multi=exportMulti(books),mtitle=exportTitle(books);
   const today=new Date().toLocaleDateString(undefined,{year:'numeric',month:'long',day:'numeric'});
@@ -1527,7 +1529,7 @@ function renderExport(books,fmt){
       const H=multi?'##':'#',S=multi?'###':'##';
       o+=`${H} ${b.doc.title}\n`;const ml=metaLine(b.doc);if(ml.length)o+=ml.map(x=>`_${x}_`).join(' · ')+'\n';o+='\n';
       exportGroups(b.entries).forEach(g=>{if(g.head)o+=`${S} ${g.head}\n\n`;
-        g.entries.forEach(e=>{o+=e.pic?picMd(e.pic)+'\n':e.text.map(p=>'> '+p).join('\n>\n')+'\n';if(e.note)o+=`\n**Note:** ${e.note}\n`;o+='\n';});});
+        g.entries.forEach(e=>{if(exportTag(e))o+=`**${exportTag(e)}**\n`;o+=e.pic?picMd(e.pic)+'\n':e.text.map(p=>'> '+p).join('\n>\n')+'\n';if(e.note)o+=`\n**Note:** ${e.note}\n`;o+='\n';});});
     });
     return o.trim()+'\n';
   }
@@ -1537,7 +1539,7 @@ function renderExport(books,fmt){
       o+=b.doc.title.toUpperCase()+'\n';const ml=metaLine(b.doc);if(ml.length)o+=ml.join(' · ')+'\n';o+='\n';
       let n=0;
       exportGroups(b.entries).forEach(g=>{if(g.head)o+=`— ${g.head}\n\n`;
-        g.entries.forEach(e=>{o+=`${++n}. ${e.pic?`[${picLabel(e.pic)}]`:`“${e.text.join(' … ')}”`}\n`;if(e.note)o+=`   Note: ${noteText(e.note).replace(/\n/g,'\n         ')}\n`;o+='\n';});});
+        g.entries.forEach(e=>{o+=`${++n}. ${exportTag(e)?`[${exportTag(e)}] `:''}${e.pic?`[${picLabel(e.pic)}]`:`“${e.text.join(' … ')}”`}\n`;if(e.note)o+=`   Note: ${noteText(e.note).replace(/\n/g,'\n         ')}\n`;o+='\n';});});
       o+='\n';
     });
     return o.trim()+'\n';
@@ -1549,13 +1551,13 @@ function renderExport(books,fmt){
     if(ml.length) body+=`<p class="meta">${ml.map(x=>/^https?:/.test(x)?`<a href="${esc(x)}">${esc(x)}</a>`:esc(x)).join(' · ')}</p>`;
     exportGroups(b.entries).forEach(g=>{
       if(g.head) body+=`<h${multi?3:2}>${g.color?`<i class="sw" style="background:${COLORHEX[g.color]||'#999'}"></i>`:''}${esc(g.head)}</h${multi?3:2}>`;
-      g.entries.forEach(e=>{body+=`<blockquote style="border-color:${COLORHEX[e.color]||'#999'}">${e.pic?picHtml(e.pic):e.text.map(p=>`<p>${esc(p)}</p>`).join('')}</blockquote>${e.note?`<p class="note"><b>Note</b> ${noteHTML(e.note)}</p>`:''}`;});
+      g.entries.forEach(e=>{body+=`${exportTag(e)?`<p class="tag"><i class="sw" style="background:${COLORHEX[e.color]}"></i>${esc(exportTag(e))}</p>`:''}<blockquote style="border-color:${COLORHEX[e.color]||'#999'}">${e.pic?picHtml(e.pic):e.text.map(p=>`<p>${esc(p)}</p>`).join('')}</blockquote>${e.note?`<p class="note"><b>Note</b> ${noteHTML(e.note)}</p>`:''}`;});
     });
     body+='</article>';
   });
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>
-<style>body{font:18px/1.6 Georgia,serif;color:#2E2119;background:#FBF6EA;max-width:40rem;margin:0 auto;padding:2.5rem 1.2rem}h1,h2,h3{font-family:system-ui,sans-serif;line-height:1.15}h1{font-size:2.2rem}h2{margin-top:2.4rem}h3{color:#2F5A43;font-size:1.05rem;margin-top:1.8rem}.meta{color:#6B5A48;font:15px system-ui,sans-serif}blockquote{margin:1.1rem 0;padding:.2rem 0 .2rem 1rem;border-left:5px solid}blockquote p{margin:.3rem 0}.note{font:15px/1.5 system-ui,sans-serif;background:#F3EAD7;border-radius:10px;padding:.5rem .8rem;margin:-.4rem 0 1.4rem}article+article{border-top:2px solid #DCCBA8;margin-top:3rem}a{color:#2F5A43}.stamp{color:#6B5A48;font:14px system-ui,sans-serif}.sw{display:inline-block;width:.7em;height:.7em;border-radius:50%;margin-right:.45em}figure{margin:.4rem 0}figure img{display:block;max-width:100%;height:auto;border-radius:8px}figcaption{color:#6B5A48;font:15px/1.4 system-ui,sans-serif;margin-top:.35rem}</style></head>
+<style>body{font:18px/1.6 Georgia,serif;color:#2E2119;background:#FBF6EA;max-width:40rem;margin:0 auto;padding:2.5rem 1.2rem}h1,h2,h3{font-family:system-ui,sans-serif;line-height:1.15}h1{font-size:2.2rem}h2{margin-top:2.4rem}h3{color:#2F5A43;font-size:1.05rem;margin-top:1.8rem}.meta{color:#6B5A48;font:15px system-ui,sans-serif}blockquote{margin:1.1rem 0;padding:.2rem 0 .2rem 1rem;border-left:5px solid}blockquote p{margin:.3rem 0}.note{font:15px/1.5 system-ui,sans-serif;background:#F3EAD7;border-radius:10px;padding:.5rem .8rem;margin:-.4rem 0 1.4rem}article+article{border-top:2px solid #DCCBA8;margin-top:3rem}a{color:#2F5A43}.stamp{color:#6B5A48;font:14px system-ui,sans-serif}.sw{display:inline-block;width:.7em;height:.7em;border-radius:50%;margin-right:.45em}.tag{margin:1.1rem 0 -.7rem;color:#6B5A48;font:13px system-ui,sans-serif}figure{margin:.4rem 0}figure img{display:block;max-width:100%;height:auto;border-radius:8px}figcaption{color:#6B5A48;font:15px/1.4 system-ui,sans-serif;margin-top:.35rem}</style></head>
 <body>${multi?`<h1>${esc(mtitle)}</h1><p class="stamp">Exported ${esc(today)}</p>`:''}${body}</body></html>
 `;
 }
