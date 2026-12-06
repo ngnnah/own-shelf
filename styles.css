@@ -576,6 +576,14 @@ body.focus .fn-card .hp{opacity:1}
 .bmx{flex:none;width:2.4rem;height:2.4rem;border:0;background:transparent;border-radius:50%;font:400 1.4rem/1 var(--ui,system-ui);color:var(--muted)}
 .bmx:hover{background:var(--paper);color:var(--buoy)}
 #hbar .bmks{display:none}
+/* a bookmark among the highlights (drawer, Notebook): a ribbon in the accent, the word Bookmark, the paragraph's first words */
+.bmi{flex:none;display:inline-block;vertical-align:-2px;color:var(--buoy)}
+.bmtag{display:inline-flex;align-items:center;gap:.25rem;font-weight:700;color:var(--buoy)}
+.hcard.bmcard,#nbList .hcard.bmcard{border-left-color:var(--buoy)}
+.hcard.bmcard .q{font-style:italic}
+.cgh.bmhd{display:flex;align-items:center;gap:.4rem}
+.cgh.bmhd .bmi{width:16px;height:16px}
+.chip .bmi{width:12px;height:12px}
 /* a ribbon in the text: hangs from a bookmarked paragraph's top into the right margin, inside the reader's padding (16 px
    on a phone), so it never covers a word. Indicator only: no pointer events. */
 .hp.bmk{position:relative}
