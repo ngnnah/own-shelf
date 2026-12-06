@@ -278,7 +278,7 @@ function shelfRows(list){
     const fold=shut.has(s.id);
     return `<section class="shelf-row${fold?' shut':l.length?'':' bare'}" data-shelf="${esc(s.id)}"><h3 class="shelf-label">`+
       `<button class="sl-fold" data-fold="${esc(s.id)}" aria-label="${fold?'Expand':'Collapse'} ${esc(s.name)}" title="${fold?'Expand':'Collapse'}">${fold?'▸':'▾'}</button>`+
-      `${s.id?`<button class="sl-name" data-shelf-edit="${esc(s.id)}" aria-label="${esc(s.name)}: rename, move or delete">${esc(s.name)}</button>`:'<span>Unsorted</span>'}${l.length?`<small>${l.length}</small>`:''}</h3>`+
+      `${s.id?`<button class="sl-name" data-shelf-edit="${esc(s.id)}" aria-label="${esc(s.name)}: rename, move or delete">${esc(s.name)}</button>`:'<span>Unsorted</span>'}${l.length?`<small>${l.length}</small>`:''}${s.id&&shelfParts(s.id).some(p=>p.series)?`<a class="sl-ct" href="${esc(appUrl('shelf',s.id))}" data-contents="${esc(s.id)}">${ICO_LIST}Contents</a>`:''}</h3>`+
       (fold?'':`<div class="books">${l.length?l.map(bookHTML).join(''):'<p class="sl-hint">Drag books here</p>'}</div>`)+'<div class="plank"></div></section>';}).join('');
 }
 // The Grid view, by shelf whatever Arrange by says: a tray of Unsorted's books, newest first, or of the shelf whose tile
@@ -1002,16 +1002,18 @@ function shelfParts(sh){
 const shelfBooks=sh=>shelfParts(sh).flatMap(p=>p.books);
 // a book's title in a link, without the shared text before the number up to its last separator ("Love Unseen · "; for
 // "Pride · Chapter 2: …" only "Pride · ", so "Chapter 2: …" stays whole)
+const ICO_LIST='<svg class="ico" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>';
+const ICO_RIB='<svg class="ico" viewBox="0 0 24 24" width="14" height="18" aria-hidden="true"><path d="M7 3.5h10v17l-5-4.2-5 4.2z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>';
 const seqTitle=(pre,t)=>{const p=pre.replace(/[^·:|–—-]*$/,'').trim();return p&&t.startsWith(p+' ')&&t.length>p.length+1?t.slice(p.length+1):t;};
 function seriesHTML(){
   const sr=seriesOf(DOC.id);if(!sr) return {top:'',end:''};
   const a=(b,cls,txt)=>`<a class="btn ghost ${cls}" href="${esc(appUrl('book',b.id))}" data-seq="${esc(b.id)}">${txt}</a>`;
   const t=b=>esc(seqTitle(sr.pre,b.title));
   return {
-    top:sr.series?`<p class="seriesline">${sr.prev?`<a href="${esc(appUrl('book',sr.prev.id))}" data-seq="${esc(sr.prev.id)}" aria-label="Previous: ${esc(seqTitle(sr.pre,sr.prev.title))}">‹</a>`:'<span class="off">‹</span>'}<span><a class="sl-link" href="${esc(appUrl('shelf',sr.shelf))}" data-contents="${esc(sr.shelf)}">${esc(sr.name)}</a> · ${sr.pos} of ${sr.total}</span>${sr.next?`<a href="${esc(appUrl('book',sr.next.id))}" data-seq="${esc(sr.next.id)}" aria-label="Next: ${esc(seqTitle(sr.pre,sr.next.title))}">›</a>`:'<span class="off">›</span>'}</p>`:'',
-    end:`<nav class="seq" aria-label="${esc(sr.name)}">${sr.prev?a(sr.prev,'prev',`<span aria-hidden="true">←</span> ${t(sr.prev)}`):'<span></span>'}${sr.next?a(sr.next,'next',`${t(sr.next)} <span aria-hidden="true">→</span>`):'<span></span>'}</nav>`};
+    top:sr.series?`<p class="seriesline">${sr.prev?`<a href="${esc(appUrl('book',sr.prev.id))}" data-seq="${esc(sr.prev.id)}" aria-label="Previous: ${esc(seqTitle(sr.pre,sr.prev.title))}">‹</a>`:'<span class="off">‹</span>'}<span><a class="sl-link" href="${esc(appUrl('shelf',sr.shelf))}" data-contents="${esc(sr.shelf)}">${ICO_LIST}<span>${esc(sr.name)}</span></a><span class="tail"> · ${sr.pos} of ${sr.total}</span></span>${sr.next?`<a href="${esc(appUrl('book',sr.next.id))}" data-seq="${esc(sr.next.id)}" aria-label="Next: ${esc(seqTitle(sr.pre,sr.next.title))}">›</a>`:'<span class="off">›</span>'}</p>`:'',
+    end:`<nav class="seq" aria-label="${esc(sr.name)}">${sr.prev?a(sr.prev,'prev',`<span aria-hidden="true">←</span> ${t(sr.prev)}`):'<span></span>'}<a class="btn ghost ct-link" href="${esc(appUrl('shelf',sr.shelf))}" data-contents="${esc(sr.shelf)}">${ICO_LIST}Contents</a>${sr.next?a(sr.next,'next',`${t(sr.next)} <span aria-hidden="true">→</span>`):'<span></span>'}</nav>`};
 }
-document.addEventListener('click',e=>{const c=e.target.closest('a[data-contents]');if(c&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.button){e.preventDefault();openContents(c.dataset.contents);return;}const a=e.target.closest('a[data-seq]');if(!a||e.metaKey||e.ctrlKey||e.shiftKey||e.button) return;e.preventDefault();(async()=>{if(DOC){ST.pos=scrollY;await saveState(true);}openBook(a.dataset.seq);})();}); // this book's place is kept first, as leaving for the shelf does
+document.addEventListener('click',e=>{const c=e.target.closest('a[data-contents]');if(c&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.button){e.preventDefault();closeDrawers();openContents(c.dataset.contents);return;}const a=e.target.closest('a[data-seq]');if(!a||e.metaKey||e.ctrlKey||e.shiftKey||e.button) return;e.preventDefault();(async()=>{if(DOC){ST.pos=scrollY;await saveState(true);}openBook(a.dataset.seq);})();}); // this book's place is kept first, as leaving for the shelf does
 function buildReader(){
   const col=$('#col');blockIndex={};order={};secOf={};picIndex={};
   const S=DOC.sections,N=S.length,mins=minsOf(DOC.words);
@@ -1078,9 +1080,16 @@ function tocItems(){
     return `<li><button class="toci${ST.done.includes(i)||ST.finished?' done':''}" data-go="${i}"><span class="tn">${i+1}</span><span class="tt${s.auto?' auto':''}">${esc(s.title)}</span><span class="tm">${minsOf(s.words)} min${n?`<i>✎ ${n}</i>`:''}</span></button>${s.subs.map(x=>`<button class="tocsub" data-goh="${x.id}">${esc(x.title)}</button>`).join('')}</li>`;
   }).join('')+(DOC.notes.length?`<li><button class="toci" data-gonotes><span class="tn">✱</span><span class="tt">Notes</span><span class="tm">${DOC.notes.length}</span></button></li>`:'');
 }
+// the drawer's way to the shelf's contents page: the series name, else the shelf's; nothing in Unsorted
+function tocAll(){
+  const m=META.find(x=>x.id===DOC.id),sh=m&&shelfOf(m);if(!sh) return '';
+  const sr=seriesOf(DOC.id),name=sr&&sr.series&&seriesName(sr.pre);
+  return `<a class="toc-all" href="${esc(appUrl('shelf',sh))}" data-contents="${esc(sh)}">${ICO_LIST}<span>${name?'All chapters of '+esc(name):'All books on '+esc(shelfName(sh))}</span><svg class="chev" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></a>`;
+}
 function renderToc(){
   const done=ST.finished?DOC.sections.length:ST.done.length;
   $('#tocSub').textContent=`${done} of ${DOC.sections.length} sections done · ${Math.round((ST.maxP||0)*100)}% read`;
+  $('#tocAll').innerHTML=tocAll();
   $('#tocList').innerHTML=bmGroup()+`<ol class="tocl">${tocItems()}</ol>`;
   const c=$('#tocList').querySelector(`[data-go="${curSec}"]`);if(c){c.classList.add('cur');c.scrollIntoView({block:'nearest'});}
 }
@@ -1115,7 +1124,7 @@ const groupedList=(list,card)=>byColor(list.filter(x=>!x.bm)).map(([c,l])=>color
 const bmSec=pid=>{const i=secOf[pid];return i===-1?'Notes':i!=null&&DOC.sections[i]?(DOC.sections.length>1?`${i+1}. `:'')+DOC.sections[i].title:'';};
 function bmGroup(){
   const l=bmSorted();if(!l.length) return '';
-  return `<section class="bmg" aria-label="Bookmarks"><h3 class="bmh">Bookmarks</h3><ul class="bml">${l.map(b=>`<li class="bmr"><button type="button" class="bmgo" data-bmgo="${esc(b.id)}"><span class="bms">${esc(bmSec(b.pid))}</span><span class="bmp">${Math.round(bmPlace(b)*100)}%</span><span class="bmw">${esc(bmWords(b.pid))}</span></button><button type="button" class="bmx" data-bmx="${esc(b.id)}" aria-label="Remove bookmark: ${esc(bmWords(b.pid))}">×</button></li>`).join('')}</ul></section>`;
+  return `<section class="bmg" aria-label="Bookmarks"><h3 class="bmh">Bookmarks</h3><ul class="bml">${l.map(b=>`<li class="bmr"><button type="button" class="bmgo" data-bmgo="${esc(b.id)}">${ICO_RIB}<span class="bms">${esc(bmSec(b.pid))}</span><span class="bmp">${Math.round(bmPlace(b)*100)}%</span><span class="bmw">${esc(bmWords(b.pid))}</span></button><button type="button" class="bmx" data-bmx="${esc(b.id)}" aria-label="Remove bookmark: ${esc(bmWords(b.pid))}">×</button></li>`).join('')}</ul></section>`;
 }
 // notches on the scrubber (under 1180 px) and the rail (from 1180 px); both are always drawn, CSS shows one
 function layoutBm(){

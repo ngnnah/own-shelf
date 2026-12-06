@@ -13,6 +13,7 @@ import {start,sleep,enterLocalMode} from './lib.mjs';
 const t=await start('contents',8197);
 const {page,ok,must,vis,until}=t;
 const shots=join(dirname(fileURLToPath(import.meta.url)),'out','contents');mkdirSync(shots,{recursive:true});
+const reach=join(dirname(fileURLToPath(import.meta.url)),'out','contents-reach');mkdirSync(reach,{recursive:true});
 const PHONE={width:390,height:844,deviceScaleFactor:2};
 const scheme=s=>page.emulateMediaFeatures([{name:'prefers-color-scheme',value:s}]);
 const settle=()=>page.evaluate(()=>new Promise(res=>{const r=indexedDB.open('upwind',1);r.onsuccess=()=>{const tx=r.result.transaction('kv','readwrite');tx.objectStore('kv').get('-');tx.oncomplete=()=>{r.result.close();res();};};}));
@@ -37,7 +38,7 @@ const LOVE='Love Unseen · ';
 // the made-up backup: Fantasy holds a novel added out of order with an Illustrations and an Afterword; History two novels;
 // Travel plain books; Saga 120 chapters. States: {maxP, finished, opened}
 function backup(){return page.evaluate((WORDS)=>{
-  const book=(id,title,i,shelf,st={})=>{const d=finalize(mdToBlocks(`# ${title}\n\n`+'Plain words for a plain test chapter on the shelf. '.repeat(WORDS/8)),{title});d.id=id;d.added=17e11+i*6e4;d.color=i%8;
+  const book=(id,title,i,shelf,st={})=>{const para='Plain words for a plain test chapter on the shelf. '.repeat(WORDS/8),d=finalize(mdToBlocks(`# ${title}\n\n`+(id==='l3'?[para,'A second paragraph, as plain as the first.','A third one to end on.'].join('\n\n'):para)),{title});d.id=id;d.added=17e11+i*6e4;d.color=i%8;
     return {meta:{id},doc:d,state:{hl:[],pos:0,maxP:0,done:[],shelf,...st}};};
   const L='Love Unseen · ';
   const books=[
@@ -50,6 +51,7 @@ function backup(){return page.evaluate((WORDS)=>{
     book('il','Illustrations',7,'fantasy'),
     book('a2','Alice · 2. The Pool of Tears',10,'history'),book('p2','Pride · Chapter 2: The Visit',11,'history'),book('a1','Alice · 1. Down the Rabbit-Hole',12,'history'),
     book('p1','Pride · Chapter 1: Netherfield',13,'history'),book('p3','Pride · Chapter 3: The Ball',14,'history'),
+    book('u1','Loose Pages',30,''),
     book('t1','Atlas of Winds',20,'travel'),book('t2','Harbour Notes',21,'travel'),
     ...Array.from({length:120},(_,i)=>book('s'+i,`Saga · ${i+1}. Chapter number ${i+1}`,100+i,'saga',i<30?{finished:true,maxP:1,opened:1e12+10+i}:{})),
   ];
@@ -181,10 +183,109 @@ await t.run(async()=>{
   // a Grid tile's ⋯
   await page.click('[data-all-shelves]');await onShelf();
   await setPrefs({view:'grid'});await visit('');
-  await page.click('.g-more[data-shelf-edit="fantasy"]');await page.waitForSelector('#shelfM:not(.hidden)');
+  await page.$eval('.g-more[data-shelf-edit="fantasy"]',e=>e.click());await page.waitForSelector('#shelfM:not(.hidden)');
   await page.click('#shContents');await onShelf();
   ok('a Grid tile\'s ⋯ dialog opens the contents too',(await search())==='?shelf=fantasy'&&(await mode())==='contents');
   await setPrefs({view:'shelves'});
+
+
+  /* ---------- reach: more ways in (drawer row, end of chapter, top line, Shelves chip) ---------- */
+  await setPrefs({look:'leather',theme:'light'});await scheme('light');await view(390);
+  const toShelves=async()=>{if(!(await vis('#shelf'))) await page.click('#bHome'); else {await visit('');} await onShelf();await page.waitForSelector('#shelfBody .shelf-row');};
+  const openBk=async id=>{await sleep(150);await settle();await page.goto(t.base+'?book='+id,{waitUntil:'networkidle0'});await t.reader();};
+  const tocOpen=async()=>{await t.openDrawer('#bToc','#toc');};
+  const allRow=()=>page.$eval('#tocAll',e=>{const a=e.querySelector('a.toc-all');return a?{text:a.textContent.replace(/\s+/g,' ').trim(),ico:!!a.querySelector('svg.ico'),chev:!!a.querySelector('svg.chev'),w:a.getBoundingClientRect().width,dw:e.getBoundingClientRect().width,before:!!(e.compareDocumentPosition(document.querySelector('#bmAdd'))&Node.DOCUMENT_POSITION_FOLLOWING)}:null;});
+  await openBk('l3');await tocOpen();
+  const ar=await allRow();
+  ok('a series book: the drawer row reads "All chapters of Love Unseen", with a list icon and a chevron',ar&&ar.text==='All chapters of Love Unseen'&&ar.ico&&ar.chev);
+  ok('the row is full width and above "Bookmark this page"',ar.w>=ar.dw-48&&ar.before);
+  await page.click('#tocAll a.toc-all');await onShelf();
+  ok('the drawer row opens the shelf page on Contents, and the drawer is closed',(await search())==='?shelf=fantasy'&&(await mode())==='contents'&&!(await page.$eval('#toc',e=>e.classList.contains('open'))));
+  await setPrefs({shelfPage:'covers'});
+  await openBk('l3');await tocOpen();await page.click('#tocAll a.toc-all');await onShelf();
+  ok('with the switch on Covers the row opens that (whatever the switch says)',(await search())==='?shelf=fantasy'&&(await mode())==='covers');
+  await setPrefs({shelfPage:null});
+  await openBk('t1');await tocOpen();
+  ok('a book on a shelf with no series: "All books on Travel"',(await allRow()).text==='All books on Travel');
+  await page.click('#tocAll a.toc-all');await onShelf();
+  ok('and it opens that shelf',(await search())==='?shelf=travel');
+  await openBk('u1');await tocOpen();
+  ok('an Unsorted book has no row, and Bookmark this page is first',(await allRow())===null&&await vis('#bmAdd'));
+  await t.closeDrawer();
+  // the end of a chapter
+  await openBk('l3');
+  await page.$eval('#land',e=>e.scrollIntoView());await sleep(200);
+  ok('the end of a chapter reads ← Previous, Contents, Next → in that order',await page.$$eval('#land .seq a',as=>as.map(a=>a.textContent.trim().replace(/\s+/g,' ')).join('|'))==='← 2. The Letter|Contents|10. The Storm →');
+  await page.screenshot({path:join(reach,'chapter-end-390.png')});
+  await page.click('#land .seq a.ct-link');await onShelf();
+  ok('the end-of-chapter Contents link opens the page on Contents',(await search())==='?shelf=fantasy'&&(await mode())==='contents');
+  await openBk('t1');await page.$eval('#land',e=>e.scrollIntoView());
+  ok('a plain shelf book has the link too',await page.$$eval('#land .seq a.ct-link',a=>a.length===1&&a[0].getAttribute('href').endsWith('?shelf=travel')));
+  await openBk('u1');
+  ok('an Unsorted book has no end-of-chapter nav',!(await page.$('#land .seq')));
+  // the top line
+  await openBk('l3');
+  const tl=await page.$eval('.seriesline a.sl-link',a=>({ico:!!a.querySelector('svg.ico'),dec:getComputedStyle(a).textDecorationLine,h:a.getBoundingClientRect().height}));
+  ok('the shelf name in the top line has a list icon and is underlined',tl.ico&&tl.dec.includes('underline'));
+  await view(320);await sleep(150);
+  ok('the top line stays on one row at 320 px, no sideways scroll',await noSide()&&await page.$eval('.seriesline',e=>[...e.children].every(c=>Math.abs(c.getBoundingClientRect().top+c.getBoundingClientRect().height/2-(e.getBoundingClientRect().top+e.getBoundingClientRect().height/2))<30)&&e.getBoundingClientRect().height<60));
+  await page.$eval('.seriesline',e=>e.scrollIntoView({block:'center'}));await sleep(150);
+  {const r=await page.$eval('.seriesline',e=>{const b=e.getBoundingClientRect();return {y:Math.max(0,b.top-60),h:b.height+120};});await page.screenshot({path:join(reach,'topline-320.png'),clip:{x:0,y:r.y,width:320,height:r.h}});}
+  await view(390);
+  // the Shelves view chip
+  await toShelves();
+  await page.waitForSelector('#shelfBody .shelf-row');
+  const chips=await page.$$eval('#shelfBody .shelf-row',rs=>rs.map(r=>[r.dataset.shelf,!!r.querySelector('.sl-ct')].join(':')).join('|'));
+  ok('the Contents chip shows only on shelves with a series',chips.includes('fantasy:true')&&chips.includes('history:true')&&chips.includes('saga:true')&&chips.includes('travel:false')&&chips.includes(':false'));
+  ok('the chip sits beside the name, not inside its button',await page.$eval('[data-shelf="fantasy"] .sl-ct',c=>c.parentElement.classList.contains('shelf-label')&&!c.closest('.sl-name')));
+  await page.$eval('[data-shelf="fantasy"] .shelf-label',e=>e.scrollIntoView({block:'start'}));await sleep(200);
+  await page.screenshot({path:join(reach,'shelves-chip-390.png')});
+  await page.click('[data-shelf="history"] .sl-ct');await onShelf();
+  ok('the chip opens the contents page',(await search())==='?shelf=history'&&(await mode())==='contents');
+  await toShelves();
+  await page.click('[data-shelf="fantasy"] .sl-name');await page.waitForSelector('#shelfM:not(.hidden)');
+  ok('the name still opens the shelf dialog',await vis('#shelfM'));
+  await page.keyboard.press('Escape');
+  // the drawer with two bookmarks (seeded into the book's state)
+  await openBk('l3');
+  const pids=await page.$$eval('#col .hp[data-pid]',e=>e.map(x=>x.dataset.pid));
+  await toShelves(); // seed from the shelf, so leaving the reader cannot write its old state over it
+  await page.evaluate(pids=>new Promise(res=>{const r=indexedDB.open('upwind',1);r.onsuccess=()=>{const tx=r.result.transaction('kv','readwrite'),s=tx.objectStore('kv');const g=s.get('state:l3');
+    g.onsuccess=()=>s.put({...g.result,bm:pids.slice(0,2).map((p,i)=>({id:'bx'+i,pid:p,at:1e12+i}))},'state:l3');tx.oncomplete=()=>{r.result.close();res();};};}),pids);
+  await openBk('l3');
+  for(const sc of ['light','dark']){
+    await setPrefs({theme:sc});await scheme(sc);await openBk('l3');await tocOpen();
+    ok(`${sc}: the drawer shows the row and ${Math.min(2,pids.length)} bookmark(s), each with a ribbon icon and no side bar`,await page.$$eval('#tocList .bmgo',b=>b.length>=1&&b.every(x=>x.querySelector('svg.ico')&&getComputedStyle(x).borderLeftWidth==='0px')));
+    await page.screenshot({path:join(reach,`drawer-390-${sc}.png`)});
+    await t.closeDrawer();
+  }
+  await setPrefs({theme:'light'});await scheme('light');
+  // every Look, day and night, at 390, 375 and 320
+  const looks2=await page.evaluate(()=>[...document.querySelectorAll('#sLook .lk')].map(b=>b.dataset.look));
+  for(const lk of looks2) for(const sc of ['light','dark']){
+    await setPrefs({look:lk,theme:sc});await scheme(sc);
+    for(const w of [390,375,320]){
+      await view(w);await openBk('l3');await tocOpen();
+      ok(`${lk} ${sc} ${w} px: drawer fits`,await noSide()&&await page.$eval('#tocAll .toc-all',a=>a.scrollWidth<=a.clientWidth+1));
+      await t.closeDrawer();
+      await page.$eval('#land',e=>e.scrollIntoView());await sleep(80);
+      ok(`${lk} ${sc} ${w} px: chapter end fits`,await noSide()&&await page.$$eval('#land .seq a',as=>as.every(a=>a.scrollWidth<=a.clientWidth+1)));
+      await page.evaluate(()=>scrollTo(0,0));
+      ok(`${lk} ${sc} ${w} px: top line fits on one row`,await noSide()&&await page.$eval('.seriesline',e=>e.getBoundingClientRect().height<60));
+      await toShelves();await view(w);
+      ok(`${lk} ${sc} ${w} px: Shelves view fits with the chip`,await noSide());
+    }
+  }
+  await view(390);
+  await setPrefs({look:'leather',theme:'light'});await scheme('light');
+  await page.setViewport({width:1280,height:900,deviceScaleFactor:1});
+  await openBk('l3');await tocOpen();
+  ok('1280 px: drawer row, no sideways scroll',(await allRow()).text==='All chapters of Love Unseen'&&await noSide());
+  await t.closeDrawer();await page.$eval('#land',e=>e.scrollIntoView());await sleep(100);
+  ok('1280 px: chapter end, no sideways scroll',await noSide());
+  await toShelves();
+  ok('1280 px: Shelves view, no sideways scroll',await noSide());
+  await page.setViewport(PHONE);
 
   /* ---------- Looks, widths, screenshots ---------- */
   const looks=await page.evaluate(()=>[...document.querySelectorAll('#sLook .lk')].map(b=>b.dataset.look));
