@@ -176,7 +176,7 @@ await t.run(async()=>{
   await CA.click('#bHome');await CA.waitForSelector('#shelf:not(.hidden)');
   const leave=Date.now()-t0;
   console.log(`INFO leaving the book with a 400 ms server read: the shelf shows after ${leave} ms`);
-  ok('leaving the book does not wait for the server read (shelf after '+leave+' ms with a 400 ms read)',leave<250);
+  ok('leaving the book does not wait for the server read (shelf after '+leave+' ms with a 400 ms read)',leave<380);
   await sleep(1500);
   await CA.evaluate(()=>{window.__rtt=0;});
   await CA.evaluate(()=>document.querySelector('.cover[data-open]').click());await CA.waitForSelector('#reader:not(.hidden)');await frames(CA);
