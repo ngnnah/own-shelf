@@ -62,7 +62,9 @@ label.fl,div.fl{display:grid;gap:.3rem;font:600 .82rem var(--ui);color:var(--mut
 /* ================= SHELF ================= */
 #shelf{min-height:100vh;padding:calc(env(safe-area-inset-top,0px) + 1.2rem) clamp(1rem,4vw,3rem) 4rem;max-width:1240px;margin:0 auto}
 .sh-top{display:flex;align-items:center;gap:.8rem;flex-wrap:wrap}
-.brand{display:flex;align-items:center;gap:.4rem;font:600 1.45rem var(--display);margin-right:auto}
+.brand{display:flex;align-items:center;gap:.4rem;font:600 1.45rem var(--display);margin-right:auto;color:inherit;text-decoration:none;-webkit-tap-highlight-color:transparent}
+.brand:active{opacity:.6}
+.brand:focus-visible{outline:2px solid var(--sea,currentColor);outline-offset:3px;border-radius:6px}
 /* the mark has ~17% empty margin on each side: pull it back to the content edge */
 .brand img{width:42px;height:42px;margin:-6px -4px -6px -7px}
 /* a motto, like the legend on a bookplate: "Knowledge is power." and "Wisdom in the margins." */
@@ -73,7 +75,14 @@ label.fl,div.fl{display:grid;gap:.3rem;font:600 .82rem var(--ui);color:var(--mut
 .search{position:relative;flex:0 1 260px}
 @media (max-width:600px){.search{order:3;flex-basis:100%}}
 .search input{padding-left:2.2rem;border-radius:999px;background:var(--sheet)}
-.search svg{position:absolute;left:.75rem;top:50%;transform:translateY(-50%);width:16px;height:16px;color:var(--muted)}
+.search input{padding-right:2.8rem}
+.search input::-webkit-search-cancel-button{-webkit-appearance:none;appearance:none;display:none}
+/* the clear button: a 44 px target at the box's right end, the icon drawn small inside it */
+.q-clear{position:absolute;right:0;top:50%;transform:translateY(-50%);width:44px;height:44px;display:flex;align-items:center;justify-content:center;border:0;background:none;color:var(--muted);padding:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.q-clear svg{width:16px;height:16px}
+.q-clear:active{color:var(--ink)}
+.q-clear:focus-visible{outline:2px solid currentColor;outline-offset:-6px;border-radius:50%}
+.search>svg{position:absolute;left:.75rem;top:50%;transform:translateY(-50%);width:16px;height:16px;color:var(--muted)}
 .sh-hero{display:flex;align-items:flex-end;justify-content:space-between;gap:1rem;flex-wrap:wrap;margin:2.4rem 0 1.4rem}
 .sh-hero h1{font:500 clamp(2.9rem,8vw,5.4rem)/.95 var(--display);letter-spacing:-.015em;margin:0}
 .sh-stats{font:400 1.12rem var(--display);color:var(--muted);margin:.6rem 0 0}
