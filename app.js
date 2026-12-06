@@ -129,6 +129,7 @@ function show(view){
 // shelf and a book (popstate, below); a book pushed from the shelf is marked, and the reader's own back button then
 // steps Back instead of piling up entries. keepUrl: the address already says where we are (popstate).
 let shelfOnly=null; // the id of the shelf shown alone (?shelf=), else null
+let shelfBack=null; // {id, y}: the shelf page's scroll when a book was opened from it, put back by goShelf
 const appUrl=(k,id)=>location.pathname+(k?'?'+k+'='+encodeURIComponent(id):'');
 const shelfUrl=()=>appUrl(shelfOnly&&'shelf',shelfOnly);
 const fullUrl=(k,id)=>location.origin+appUrl(k,id);
@@ -136,7 +137,8 @@ async function goShelf(keepUrl){
   saveCards(); // an open note box or word card is saved, as by a tap outside
   if(DOC){ST.pos=scrollY;await saveState(true);}
   resetFind();
-  DOC=null;ST=null;HL=[];show('shelf');ls.set('last',null);renderShelf();window.scrollTo(0,0);
+  DOC=null;ST=null;HL=[];show('shelf');ls.set('last',null);renderShelf();
+  const sb=shelfBack;shelfBack=null;window.scrollTo(0,sb&&shelfOnly&&sb.id===shelfOnly?sb.y:0); // back from a book to a shelf page: where it was left
   if(keepUrl!==true) history.replaceState(null,'',shelfUrl());
 }
 $('#bHome').onclick=()=>{if(history.state&&history.state.own==='shelf-book') history.back(); else goShelf();};
@@ -180,7 +182,9 @@ function renderShelf(){
   const all=META;
   const shown=shelfOnly&&shelves().some(x=>x.id===shelfOnly)?all.filter(m=>shelfOf(m)===shelfOnly):all; // a shelf shown alone counts its own books
   const hl=shown.reduce((a,m)=>a+m.hl,0), fin=shown.filter(m=>m.finished).length;
-  $('#stats').innerHTML=all.length?`<b>${shown.length}</b> ${shown.length===1?'text':'texts'} · <b>${hl}</b> highlights · <b>${fin}</b> finished`:'Nothing here yet';
+  const so=shelfOnly&&shelves().find(x=>x.id===shelfOnly); // a shelf's own page: the hero is that shelf
+  $('#shH1').textContent=so?so.name:'Your shelf';
+  $('#stats').innerHTML=so?`<b>${plural(shown.length,'book')}</b> · <b>${fin}</b> finished`:all.length?`<b>${shown.length}</b> ${shown.length===1?'text':'texts'} · <b>${hl}</b> highlights · <b>${fin}</b> finished`:'Nothing here yet';
   const cont=[...all].filter(m=>!m.finished&&m.progress>0.01).sort((a,b)=>b.opened-a.opened)[0];
   $('#contWrap').innerHTML=cont?`<div class="cont"><span class="cv" style="background:${cover(cont.id)[0]}"></span><div class="ct"><small>Continue reading</small><b>${esc(cont.title)}</b><span>${Math.round(cont.progress*100)}%${cont.words?` · about ${Math.max(1,Math.round(cont.words*(1-cont.progress)/230))} min left`:''}</span></div><button class="btn" data-open="${cont.id}">Continue</button></div>`:'';
   const body=$('#shelfBody'),q=!!$('#q').value.trim();
@@ -220,13 +224,49 @@ function renderShelf(){
   const inner=m=>prefs.group==='added'?-m.added:prefs.group==='written'?-(+(m.writtenSort||'0').replace(/-/g,'')):-(+(m.writtenSort||'0').replace(/-/g,''));
   body.innerHTML=ord.map(([label,g])=>`<section class="shelf-row"><h3 class="shelf-label">${esc(label)}<small>${g.items.length}</small></h3><div class="books">${g.items.sort(prefs.group==='title'?(a,b)=>sortTitle(a).localeCompare(sortTitle(b)):(a,b)=>inner(a)-inner(b)).map(bookHTML).join('')}</div><div class="plank"></div></section>`).join('');
 }
-// A shelf link (?shelf=): that shelf alone, in the Shelves layout whatever the view, with a way back to all shelves.
-// Its name opens the same dialog (rename, Copy link); nothing drags here.
+// A shelf link (?shelf=): that shelf alone, with a way back to all shelves and a Contents | Covers switch (Contents: the
+// shelf's books in reading order, see contentsHTML; Covers: its books as covers, in the Shelves layout whatever the
+// view; nothing drags here). The switch is this device's (prefs.shelfPage); until it is set a shelf holding a series
+// opens on Contents and any other on Covers. Its name opens the shelf dialog (rename, Contents, Copy link).
+const shelfPageMode=sh=>prefs.shelfPage==='contents'||prefs.shelfPage==='covers'?prefs.shelfPage:shelfParts(sh).some(p=>p.series)?'contents':'covers';
 function shelfOnlyHTML(list){
-  const s=shelves().find(x=>x.id===shelfOnly),q=$('#q').value.trim(),l=list.filter(m=>shelfOf(m)===shelfOnly).sort((a,b)=>b.added-a.added);
-  return `<button class="btn ghost so-back" data-all-shelves>← All shelves</button><section class="shelf-row so" data-shelf="${esc(s.id)}"><h3 class="shelf-label">`+
+  const s=shelves().find(x=>x.id===shelfOnly),q=$('#q').value.trim(),mode=shelfPageMode(s.id);
+  const top=`<div class="so-top"><button class="btn ghost so-back" data-all-shelves>← All shelves</button><div class="seg so-seg" role="group" aria-label="Show this shelf as">`+
+    [['contents','Contents'],['covers','Covers']].map(([k,l])=>`<button data-so="${k}" aria-pressed="${k===mode}">${l}</button>`).join('')+`</div></div>`;
+  if(mode==='contents') return `<div class="ct-col">${top}${contentsHTML(s)}</div>`;
+  const l=list.filter(m=>shelfOf(m)===shelfOnly).sort((a,b)=>b.added-a.added);
+  return top+`<section class="shelf-row so" data-shelf="${esc(s.id)}"><h3 class="shelf-label">`+
     `<button class="sl-name" data-shelf-edit="${esc(s.id)}" aria-label="${esc(s.name)}: rename, copy link or delete">${esc(s.name)}</button>${l.length?`<small>${l.length}</small>`:''}</h3>`+
     `<div class="books">${l.length?l.map(bookHTML).join(''):`<p class="sl-hint">${q?`Nothing on this shelf matches “${esc(q)}”.`:'No books on this shelf yet.'}</p>`}</div><div class="plank"></div></section>`;
+}
+// A shelf's Contents (its name and "N books · M finished" are the page's hero): Continue (the book last opened on the shelf if unfinished, else
+// the next unfinished one after it in reading order, else the first), then each series as a heading ("k of N read")
+// over its books in reading order, titles shortened as Next and Previous shorten them (they keep their chapter number);
+// books in no series stay in their place with no heading. A row: title, reading time, ✓ or a percentage; the book last
+// opened is marked. One list of plain buttons, so a hundred chapters cost nothing.
+function contentsHTML(s){
+  const parts=shelfParts(s.id),books=parts.flatMap(p=>p.books),fin=books.filter(m=>m.finished).length;
+  const last=books.reduce((a,m)=>m.opened>(a?a.opened:0)?m:a,null);
+  const pre=new Map();parts.forEach(p=>p.books.forEach(m=>pre.set(m.id,p.series?p.pre:'')));
+  const short=m=>pre.get(m.id)?seqTitle(pre.get(m.id),m.title):m.title;
+  let next=last&&!last.finished?last:null;
+  if(!next&&fin<books.length) next=books.slice(books.indexOf(last)+1).find(m=>!m.finished)||books.find(m=>!m.finished);
+  const pc=m=>Math.round(m.progress*100);
+  const row=m=>{
+    const st=m.finished?'finished':m.progress>=.01?pc(m)+'% read':'unread',mins=minsOf(m.words||0);
+    return `<li><button class="ct-row${m===last?' last':''}${m.finished?' done':''}" data-open="${esc(m.id)}"${m===last?' aria-current="true"':''} aria-label="${esc(short(m))}, ${mins} min, ${st}${m===last?', last read':''}">`+
+      `<span class="ct-t">${esc(short(m))}${m===last?'<small>Last read</small>':''}</span><span class="ct-m">${mins} min</span>`+
+      `<span class="ct-s">${m.finished?'✓':m.progress>=.01?pc(m)+'%':''}</span></button></li>`;
+  };
+  const withSeries=parts.some(p=>p.series);
+  return `<section class="ct" data-shelf="${esc(s.id)}">`+
+    (books.length?'':`<p class="ct-sum">No books on this shelf yet.</p>`)+
+    (next?`<button class="btn ct-go" data-open="${esc(next.id)}" aria-label="Continue: ${esc(short(next))}"><b>Continue</b><span>${esc(short(next))}${next.progress>=.01&&!next.finished?` · ${pc(next)}%`:''}</span></button>`:'')+
+    parts.map(p=>`<div class="ct-part${p.series?'':withSeries?' plain':''}">${p.series?`<h4 class="ct-h">${esc(p.series)}<small>${p.books.filter(m=>m.finished).length} of ${p.books.length} read</small></h4>`:''}<ol class="ct-list">${p.books.map(row).join('')}</ol></div>`).join('')+`</section>`;
+}
+// Open a shelf's page from the reader's top line or the shelf dialog: a new history entry, so Back returns
+async function openContents(id){
+  shelfOnly=id;shelfBack=null;await goShelf(true);history.pushState({},'',shelfUrl());
 }
 // Arranged by shelf: Unsorted first while it holds books (a new shelf's books are in view), then every shelf in order.
 // A collapsed shelf is a slim strip, its name and count on a bare board, and still takes a dropped book. Searching
@@ -290,6 +330,7 @@ $('#shelf').addEventListener('click',e=>{
   const o=e.target.closest('[data-open]'); if(o){openBook(o.dataset.open);return;}
   const ed=e.target.closest('[data-edit]'); if(ed){openDetails(ed.dataset.edit);return;}
   if(e.target.closest('[data-add]')){resumeImport();return;}
+  const so=e.target.closest('[data-so]'); if(so){prefs.shelfPage=so.dataset.so;savePrefs();renderShelf();const b=document.querySelector(`#shelfBody [data-so="${so.dataset.so}"]`);if(b) b.focus({preventScroll:true});return;}
   if(e.target.closest('[data-all-shelves]')){shelfOnly=null;history.pushState({},'',appUrl());renderShelf();window.scrollTo(0,0);return;}
   const ti=e.target.closest('[data-tile]'); if(ti){pickTile(ti.dataset.tile);return;}
   const fo=e.target.closest('[data-fold]'); if(fo){foldShelf(fo.dataset.fold,fo);return;}
@@ -327,6 +368,7 @@ function openShelf(id){
   $('#shH').textContent=s?'Shelf':'New shelf';$('#shName').value=s?s.name:'';$('#shSave').textContent=s?'Save':'Add shelf';
   ['#shSub','#shMove','#shLink','#shDel'].forEach(x=>$(x).classList.toggle('hidden',!s));$('#shDelPick').classList.add('hidden');shErr('');
   const del=$('#shDel');if(del.dataset.armed){clearTimeout(+del.dataset.armed);delete del.dataset.armed;del.textContent=del.dataset.orig;} // a first tap doesn't carry over
+  $('#shContents').classList.toggle('hidden',shelfOnly===shId); // already on its page
   shMoves();shWas=$('#shName').value;openModal('#shelfM');
   if(!s) $('#shName').focus();
 }
@@ -343,6 +385,7 @@ $('#shSave').onclick=()=>{
   const id='s'+Date.now().toString(36)+Math.random().toString(36).slice(2,5);saveShelves([...l,{id,name}]);
   const row=document.querySelector(`#shelfBody [data-shelf="${id}"]`);if(row) row.scrollIntoView({block:'nearest',behavior:'smooth'});
 };
+$('#shContents').onclick=()=>{if(shId){const id=shId;closeModal('#shelfM');openContents(id);}};
 $('#shCopy').onclick=()=>{if(shId) copyText(fullUrl('shelf',shId),'Link copied');};
 $('#shName').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('#shSave').click();}});
 // nothing is lost (the books go to Unsorted), so a second tap instead of a typed "yes". The shelf goes to the Trash
@@ -839,6 +882,7 @@ $('#barTitle').onclick=()=>DOC&&openDetails(DOC.id);
 let blockIndex={},order={},secOf={},picIndex={}; // picIndex: the open book's picture blocks by id (order and secOf hold them too)
 async function openBook(id,opts){
   const fromShelf=onShelf(),nav=opts&&opts.nav;
+  if(fromShelf&&shelfOnly) shelfBack={id:shelfOnly,y:scrollY};
   $('#busy').classList.remove('hidden');
   const d=await DB.get('doc:'+id);
   if(!d){$('#busy').classList.add('hidden');toast("Couldn't find that text");return;}
@@ -939,7 +983,7 @@ function seriesOf(id){
     order=[...rest.filter(x=>at.get(x.id)<first),...best.slice().sort((a,b)=>a.n-b.n||b.x.added-a.x.added).map(g=>g.x),...rest.filter(x=>at.get(x.id)>first)];
   }
   const i=order.findIndex(x=>x.id===id);if(i<0||order.length<2) return null;
-  return {series,pre,ids:order.map(x=>x.id),name:shelfName(sh),pos:i+1,total:order.length,prev:order[i-1]||null,next:order[i+1]||null};
+  return {series,pre,shelf:sh,ids:order.map(x=>x.id),name:shelfName(sh),pos:i+1,total:order.length,prev:order[i-1]||null,next:order[i+1]||null};
 }
 // A shelf's books in the order Next and Previous use, as parts: a series ({series: its name, books}) or a run of books in
 // none ({series:'', books}). A shelf with two novels keeps each together, at its first book's place; Unsorted has no
@@ -963,10 +1007,10 @@ function seriesHTML(){
   const a=(b,cls,txt)=>`<a class="btn ghost ${cls}" href="${esc(appUrl('book',b.id))}" data-seq="${esc(b.id)}">${txt}</a>`;
   const t=b=>esc(seqTitle(sr.pre,b.title));
   return {
-    top:sr.series?`<p class="seriesline">${sr.prev?`<a href="${esc(appUrl('book',sr.prev.id))}" data-seq="${esc(sr.prev.id)}" aria-label="Previous: ${esc(seqTitle(sr.pre,sr.prev.title))}">‹</a>`:'<span class="off">‹</span>'}<span>${esc(sr.name)} · ${sr.pos} of ${sr.total}</span>${sr.next?`<a href="${esc(appUrl('book',sr.next.id))}" data-seq="${esc(sr.next.id)}" aria-label="Next: ${esc(seqTitle(sr.pre,sr.next.title))}">›</a>`:'<span class="off">›</span>'}</p>`:'',
+    top:sr.series?`<p class="seriesline">${sr.prev?`<a href="${esc(appUrl('book',sr.prev.id))}" data-seq="${esc(sr.prev.id)}" aria-label="Previous: ${esc(seqTitle(sr.pre,sr.prev.title))}">‹</a>`:'<span class="off">‹</span>'}<span><a class="sl-link" href="${esc(appUrl('shelf',sr.shelf))}" data-contents="${esc(sr.shelf)}">${esc(sr.name)}</a> · ${sr.pos} of ${sr.total}</span>${sr.next?`<a href="${esc(appUrl('book',sr.next.id))}" data-seq="${esc(sr.next.id)}" aria-label="Next: ${esc(seqTitle(sr.pre,sr.next.title))}">›</a>`:'<span class="off">›</span>'}</p>`:'',
     end:`<nav class="seq" aria-label="${esc(sr.name)}">${sr.prev?a(sr.prev,'prev',`<span aria-hidden="true">←</span> ${t(sr.prev)}`):'<span></span>'}${sr.next?a(sr.next,'next',`${t(sr.next)} <span aria-hidden="true">→</span>`):'<span></span>'}</nav>`};
 }
-document.addEventListener('click',e=>{const a=e.target.closest('a[data-seq]');if(!a||e.metaKey||e.ctrlKey||e.shiftKey||e.button) return;e.preventDefault();(async()=>{if(DOC){ST.pos=scrollY;await saveState(true);}openBook(a.dataset.seq);})();}); // this book's place is kept first, as leaving for the shelf does
+document.addEventListener('click',e=>{const c=e.target.closest('a[data-contents]');if(c&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.button){e.preventDefault();openContents(c.dataset.contents);return;}const a=e.target.closest('a[data-seq]');if(!a||e.metaKey||e.ctrlKey||e.shiftKey||e.button) return;e.preventDefault();(async()=>{if(DOC){ST.pos=scrollY;await saveState(true);}openBook(a.dataset.seq);})();}); // this book's place is kept first, as leaving for the shelf does
 function buildReader(){
   const col=$('#col');blockIndex={};order={};secOf={};picIndex={};
   const S=DOC.sections,N=S.length,mins=minsOf(DOC.words);

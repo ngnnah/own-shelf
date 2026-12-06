@@ -56,7 +56,7 @@ await t.run(async()=>{
   await home();await open(P+'2. The Letter');await toEnd();
   ok('a middle chapter has both links, shortened',JSON.stringify(await links())==='["← 1. First Meeting","3. A Wager →"]');
   ok('the top line shows its place with arrows',(await top())==='‹Fantasy · 3 of 7›');
-  ok('the top arrows link to the same books',await page.$$eval('.seriesline a',as=>as.map(a=>a.getAttribute('aria-label')).join('|'))==='Previous: 1. First Meeting|Next: 3. A Wager');
+  ok('the top arrows link to the same books',await page.$$eval('.seriesline a[data-seq]',as=>as.map(a=>a.getAttribute('aria-label')).join('|'))==='Previous: 1. First Meeting|Next: 3. A Wager');
   const thisId=await bookParam();
   // Next, then Back
   await page.click('#land .seq a.next');await t.reader();

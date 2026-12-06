@@ -121,6 +121,11 @@
 //                   counts), "This series" in the reader, the Notebook's book filter opening it as a pick, the file's books,
 //                   title and name ("Notes: Love Unseen", a shelf's name, else "My reading notes"), the list scrolling inside
 //                   the dialog, no sideways scroll at 390, 375 and 320 px in two Looks, day and night (screenshots in out/export-pick/)
+//   contents.mjs    a shelf's contents page (?shelf=<id>): the Contents | Covers switch (kept per device; Contents by default
+//                   when the shelf holds a series), reading order (2 before 10, Illustrations in front, Afterword behind, two
+//                   novels as two headings), each row's time and state, the book last read marked, Continue's choice, a tap
+//                   and Back keeping the scroll, the reader's top-line link and the shelf dialog's Contents (also a Grid
+//                   tile's), 120 books rendering fast, no sideways scroll in every Look, day and night (screenshots in out/contents/)
 // Every file also fails on any page error.
 //
 // Run: `npm install` once, then `npm run test:browser`. One file: `node tests/browser/search.mjs`.
@@ -149,7 +154,7 @@ import {fileURLToPath} from 'node:url';
 import {launch,quit} from './lib.mjs';
 
 const here=dirname(fileURLToPath(import.meta.url));
-const files=['smoke.mjs','notebook.mjs','search.mjs','notefilter.mjs','join.mjs','deletes.mjs','trash.mjs','undo.mjs','length.mjs','finish.mjs','shelf.mjs','shelves.mjs','grid.mjs','kindle.mjs','words.mjs','wordbox.mjs','notesheet.mjs','wordsheet.mjs','fastscroll.mjs','wordcard.mjs','study.mjs','progress.mjs','sort.mjs','migrate.mjs','linkimport.mjs','paste.mjs','setup.mjs','colours.mjs','signin.mjs','dialogs.mjs','overflow.mjs','listen.mjs','looks.mjs','looks-personal.mjs','commonplace.mjs','links.mjs','libsearch.mjs','pictures.mjs','bookplates.mjs','series.mjs','swipe.mjs','trashbin.mjs','export-pick.mjs'];
+const files=['smoke.mjs','notebook.mjs','search.mjs','notefilter.mjs','join.mjs','deletes.mjs','trash.mjs','undo.mjs','length.mjs','finish.mjs','shelf.mjs','shelves.mjs','grid.mjs','kindle.mjs','words.mjs','wordbox.mjs','notesheet.mjs','wordsheet.mjs','fastscroll.mjs','wordcard.mjs','study.mjs','progress.mjs','sort.mjs','migrate.mjs','linkimport.mjs','paste.mjs','setup.mjs','colours.mjs','signin.mjs','dialogs.mjs','overflow.mjs','listen.mjs','looks.mjs','looks-personal.mjs','commonplace.mjs','links.mjs','libsearch.mjs','pictures.mjs','bookplates.mjs','series.mjs','swipe.mjs','trashbin.mjs','export-pick.mjs','contents.mjs'];
 const jobs=Math.max(1,Math.floor(Number(process.env.TEST_JOBS))||4),live=jobs===1;
 const timesFile=join(here,'times.json'); // committed, so GitHub's shards balance too
 let last={};try{last=JSON.parse(readFileSync(timesFile,'utf8'));}catch{}
@@ -174,7 +179,7 @@ const covers=[
   ['config.js',sel('setup','signin','paste')],
   ['textures/',sel('looks')],
   ['art/',sel('looks-personal')],
-  ['styles.css',sel('overflow','looks','looks-personal','wordbox','notesheet','wordsheet','fastscroll','grid','shelves','colours','length','progress','libsearch','pictures','bookplates','trashbin')],
+  ['styles.css',sel('contents','overflow','looks','looks-personal','wordbox','notesheet','wordsheet','fastscroll','grid','shelves','colours','length','progress','libsearch','pictures','bookplates','trashbin')],
   ['legacy/app-artifact.html',sel('migrate')],
   ['legacy/test-fixture-rich-paste.html',sel('smoke','notebook','join','undo','words','wordcard','wordbox','notesheet','wordsheet','sort','paste','signin','setup','study')],
   ['tests/fixtures/kindle-notebook.html',sel('kindle','grid','colours','overflow','shelves','shelf')],

@@ -48,7 +48,7 @@
     <button class="btn ghost" id="addPaste" type="button" aria-label="Paste from clipboard" title="Paste a copied link or article"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4h2a2 2 0 012 2v14a2 2 0 01-2 2H6a2 2 0 01-2-2V6a2 2 0 012-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg><span class="lbl">Paste</span></button>
   </div>
   <div class="sh-hero">
-    <div><h1>Your shelf</h1><p class="motto sh-motto">Knowledge is power. Wisdom in the margins.</p><p class="sh-stats" id="stats"></p></div>
+    <div><h1 id="shH1">Your shelf</h1><p class="motto sh-motto">Knowledge is power. Wisdom in the margins.</p><p class="sh-stats" id="stats"></p></div>
   </div>
   <div id="contWrap"></div>
   <div class="sh-ctrl" id="ctrl">
@@ -236,7 +236,7 @@
     <p class="sub" id="shSub">Deleting a shelf moves its books to Unsorted.</p>
     <label class="fl">Name<input class="f" id="shName" maxlength="40" autocomplete="off" enterkeyhint="done"></label>
     <p class="err hidden" id="shErr"></p>
-    <div class="set-row lnk" id="shLink"><span>Link to this shelf</span><button class="btn ghost" id="shCopy" type="button">Copy link</button></div>
+    <div class="set-row lnk" id="shLink"><span>Link to this shelf</span><span class="lnk-btns"><button class="btn ghost" id="shContents" type="button">Contents</button><button class="btn ghost" id="shCopy" type="button">Copy link</button></span></div>
     <div class="set-row sh-move" id="shMove"><button class="btn ghost" id="shUp">Move up</button><button class="btn ghost" id="shDown">Move down</button></div>
     <div class="sh-delpick hidden" id="shDelPick"><p id="shDelText"></p><button class="btn danger" id="shDelAll" type="button"></button></div>
     <div class="dlg-acts"><button class="btn danger sp" id="shDel">Delete shelf</button><button class="btn ghost" data-cancel>Cancel</button><button class="btn" id="shSave">Save</button></div>
