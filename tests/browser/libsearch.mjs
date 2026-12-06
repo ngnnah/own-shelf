@@ -7,6 +7,7 @@
 // Usage: node tests/browser/libsearch.mjs [repo dir]
 // Screenshots: out/libsearch-{390,1280}-{day,night}.png.
 import {start,sleep,enterLocalMode,addMarkdown} from './lib.mjs';
+import {cloud as cloudIn} from './fakefirebase.mjs';
 
 const t=await start('libsearch',8191);
 const {ok,must,vis,text,until}=t;
@@ -35,48 +36,7 @@ const onScreen=()=>t.page.evaluate(()=>{const r=[...CSS.highlights.get('find')][
 // With the html/body overflow-x:clip backstop off, as overflow.mjs measures: the page is no wider than the screen
 const fits=()=>t.page.evaluate(()=>{const off=document.createElement('style');off.textContent='html,body{overflow-x:visible!important}';document.head.append(off);const de=document.documentElement,w=de.scrollWidth<=de.clientWidth;off.remove();return w;});
 
-// The Firebase SDK, faked: signed in as a made-up account; Firestore in memory, with the server's documents and an
-// offline cache (the paths this device has read or written) both kept in localStorage, so a reload is a new session on
-// the same device and clearing the cache is a new device. window.__reads counts server reads as Firestore bills them:
-// one per document returned, one for an empty query. The cache, as the real one, answers getDocFromCache only for
-// paths it holds and getDocsFromCache with those it holds.
-const FAKE={
-  app:'export const initializeApp=c=>({options:c});',
-  auth:`const user={uid:'u1',email:'reader@example.com',getIdToken:async()=>'test-token'};
-export const getAuth=()=>({currentUser:user});export class GoogleAuthProvider{setCustomParameters(){}}
-export const getRedirectResult=()=>Promise.resolve(null);
-export const onAuthStateChanged=(a,cb)=>{setTimeout(()=>cb(user));return()=>{};};
-export const signInWithPopup=()=>new Promise(()=>{});export const signInWithRedirect=signInWithPopup;export const signOut=()=>Promise.resolve();`,
-  firestore:`const load=k=>JSON.parse(localStorage.getItem(k)||'null');
-const docs=new Map(Object.entries(load('__fs')||{})),cache=new Set(load('__fc')||[]),subs=[];window.__reads=0;
-const save=()=>{localStorage.setItem('__fs',JSON.stringify(Object.fromEntries(docs)));localStorage.setItem('__fc',JSON.stringify([...cache]));};
-const snap=p=>({id:p.split('/').pop(),ref:{path:p},exists:()=>docs.has(p),data:()=>docs.has(p)?structuredClone(docs.get(p)):undefined});
-const under=p=>[...docs.keys()].filter(k=>k.startsWith(p+'/')&&!k.slice(p.length+1).includes('/'));
-const query=keys=>{const d=keys.map(snap);return {empty:!d.length,docs:d,metadata:{fromCache:false}};};
-const notify=()=>setTimeout(()=>subs.forEach(s=>s.cb(query(under(s.path)))));
-export const initializeFirestore=()=>({}),getFirestore=()=>({}),persistentLocalCache=()=>({}),persistentMultipleTabManager=()=>({});
-export const doc=(db,...p)=>({path:p.join('/')}),collection=(db,...p)=>({path:p.join('/')});
-export async function setDoc(r,v){docs.set(r.path,structuredClone(v));cache.add(r.path);save();notify();}
-export async function deleteDoc(r){docs.delete(r.path);cache.delete(r.path);save();notify();}
-export async function getDoc(r){window.__reads++;if(docs.has(r.path)){cache.add(r.path);save();}return snap(r.path);}
-export async function getDocFromCache(r){if(!cache.has(r.path)) throw Object.assign(new Error('Failed to get document from cache.'),{code:'unavailable'});return snap(r.path);}
-export async function getDocs(c){const k=under(c.path);window.__reads+=Math.max(1,k.length);k.forEach(p=>cache.add(p));save();return query(k);}
-export async function getDocsFromCache(c){return query(under(c.path).filter(p=>cache.has(p)));}
-export function onSnapshot(c,cb){const s={path:c.path,cb};subs.push(s);setTimeout(()=>cb(query(under(c.path))));return()=>{const i=subs.indexOf(s);if(i>=0)subs.splice(i,1);};}`
-};
-const SDK=/^https:\/\/www\.gstatic\.com\/firebasejs\/[\d.]+\/firebase-(app|auth|firestore)\.js$/;
-// A new page signed in to the fake. how: 'new' (nothing stored), 'device' (same server, empty cache: a new device),
-// 'session' (same server and cache: the next session on this device).
-async function cloud(how){
-  await t.page.close();
-  const p=t.page=await t.newPage();
-  await p.setBypassServiceWorker(true);await p.setRequestInterception(true);
-  p.on('request',r=>{const m=r.url().match(SDK);if(m) return r.respond({status:200,contentType:'text/javascript',headers:{'Access-Control-Allow-Origin':'*'},body:FAKE[m[1]]});r.continue();});
-  await p.goto(t.base+'manifest.webmanifest');
-  await p.evaluate(how=>{if(how==='new') localStorage.clear();if(how==='device') localStorage.removeItem('__fc');},how);
-  await p.goto(t.base,{waitUntil:'networkidle0'});await p.waitForSelector('#shelf:not(.hidden)');
-  return p;
-}
+const cloud=how=>cloudIn(t,how);
 const reads=()=>t.page.evaluate(()=>window.__reads);
 
 await t.run(async()=>{
@@ -201,5 +161,18 @@ await t.run(async()=>{
   console.log(`     reads: added on this device ${here}; a new device's first search ${fresh}; a repeat search ${again}; the next session's first search ${next}`);
   ok('reads: a new device reads each book once (header and chunk) and the highlighted book\'s state',fresh===3*2+1);
   ok('reads: a repeat search in the session reads nothing',again===0);
-  ok('reads: the next session reads only the highlighted book\'s state (the rest from the cache)',next===1&&here===1);
+  ok('reads: the next session reads nothing (the folded index is on the device)',next===0&&here===1);
+  // opening a book changes no text, so it stays indexed; a note added to one changes it, and the device copy follows
+  await t.page.click('#shelfBody .lib-r:nth-child(3) .lib-b');await t.reader();await home();
+  await t.page.evaluate(()=>{window.__reads=0;});
+  await search('ritual');
+  ok('opening a book does not read it again',(await reads())===0);
+  await setQ('');await t.page.$$eval('.book',bs=>bs.find(b=>b.querySelector('.c-t').textContent==='The Ritual Garden').querySelector('.cover').click());await t.reader();
+  await t.select('#col p.hp');await t.page.click('#tool [data-a="note"]');await t.page.waitForSelector('#noteBox:not(.hidden)');
+  await t.page.type('#noteTa','Remember the vigil by the lake');await t.page.click('#noteSave');await until(()=>document.querySelector('#noteBox').classList.contains('hidden'));
+  await home();
+  must('the note reached the server',await until(()=>{const d=JSON.parse(localStorage.getItem('__fs')||'{}');return Object.keys(d).some(x=>x.includes('/state/')&&(d[x].hl||[]).some(h=>h.note))&&Object.keys(d).filter(x=>x.includes('/meta/')&&d[x].hl===1).length===2;}));
+  await setQ('vigil');ok('a note added now is found (read again quietly)',await until(()=>!!document.querySelector('#shelfBody .lib-r'))&&(await titles())==='The Ritual Garden');
+  await cloud('session');await t.page.evaluate(()=>{window.__reads=0;});
+  ok('after a restart the note is still found, from the device copy',await search('vigil')&&(await titles())==='The Ritual Garden'&&(await reads())===0);
 });
