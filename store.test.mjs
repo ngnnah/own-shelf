@@ -1,4 +1,4 @@
-import {makeLocal,makeCloud,exportShelf,importShelf,BOOKPLATE_MAX,PLATE_BYTES,validPlates,plateRefs,plateRecords,movePlates,mergeState} from './store.js';
+import {makeLocal,makeCloud,exportShelf,importShelf,BOOKPLATE_MAX,PLATE_BYTES,validPlates,plateRefs,plateRecords,movePlates} from './store.js';
 import {ok,done} from './test-util.mjs';
 
 // In-memory stand-in for the firebase-firestore module. It rejects what real Firestore rejects:
@@ -414,39 +414,6 @@ const errs=[];
   ok('restore: an entry missing up is kept, up defaults to added',rh.entries===1&&(await G.get('entry:m')).up===7);
   const r5=await importShelf(D,{app:'upwind',version:1,books:[]},[],metaFor);
   ok('restore: a backup without entries still restores',r5.entries===0&&(await D.all('entry:')).length===1);
-}
-
-// reading state merges across devices (mergeState): the three-way rules for hl and bm, and the plain fields
-{
-  const b=id=>({id,pid:'p'+id,at:1}),base={hl:['h1','h2'],bm:['b1','b2']};
-  const local={hl:[{id:'h1',note:'mine',up:5},{id:'h3'}],bm:[b('b1'),b('b3')],pos:900,maxP:.2,readMs:10,done:[0],shelf:'s1'};   // removed h2 and b2, added h3 and b3
-  const stored={hl:[{id:'h1',note:'theirs',up:9},{id:'h2'},{id:'h4'}],bm:[b('b1'),b('b2'),b('b4')],pos:5,maxP:.8,readMs:99,done:[1],shelf:'s2',finished:true};
-  const m=mergeState(base,local,stored);
-  ok('merge: items added elsewhere are kept, local adds kept, local removals stay removed',m.hl.map(x=>x.id).sort().join()==='h1,h3,h4'&&m.bm.map(x=>x.id).sort().join()==='b1,b3,b4');
-  ok('merge: the same item changed on both sides keeps the newer stamp',m.hl.find(x=>x.id==='h1').note==='theirs'&&mergeState(base,{...local,hl:[{id:'h1',note:'mine',up:9}]},stored).hl.find(x=>x.id==='h1').note==='mine');
-  ok('merge: removed elsewhere (in base, gone from the store) is dropped locally',mergeState({hl:['h1'],bm:[]},{hl:[{id:'h1'}],bm:[]},{hl:[],bm:[]}).hl.length===0);
-  ok('merge: position and shelf local, furthest point and reading time the larger, done united, finished from either',m.pos===900&&m.shelf==='s1'&&m.maxP===.8&&m.readMs===99&&m.done.join()==='0,1'&&m.finished===true);
-  ok('merge: reset keeps the plain fields local but still merges the lists',(r=>r.maxP===.2&&!r.finished&&r.hl.length===3)(mergeState(base,{...local,finished:false},stored,{reset:true})));
-  ok('merge: no stored copy, the local one is written as it is',mergeState(base,local,undefined)===local);
-}
-// the cloud's stored read: the server's copy only, never the queued write or the cache
-{
-  const F=fakeFirestore();F.docs.set('users/u1/state/x',{hl:[{id:'s'}]});
-  const C=makeCloud(F.fs,{},'u1',{delay:10000});
-  await C.put('state:x',{hl:[{id:'q'}]});
-  ok('stored read: the server copy, not this device\'s queued write',(await C.get('state:x',{stored:true})).hl[0].id==='s'&&(await C.get('state:x')).hl[0].id==='q');
-  const F2=fakeFirestore();F2.docs.set('users/u1/state/x',{hl:[]});const base=F2.fs.getDoc;
-  F2.fs.getDoc=async r=>({...(await base(r)),metadata:{fromCache:true}});
-  let threw=false;try{await makeCloud(F2.fs,{},'u1').get('state:x',{stored:true});}catch(e){threw=true;}
-  ok('stored read: a cache answer is unknown (throws), not a copy to merge against',threw);
-  const F3=fakeFirestore();F3.fs.getDoc=()=>new Promise(()=>{});threw=false;
-  try{await makeCloud(F3.fs,{},'u1').get('state:x',{stored:true,ms:30});}catch(e){threw=true;}
-  ok('stored read: no answer in time is unknown (throws)',threw);
-  const F5=fakeFirestore();F5.docs.set('users/u1/state/x',{hl:[{id:'s'}],pos:1});let opts=null;const sd=F5.fs.setDoc;F5.fs.setDoc=(r,v,o)=>{opts=o;return sd(r,v);};
-  const C5=makeCloud(F5.fs,{},'u1',{delay:10000});await C5.putFields('state:x',{pos:9});
-  ok('putFields: writes the fields as a merge, not the whole document',opts&&opts.merge===true);
-  await C5.put('state:y',{hl:[],pos:1});await C5.putFields('state:y',{pos:7});await C5.flush();
-  ok('putFields: joins this device\'s queued whole write',F5.docs.get('users/u1/state/y').pos===7);
 }
 
 ok('no write errors',errs.length===0);

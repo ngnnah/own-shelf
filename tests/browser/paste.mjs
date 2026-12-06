@@ -32,7 +32,7 @@ export const doc=(db,...p)=>({path:p.join('/')}),collection=(db,...p)=>({path:p.
 export async function setDoc(r,v){docs.set(r.path,structuredClone(v));notify();}
 export async function deleteDoc(r){docs.delete(r.path);notify();}
 export const getDoc=async r=>snap(r.path),getDocFromCache=async r=>snap(r.path),getDocs=async c=>query(c.path),getDocsFromCache=async c=>query(c.path);
-export function onSnapshot(c,cb){if(c.path.split('/').length%2===0) return()=>{};const s={path:c.path,cb};subs.push(s);setTimeout(()=>cb(query(c.path)));return()=>{const i=subs.indexOf(s);if(i>=0)subs.splice(i,1);};}`
+export function onSnapshot(c,cb){const s={path:c.path,cb};subs.push(s);setTimeout(()=>cb(query(c.path)));return()=>{const i=subs.indexOf(s);if(i>=0)subs.splice(i,1);};}`
 };
 const SDK=/^https:\/\/www\.gstatic\.com\/firebasejs\/[\d.]+\/firebase-(app|auth|firestore)\.js$/;
 
