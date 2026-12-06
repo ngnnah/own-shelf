@@ -1384,6 +1384,7 @@ body.dragging .g-more{pointer-events:none}
 .bpl{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:.6rem}
 .bpl-i{border:1px solid var(--rule);border-radius:12px;padding:.4rem;background:var(--paper);min-width:0}
 .bpl-i img{width:100%;display:block;border-radius:6px;background:#FBF8F0}
+.bpl-wait{display:block;aspect-ratio:3/4;border-radius:6px;background:var(--rule);opacity:.5}
 .bpl-a{display:flex;gap:.25rem;margin-top:.35rem}
 .bpl-a .btn{padding:.25rem .5rem;font-size:.75rem;flex:1;justify-content:center;min-width:0}
 .bpl-a .btn:disabled{opacity:.4}
