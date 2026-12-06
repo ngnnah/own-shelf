@@ -928,6 +928,66 @@ body.focus .hp.ls-block{opacity:1}
 #entryBox.hidden{display:none}
 /* ===== end of the entry sheet ===== */
 
+/* ===== the bin and select mode ===== */
+/* the bin: a round button in the shelf screen's bottom corner, in reach mid-drag; it grows from its corner while a book
+   is dragged (dashed, oxblood) and fills with oxblood under the book */
+.bin{position:fixed;z-index:90;right:calc(env(safe-area-inset-right,0px) + 16px);bottom:calc(env(safe-area-inset-bottom,0px) + 16px);width:52px;height:52px;padding:0;border-radius:50%;
+  display:grid;place-items:center;border:1.5px solid var(--rule);background:var(--sheet);color:var(--muted);box-shadow:0 6px 18px rgba(40,24,12,.22);transform-origin:100% 100%;
+  transition:transform .18s cubic-bezier(.2,.8,.2,1),background-color .15s,color .15s,border-color .15s;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+.bin svg{width:24px;height:24px}
+@media (hover:hover){.bin:hover{color:var(--buoy);border-color:color-mix(in srgb,var(--buoy) 45%,var(--rule))}}
+.bin[aria-expanded="true"]{color:var(--buoy)}
+body.drag-book .bin{z-index:160;transform:scale(1.3); /* over the lifted cover, which slides under it */color:var(--buoy);border:2px dashed color-mix(in srgb,var(--buoy) 70%,transparent);background:color-mix(in srgb,var(--buoy) 10%,var(--sheet))}
+body.drag-book .bin.drop{transform:scale(1.55);color:var(--sheet);background:var(--buoy);border-style:solid;border-color:var(--buoy);box-shadow:0 0 0 8px color-mix(in srgb,var(--buoy) 22%,transparent),0 8px 22px rgba(40,24,12,.3)}
+body.picking .bin{display:none}
+#shelf{padding-bottom:6rem} /* the last shelf scrolls clear of the bin */
+/* its menu (right-click, long press): above the bin */
+.bin-menu{position:fixed;z-index:91;right:calc(env(safe-area-inset-right,0px) + 16px);bottom:calc(env(safe-area-inset-bottom,0px) + 78px);min-width:200px;display:flex;flex-direction:column;
+  padding:.35rem;background:var(--sheet);border:1px solid var(--rule);border-radius:14px;box-shadow:0 14px 40px rgba(40,24,12,.3)}
+.bin-menu button{display:flex;align-items:center;gap:.65rem;border:0;background:none;border-radius:10px;padding:.75rem .85rem;font:600 1.05rem var(--display);color:var(--ink);text-align:left}
+.bin-menu button:hover,.bin-menu button:focus-visible{background:var(--paper);outline:0}
+.bin-menu svg{width:20px;height:20px;flex:none;color:var(--muted)}
+/* select mode: a ring on every cover where ⋯ was, a check in it on the picked ones (the cover gets an outline);
+   in the List view the swatch becomes the check box. The bar takes the bin's place, styled like the toast */
+body.picking #shelfBody .c-more{display:none}
+body.picking #shelfBody .cover:hover{transform:none}
+body.picking #shelfBody .cover:hover+.pages{transform:none}
+body.picking #shelfBody .book::after{content:"";position:absolute;z-index:4;top:8px;right:calc(8px + var(--pg,3px));width:26px;height:26px;box-sizing:border-box;border-radius:50%;
+  border:2px solid #fff;background:rgba(0,0,0,.28);box-shadow:0 1px 4px rgba(0,0,0,.35);pointer-events:none}
+body.picking #shelfBody .book.picked::after{background:var(--sea);border-color:var(--sheet)}
+body.picking #shelfBody .book.picked::before{content:"";position:absolute;z-index:5;top:14px;right:calc(18px + var(--pg,3px));width:6px;height:11px;border:solid var(--sheet);border-width:0 2.5px 2.5px 0;transform:rotate(45deg);pointer-events:none}
+body.picking #shelfBody .book.picked .cover{outline:3px solid var(--sea);outline-offset:3px}
+body.picking #shelfBody .shelf-label{cursor:pointer}
+body.picking .tbl tr[data-open] .tt i{position:relative;width:18px;height:18px;border-radius:5px;background:transparent!important;box-shadow:inset 0 0 0 2px var(--muted)}
+body.picking .tbl tr.picked .tt i{background:var(--sea)!important;box-shadow:none}
+body.picking .tbl tr.picked .tt i::after{content:"";position:absolute;left:6px;top:2.5px;width:4px;height:9px;border:solid var(--sheet);border-width:0 2.2px 2.2px 0;transform:rotate(45deg)}
+body.picking .tbl tr.picked td{background:color-mix(in srgb,var(--sea) 10%,transparent)}
+body.picking .lib-b>i{position:relative;align-self:center;width:20px;height:20px;border-radius:5px;background:transparent!important;box-shadow:inset 0 0 0 2px var(--muted)}
+body.picking .lib-b.picked>i{background:var(--sea)!important;box-shadow:none}
+body.picking .lib-b.picked>i::after{content:"";position:absolute;left:7px;top:3.5px;width:4px;height:9px;border:solid var(--sheet);border-width:0 2.2px 2.2px 0;transform:rotate(45deg)}
+body.picking .lib-b.picked{background:color-mix(in srgb,var(--sea) 10%,transparent)}
+.pick-bar{position:fixed;z-index:90;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 14px);transform:translateX(-50%);width:min(560px,calc(100vw - 24px));box-sizing:border-box;
+  display:flex;align-items:center;gap:.45rem;padding:.45rem .45rem .45rem 1.1rem;background:var(--ink);color:var(--sheet);border-radius:999px;box-shadow:0 10px 30px rgba(40,24,12,.28)}
+#pickN{flex:1;min-width:0;font:650 .98rem/1.2 var(--display);overflow-wrap:anywhere}
+.pick-bar .btn{flex:none;padding:.5rem 1rem;font-size:.95rem}
+.pick-bar .btn.ghost{color:var(--sheet);box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--sheet) 40%,transparent)}
+.pick-bar .btn.danger{background:var(--buoy);color:var(--sheet);box-shadow:none}
+/* a Grid tile's ⋯ (its dialog): laid over the tile's top corner, a 44 px target round a 28 px dot; shown on touch
+   screens, with a mouse on hover or focus. It lets a dragged cover through to the tile */
+.g-cell{position:relative;display:flex;min-width:0}
+.g-cell>.g-tile{flex:1;padding-right:2.4rem}
+.g-more{position:absolute;top:0;right:0;width:44px;height:44px;padding:0;border:0;background:none;display:grid;place-items:center;font:700 .95rem var(--ui);color:var(--muted);opacity:0;transition:opacity .15s}
+.g-more::before{content:"";position:absolute;inset:8px;border-radius:50%;background:color-mix(in srgb,var(--ink) 8%,transparent);z-index:-1}
+.g-more{isolation:isolate}
+.g-cell:hover .g-more,.g-more:focus-visible{opacity:1}
+@media (pointer:coarse){.g-more{opacity:1}}
+@media (hover:hover){.g-more:hover{color:var(--sea)}}
+body.dragging .g-more{pointer-events:none}
+/* the shelf dialog's second choice after a first tap on Delete shelf: the books to the Trash too */
+.sh-delpick{margin-top:1rem;padding:.8rem .9rem;border-radius:14px;background:color-mix(in srgb,var(--buoy) 7%,var(--paper))}
+.sh-delpick p{margin:0 0 .6rem;color:var(--muted);line-height:1.4}
+/* ===== end of the bin and select mode ===== */
+
 /* looks: generated by design/export-looks.mjs from design/looks.json; edit the lab and rerun */
 /* Scroll 1 */
 :root[data-look="scroll"]{--paper:#EBDAB3;--sheet:#F6EEDD;--ink:#2A1C10;--muted:#645541;--sea:#2A4A7E;--buoy:#A3261B;--rule:#D6BB81;--wave:#C9A761;--plank:#5A3A22;--display:"IM Fell English","EB Garamond","Hoefler Text","Iowan Old Style",Palatino,Georgia,serif;--chrome:#E2CB9C;--chrome-hi:#EEE0C4;--chrome-ink:#2A1C10;--gilt:#B4882F;--paper-tex:url(textures/parchment-day.jpg);--chrome-tex:url(textures/roll.webp);--plank-tex:url(textures/wood.webp)}
