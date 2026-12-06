@@ -2,20 +2,40 @@ import {makeLocal,makeCloud,exportShelf,importShelf,BOOKPLATE_MAX,PLATE_BYTES,va
 import {ok,done} from './test-util.mjs';
 
 // In-memory stand-in for the firebase-firestore module. It rejects what real Firestore rejects:
-// undefined values, arrays directly inside arrays, and documents over 1 MiB.
+// undefined values, arrays directly inside arrays, and documents over 1 MiB. setDoc follows real semantics for plain
+// writes, {merge:true} (maps merge deeply, deleteField removes) and {mergeFields:[FieldPath…]} (those paths replaced).
+class FieldPath{constructor(...segs){this.segs=segs;}}
+const DEL={__del:true};
+const union=(...a)=>({__union:a});
 function fakeFirestore(){
   const docs=new Map(),subs=[];let writes=0;
-  const bad=v=>v===undefined||(Array.isArray(v)?v.some(x=>Array.isArray(x)||bad(x)):v&&typeof v==='object'&&Object.values(v).some(bad));
-  const snap=p=>({id:p.split('/').pop(),ref:{path:p},exists:()=>docs.has(p),data:()=>docs.has(p)?structuredClone(docs.get(p)):undefined});
+  const bad=v=>v===undefined||(Array.isArray(v)?v.some(x=>Array.isArray(x)||bad(x)):v&&typeof v==='object'&&!v.__del&&!v.__union&&Object.values(v).some(bad));
+  const isMap=v=>v&&typeof v==='object'&&!Array.isArray(v)&&!v.__del&&!v.__union;
+  const put=(o,k,v)=>{if(v&&v.__del) delete o[k]; else if(v&&v.__union) o[k]=[...new Set([...(o[k]||[]),...v.__union])]; else o[k]=structuredClone(v);};
+  const deep=(o,d)=>{for(const [k,v] of Object.entries(d)){if(isMap(v)){if(!isMap(o[k])) o[k]={};deep(o[k],v);}else put(o,k,v);}};
+  const snap=p=>({id:p.split('/').pop(),ref:{path:p},exists:()=>docs.has(p),data:()=>docs.has(p)?structuredClone(docs.get(p)):undefined,metadata:{fromCache:false}});
   const query=p=>{const d=[...docs.keys()].filter(k=>k.startsWith(p+'/')&&!k.slice(p.length+1).includes('/')).map(snap);return {empty:!d.length,docs:d,metadata:{fromCache:false}};};
-  const notify=()=>subs.forEach(s=>s.cb(query(s.path)));
+  const isDoc=p=>p.split('/').length%2===0;
+  const notify=()=>subs.forEach(s=>s.cb(isDoc(s.path)?snap(s.path):query(s.path)));
   const fs={
+    FieldPath,deleteField:()=>DEL,arrayUnion:union,
     doc:(db,...p)=>({path:p.join('/')}),collection:(db,...p)=>({path:p.join('/')}),
-    async setDoc(r,v){if(bad(v))throw new Error('invalid data');if(JSON.stringify(v).length>1048576)throw new Error('too big');writes++;docs.set(r.path,structuredClone(v));notify();},
+    async setDoc(r,v,o){
+      if(bad(v))throw new Error('invalid data');if(JSON.stringify(v).length>1048576)throw new Error('too big');writes++;
+      const cur=structuredClone(docs.get(r.path)||{});
+      if(o&&o.mergeFields){
+        for(const f of o.mergeFields){const segs=f instanceof FieldPath?f.segs:String(f).split('.');
+          let src=v;for(const k of segs){if(!isMap(src)||!(k in src))throw new Error('mergeFields path '+segs.join('.')+' missing from data');src=src[k];}
+          let dst=cur;for(const k of segs.slice(0,-1)){if(!isMap(dst[k]))dst[k]={};dst=dst[k];}
+          put(dst,segs[segs.length-1],src);}
+        docs.set(r.path,cur);
+      } else if(o&&o.merge){deep(cur,v);docs.set(r.path,cur);}
+      else {const n={};deep(n,v);docs.set(r.path,n);}
+      notify();},
     async deleteDoc(r){docs.delete(r.path);notify();},
     getDoc:async r=>snap(r.path),getDocFromCache:async r=>snap(r.path),
     getDocs:async c=>query(c.path),getDocsFromCache:async c=>query(c.path),
-    onSnapshot(c,cb){const s={path:c.path,cb};subs.push(s);cb(query(c.path));return()=>subs.splice(subs.indexOf(s),1);}
+    onSnapshot(c,cb){const s={path:c.path,cb};subs.push(s);cb(isDoc(c.path)?snap(c.path):query(c.path));return()=>subs.splice(subs.indexOf(s),1);}
   };
   return {fs,docs,writes:()=>writes};
 }
@@ -41,7 +61,7 @@ const errs=[];
 // cloud: reading position and highlights are coalesced
 {
   const F=fakeFirestore();const C=makeCloud(F.fs,{},'u1',{onError:e=>errs.push(e),delay:10000});
-  for(let i=0;i<50;i++) await C.put('state:a',{pos:i,hl:[],note:undefined});
+  for(let i=0;i<50;i++) await C.putFields('a',{pos:i});
   ok('cloud: no writes before flush',F.writes()===0);
   ok('cloud: get sees the queued value',(await C.get('state:a')).pos===49);
   await C.flush();
@@ -258,7 +278,7 @@ const errs=[];
   const r2=await importShelf(A,bk,await A.all('meta:'),metaFor,(await A.get('settings:app')).shelves);
   ok('restore: then again adds nothing',r2.added===0&&r2.merged===0&&!r2.shelves);
   // a highlight the backup has and the stored state lost joins it
-  await A.del('meta:L01');const s1=await A.get('state:L01');await A.put('state:L01',{...s1,hl:[]});
+  await A.del('meta:L01');const s1=await A.get('state:L01');for(const h of s1.hl) await A.markDel('L01','hl',h.id);
   const bk1=JSON.parse(JSON.stringify(bk));bk1.books.find(b=>b.doc.id==='L01').state.hl=[{id:'h7'}];
   await importShelf(A,bk1,await A.all('meta:'),metaFor,(await A.get('settings:app')).shelves);
   ok('restore: a book in the Trash gains the backup\'s missing highlights',(await A.get('state:L01')).hl.map(h=>h.id).join()==='h7'&&(await A.get('meta:L01')).shelf==='love');

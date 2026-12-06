@@ -3,6 +3,20 @@
 // the same device and clearing the cache is a new device. window.__reads counts server reads as Firestore bills them:
 // one per document returned, one for an empty query. The cache, as the real one, answers getDocFromCache only for
 // paths it holds and getDocsFromCache with those it holds.
+export const SEMANTICS=`// setDoc as Firestore does: plain = replace, {merge:true} merges maps deeply, {mergeFields:[FieldPath]} replaces those paths;
+// deleteField() removes, arrayUnion() unites (a state's marks are map entries, see store.js)
+export class FieldPath{constructor(...s){this.segs=s;}}
+export const deleteField=()=>({__del:1}),arrayUnion=(...a)=>({__union:a});
+const isMap=v=>v&&typeof v==='object'&&!Array.isArray(v)&&!v.__del&&!v.__union;
+const putV=(o,k,v)=>{if(v&&v.__del) delete o[k]; else if(v&&v.__union) o[k]=[...new Set([...(o[k]||[]),...v.__union])]; else o[k]=structuredClone(v);};
+const deepMerge=(o,d)=>{for(const [k,v] of Object.entries(d)){if(isMap(v)){if(!isMap(o[k])) o[k]={};deepMerge(o[k],v);}else putV(o,k,v);}};
+// the document after setDoc(v, o) on one holding old (undefined if none)
+const applySet=(old,v,o)=>{
+  const cur=structuredClone(old||{});
+  if(o&&o.mergeFields){for(const f of o.mergeFields){const segs=f instanceof FieldPath?f.segs:String(f).split('.');let src=v;for(const k of segs) src=src[k];let dst=cur;for(const k of segs.slice(0,-1)){if(!isMap(dst[k])) dst[k]={};dst=dst[k];}putV(dst,segs[segs.length-1],src);}return cur;}
+  if(o&&o.merge){deepMerge(cur,v);return cur;}
+  const n={};deepMerge(n,v);return n;
+};`;
 export const FAKE={
   app:'export const initializeApp=c=>({options:c});',
   auth:`const user={uid:'u1',email:'reader@example.com',getIdToken:async()=>'test-token'};
@@ -35,19 +49,22 @@ const save=()=>{if(!SYN) localStorage.setItem('__fs',JSON.stringify(Object.fromE
     docs.set('users/u1/meta/'+id,{id,title,author,written:'',writtenSort:'',source:'',added:1700000000000+i*1000,shelf:'',words,secs:1,opened:0,progress:0,finished:false,hl:hl?1:0});
   }
 }
-const snap=p=>({id:p.split('/').pop(),ref:{path:p},exists:()=>docs.has(p),data:()=>docs.has(p)?structuredClone(docs.get(p)):undefined});
+const snap=p=>({id:p.split('/').pop(),ref:{path:p},metadata:{fromCache:false},exists:()=>docs.has(p),data:()=>docs.has(p)?structuredClone(docs.get(p)):undefined});
 const under=p=>[...docs.keys()].filter(k=>k.startsWith(p+'/')&&!k.slice(p.length+1).includes('/'));
 const query=keys=>{const d=keys.map(snap);return {empty:!d.length,docs:d,metadata:{fromCache:false}};};
-const notify=()=>setTimeout(()=>subs.forEach(s=>s.cb(query(under(s.path)))));
+const notify=()=>setTimeout(()=>subs.forEach(s=>s.cb(isDocPath(s.path)?snap(s.path):query(under(s.path)))));
 export const initializeFirestore=()=>({}),getFirestore=()=>({}),persistentLocalCache=()=>({}),persistentMultipleTabManager=()=>({});
 export const doc=(db,...p)=>({path:p.join('/')}),collection=(db,...p)=>({path:p.join('/')});
-export async function setDoc(r,v){docs.set(r.path,structuredClone(v));cache.add(r.path);save();notify();}
+${SEMANTICS}
+export async function setDoc(r,v,o){docs.set(r.path,applySet(docs.get(r.path),v,o));cache.add(r.path);save();notify();}
 export async function deleteDoc(r){docs.delete(r.path);cache.delete(r.path);save();notify();}
 export async function getDoc(r){window.__reads++;await wait(LAT);if(docs.has(r.path)){cache.add(r.path);save();}return snap(r.path);}
 export async function getDocFromCache(r){await wait(CLAT);if(!cache.has(r.path)) throw Object.assign(new Error('Failed to get document from cache.'),{code:'unavailable'});return snap(r.path);}
 export async function getDocs(c){await wait(LAT);const k=under(c.path);window.__reads+=Math.max(1,k.length);k.forEach(p=>cache.add(p));save();return query(k);}
 export async function getDocsFromCache(c){await wait(CLAT);return query(under(c.path).filter(p=>cache.has(p)));}
-export function onSnapshot(c,cb){const s={path:c.path,cb};subs.push(s);setTimeout(()=>cb(query(under(c.path))));return()=>{const i=subs.indexOf(s);if(i>=0)subs.splice(i,1);};}`
+const isDocPath=p=>p.split('/').length%2===0;
+const notify2=s=>isDocPath(s.path)?snap(s.path):query(under(s.path));
+export function onSnapshot(c,cb){const s={path:c.path,cb};subs.push(s);setTimeout(()=>cb(notify2(s)));return()=>{const i=subs.indexOf(s);if(i>=0)subs.splice(i,1);};}`
 };
 
 export const SDK=/^https:\/\/www\.gstatic\.com\/firebasejs\/[\d.]+\/firebase-(app|auth|firestore)\.js$/;
