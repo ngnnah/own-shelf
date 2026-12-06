@@ -258,7 +258,8 @@
   <div class="dlg">
     <h2 id="expH">Export your notes</h2>
     <p class="sub">Highlights and the notes you wrote on them, grouped by book and section.</p>
-    <div class="opt" id="expScopeWrap"><span>What</span><div class="seg" id="expScope"><button data-s="book">This book</button><button data-s="shelf">Whole shelf</button></div></div>
+    <div class="opt" id="expScopeWrap"><span>What</span><div class="seg" id="expScope"><button data-s="book">This book</button><button data-s="series" hidden>This series</button><button data-s="pick">Choose books</button><button data-s="shelf">Whole shelf</button></div></div>
+    <div class="exppick hidden" id="expPick"></div>
     <div class="opt"><span>Format</span><div class="seg" id="expFmt"><button data-f="md">Markdown</button><button data-f="html">HTML</button><button data-f="txt">Plain text</button></div></div>
     <label class="chk"><input type="checkbox" id="expNotesOnly"> Only highlights I wrote a note on</label>
     <label class="chk"><input type="checkbox" id="expByColor"> Group by colour</label>

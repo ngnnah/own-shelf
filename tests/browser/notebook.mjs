@@ -73,11 +73,12 @@ await t.run(async()=>{
   ok('combined filters with no match',(await text('#nbList'))==='Nothing matches.');
 
   // export the whole shelf from the notebook
+  await page.select('#nbBook',''); // a book filter would open the export on that book (export-pick.mjs)
   await page.click('#nbExp');await page.waitForSelector('#expM:not(.hidden)');
   await until(()=>document.querySelector('#expSum').textContent.includes('from 2 books'));
   const ex={wrap:await vis('#expScopeWrap'),sum:await text('#expSum'),prev:await text('#expPrev')};
   // the preview is in the last format picked (Markdown by default): "# My reading notes" or "My reading notes"
-  ok('Export… opens the export dialog for the whole shelf',!ex.wrap&&ex.sum==='3 highlights, 1 with notes, from 2 books.'&&/^(# )?my reading notes/i.test(ex.prev)&&/footnote test/i.test(ex.prev)&&/the quiet engine/i.test(ex.prev));
+  ok('Export… opens the export dialog for the whole shelf (Choose books and Whole shelf offered)',ex.wrap&&await page.$eval('#expScope [aria-pressed=true]',b=>b.dataset.s)==='shelf'&&ex.sum==='3 highlights, 1 with notes, from 2 books.'&&/^(# )?my reading notes/i.test(ex.prev)&&/footnote test/i.test(ex.prev)&&/the quiet engine/i.test(ex.prev));
   await page.keyboard.press('Escape');
   ok('closing export returns to the notebook',await vis('#notebook')&&!(await vis('#expM')));
 
