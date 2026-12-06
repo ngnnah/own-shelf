@@ -1132,9 +1132,12 @@ function trTip(){ // the label under the ribbon, kept 8 px inside the screen
   t.style.left=Math.max(half+8-r.left,Math.min(innerWidth-8-half-r.left,x))+'px';
 }
 function trGo(y){window.scrollTo(0,Math.max(0,Math.min(trRoom(),y)));onScroll();}
+// within TR_END px of either end of the line, a tap or drag goes all the way there, so the top and the end of a text are
+// one easy tap (Nhat, 2026-12-06)
+const TR_END=24;
 function trMove(e){
-  const r=hbar.getBoundingClientRect();
-  trGo(Math.min(1,Math.max(0,(e.clientX-trDrag.dx-r.left-8)/Math.max(1,r.width-16)))*trRoom());
+  const r=hbar.getBoundingClientRect(),tw=Math.max(1,r.width-16),px=e.clientX-trDrag.dx-r.left-8;
+  trGo((px<=TR_END?0:px>=tw-TR_END?1:px/tw)*trRoom());
 }
 hbar.addEventListener('pointerdown',e=>{
   const r=hbar.getBoundingClientRect();
