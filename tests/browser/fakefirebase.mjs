@@ -47,7 +47,7 @@ export async function getDoc(r){window.__reads++;await wait(LAT);if(docs.has(r.p
 export async function getDocFromCache(r){await wait(CLAT);if(!cache.has(r.path)) throw Object.assign(new Error('Failed to get document from cache.'),{code:'unavailable'});return snap(r.path);}
 export async function getDocs(c){await wait(LAT);const k=under(c.path);window.__reads+=Math.max(1,k.length);k.forEach(p=>cache.add(p));save();return query(k);}
 export async function getDocsFromCache(c){await wait(CLAT);return query(under(c.path).filter(p=>cache.has(p)));}
-export function onSnapshot(c,cb){const s={path:c.path,cb};subs.push(s);setTimeout(()=>cb(query(under(c.path))));return()=>{const i=subs.indexOf(s);if(i>=0)subs.splice(i,1);};}`
+export function onSnapshot(c,cb){if(c.path.split('/').length%2===0) return()=>{};const s={path:c.path,cb};subs.push(s);setTimeout(()=>cb(query(under(c.path))));return()=>{const i=subs.indexOf(s);if(i>=0)subs.splice(i,1);};}`
 };
 
 export const SDK=/^https:\/\/www\.gstatic\.com\/firebasejs\/[\d.]+\/firebase-(app|auth|firestore)\.js$/;
