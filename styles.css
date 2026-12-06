@@ -369,7 +369,7 @@ body.dragging,body.dragging *{cursor:grabbing!important;-webkit-user-select:none
 .log{display:flex;flex-wrap:wrap;gap:.5rem 1.4rem;margin-top:1rem;font:500 .95rem var(--display);color:var(--muted)}
 .log b{color:var(--ink);font-weight:700}
 .seriesline{display:flex;align-items:center;gap:.2rem;margin:.5rem 0 0 -.7rem;font:500 .95rem var(--display);color:var(--muted)}
-.seriesline a,.seriesline .off{min-width:44px;min-height:44px;display:grid;place-items:center;font-size:1.5rem;line-height:1;text-decoration:none;color:var(--sea)}
+.seriesline a:not(.sl-link),.seriesline .off{min-width:44px;min-height:44px;display:grid;place-items:center;font-size:1.5rem;line-height:1;text-decoration:none;color:var(--sea)}
 .seriesline .off{opacity:.25}
 .seq{display:flex;gap:.6rem;margin:0 0 1rem;position:relative;z-index:1}
 .seq>*{flex:1 1 0;min-width:0}
@@ -568,14 +568,23 @@ body.focus .fn-card .hp{opacity:1}
 .bmh{font:600 .78rem var(--ui,system-ui);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:.1rem .6rem .3rem}
 .bml{list-style:none;margin:0 0 .9rem;padding:0 0 .8rem;border-bottom:1px solid var(--rule)}
 .bmr{display:flex;align-items:flex-start;gap:.2rem}
-.bmgo{flex:1;min-width:0;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.1rem .7rem;border:0;background:transparent;text-align:left;padding:.5rem .6rem;border-radius:12px;color:var(--ink);border-left:3px solid var(--buoy);border-radius:4px 12px 12px 4px}
+.bmgo{flex:1;min-width:0;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:start;gap:.1rem .7rem;border:0;background:transparent;text-align:left;padding:.5rem .6rem;border-radius:12px;color:var(--ink);}
 .bmgo:hover{background:var(--paper)}
-.bmgo .bms{font:600 .9rem/1.3 var(--display);overflow-wrap:anywhere}
-.bmgo .bmp{font:500 .78rem var(--ui,system-ui);color:var(--muted);font-variant-numeric:tabular-nums;align-self:center}
-.bmgo .bmw{grid-column:1/-1;font:italic 400 .9rem/1.35 var(--display);color:var(--muted);overflow-wrap:anywhere}
+.bmgo .ico{color:var(--buoy);margin-top:.2rem;grid-column:1;grid-row:1/3}
+.bmgo .bms{grid-column:2;grid-row:1;font:600 .9rem/1.3 var(--display);overflow-wrap:anywhere}
+.bmgo .bmp{grid-column:3;grid-row:1;font:500 .78rem var(--ui,system-ui);color:var(--muted);font-variant-numeric:tabular-nums;align-self:center}
+.bmgo .bmw{grid-column:2/-1;grid-row:2;font:italic 400 .9rem/1.35 var(--display);color:var(--muted);overflow-wrap:anywhere}
 .bmx{flex:none;width:2.4rem;height:2.4rem;border:0;background:transparent;border-radius:50%;font:400 1.4rem/1 var(--ui,system-ui);color:var(--muted)}
 .bmx:hover{background:var(--paper);color:var(--buoy)}
 #hbar .bmks{display:none}
+/* a bookmark among the highlights (drawer, Notebook): a ribbon in the accent, the word Bookmark, the paragraph's first words */
+.bmi{flex:none;display:inline-block;vertical-align:-2px;color:var(--buoy)}
+.bmtag{display:inline-flex;align-items:center;gap:.25rem;font-weight:700;color:var(--buoy)}
+.hcard.bmcard,#nbList .hcard.bmcard{border-left-color:var(--buoy)}
+.hcard.bmcard .q{font-style:italic}
+.cgh.bmhd{display:flex;align-items:center;gap:.4rem}
+.cgh.bmhd .bmi{width:16px;height:16px}
+.chip .bmi{width:12px;height:12px}
 /* a ribbon in the text: hangs from a bookmarked paragraph's top into the right margin, inside the reader's padding (16 px
    on a phone), so it never covers a word. Indicator only: no pointer events. */
 .hp.bmk{position:relative}
@@ -1416,7 +1425,7 @@ body.dragging .g-more{pointer-events:none}
 .so-top{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.6rem;margin:0 0 1rem}
 .so-back{margin:0}
 .lnk-btns{display:flex;gap:.4rem;flex-wrap:wrap;justify-content:flex-end}
-.sl-link{color:inherit;text-decoration:underline dotted;text-underline-offset:.2em;text-decoration-thickness:1.5px}
+.sl-link{display:inline-flex;align-items:center;gap:.3em;min-width:0;color:var(--sea);text-decoration:underline dotted;text-underline-offset:.2em;text-decoration-thickness:1.5px}
 /* a shelf's Contents (contentsHTML) */
 .ct-col{max-width:44rem}
 .ct{padding-bottom:5.5rem} /* room for the floating bin under the last row */
@@ -1462,3 +1471,20 @@ body.dragging .g-more{pointer-events:none}
 .bpl-add{border:1.5px dashed var(--wave);border-radius:12px;background:transparent;color:var(--muted);font:600 .8rem var(--ui);display:grid;place-content:center;gap:.2rem;min-height:120px}
 .bpl-add b{font-size:1.6rem}
 .tr-plate{display:block;max-height:110px;max-width:100%;border-radius:4px;margin:.3rem 0;background:#FBF8F0}
+
+/* ways in to a shelf's contents page: the drawer's top row, the end-of-chapter link, the top line's icon, the Shelves chip */
+.toc-top:empty{display:none}
+.toc-top{padding:0 1.2rem .6rem}
+.toc-all{display:flex;align-items:center;gap:.6rem;width:100%;min-height:44px;padding:.55rem .8rem;border:1px solid var(--rule);border-radius:12px;background:var(--paper);color:var(--ink);text-decoration:none;font:600 .95rem var(--display)}
+.toc-all span{flex:1;min-width:0;overflow-wrap:anywhere}
+.toc-all .ico,.toc-all .chev{flex:none;color:var(--sea)}
+.toc-all:hover{border-color:var(--sea)}
+.seq a.ct-link{flex:none;justify-content:center;gap:.4rem;text-align:center;color:var(--sea)}
+@media (max-width:420px){.seq a.ct-link{width:100%}}
+.seriesline>span{min-width:0;flex:1;display:flex;align-items:center;gap:.3em;white-space:nowrap}
+.seriesline>span .tail{flex:none}
+.seriesline .sl-link{padding:.7rem 0}
+.sl-link .ico{flex:none}.sl-link span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.sl-ct{display:inline-flex;align-items:center;gap:.3rem;align-self:center;margin-left:.2rem;padding:.15rem .6rem;min-height:28px;border:1px solid var(--rule);border-radius:999px;font:600 .78rem var(--ui,system-ui);color:var(--sea);text-decoration:none;background:transparent}
+.sl-ct:hover{border-color:var(--sea);background:var(--paper)}
+.sl-ct .ico{width:13px;height:13px}

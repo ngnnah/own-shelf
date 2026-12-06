@@ -276,6 +276,98 @@ await t.run(async()=>{
   ok('two removed again: three bookmarks and three ribbons',(await bmStored(l=>l.length===3)).length===3&&(await marked()).length===3);
   await view(390);
 
+  /* ---------- bookmarks among the highlights: the drawer, Copy all, the export ---------- */
+  const notesShots=join(dirname(fileURLToPath(import.meta.url)),'out','bookmarks-notes');mkdirSync(notesShots,{recursive:true});
+  const nshot=async name=>{await sleep(400); // the toast stays up: Undo is tapped next
+   await page.screenshot({path:join(notesShots,name+'.png')});};
+  const W12=(s,p)=>para(s,p).split(' ').slice(0,12).join(' ')+'…',W20=(s,p)=>para(s,p).split(' ').slice(0,20).join(' ')+'…';
+  const hlAt=async(s,p,c)=>{await selectPara(s,p);await page.click(`#tool [data-c="${c}"]`);await sleep(200);await page.evaluate(()=>getSelection().removeAllRanges());};
+  await view(390);await scheme('light');await setPrefs({look:'leather',theme:'light'});
+  await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('#shelf:not(.hidden),#reader:not(.hidden)');
+  if(!(await vis('#reader'))) await page.click('.cover[aria-label^="Atlas of Winds"]');
+  await t.reader();await settle();await frames();
+  await hlAt(1,2,'sky');await hlAt(3,2,'sun');
+  await until(()=>document.querySelector('#hlCount').textContent==='2');
+  // a note on the first highlight, so notes-only has something to keep
+  await t.openDrawer('#bHl','#drawer');
+  await page.click('#drList .hcard[data-id] [data-a="note"]');await page.waitForSelector('#noteBox:not(.hidden)');
+  await page.type('#noteTa','Gust and calm.');await page.click('#noteSave');await sleep(300);
+  const kinds=()=>page.$$eval('#drList .hcard',cs=>cs.map(c=>c.classList.contains('bmcard')?'b':'h').join(''));
+  if(!(await vis('#drawer'))) await t.openDrawer('#bHl','#drawer');
+  ok('the drawer lists bookmarks in reading order among the highlights',(await kinds())==='hbbhb');
+  const dcard=await page.$$eval('#drList .bmcard',cs=>cs.map(c=>({tag:c.querySelector('.bmtag').textContent,sec:c.querySelector('.sec').textContent,q:c.querySelector('.q').textContent,svg:!!c.querySelector('.bmtag svg')})));
+  ok('each bookmark card: ribbon, "Bookmark", its section, the first 12 words',dcard.length===3&&dcard.every(d=>d.tag==='Bookmark'&&d.svg)&&dcard[0].q===W12(1,4)&&dcard[1].q===W12(2,3)&&dcard[2].q===W12(3,5)&&dcard[0].sec.includes('1. Part 1')&&dcard[2].sec.includes('3. Part 3'));
+  ok('the ribbon is in the Look\'s accent',await page.evaluate(()=>{const p=document.createElement('i');p.style.color='var(--buoy)';document.body.appendChild(p);const c=getComputedStyle(p).color;p.remove();return [...document.querySelectorAll('#drList .bmcard .bmi')].every(i=>getComputedStyle(i).color===c);}));
+  ok('the bar\'s count is highlights only',(await text('#hlCount'))==='2');
+  ok('chips: All counts everything, a Bookmarks chip counts bookmarks',(await page.$$eval('#drFilters .chip',c=>c.map(x=>x.textContent))).join('|')==='All 5|With note 1|Important 1|Lesser 1|Bookmarks 3');
+  // two bookmarks for the screenshots
+  await page.click('#drList .bmcard:nth-of-type(2) [data-a="bmdel"]').catch(()=>{});
+  await until(()=>document.querySelectorAll('#drList .bmcard').length===2);
+  ok('Remove on a bookmark: "Moved to Trash · Undo", the list and the state follow, the highlight count stays',(await toast())==='Moved to Trash · Undo'&&(await kinds())==='hbhb'&&(await bmStored(l=>l.length===2)).length===2&&(await text('#hlCount'))==='2');
+  await nshot('drawer-390-day');
+  await page.click('#toast button');await until(()=>document.querySelectorAll('#drList .bmcard').length===3);
+  ok('Undo puts it back among the highlights',(await kinds())==='hbbhb'&&(await bmStored(l=>l.length===3)).length===3);
+  // night
+  await t.closeDrawer();await page.click('#bTheme');await frames();await t.openDrawer('#bHl','#drawer');
+  await page.click('#drList .bmcard:nth-of-type(2) [data-a="bmdel"]');await until(()=>document.querySelectorAll('#drList .bmcard').length===2);
+  await nshot('drawer-390-night');
+  await page.click('#toast button');await until(()=>document.querySelectorAll('#drList .bmcard').length===3);
+  await t.closeDrawer();await page.click('#bTheme');await frames();await t.openDrawer('#bHl','#drawer');
+  // filter and group
+  await page.click('#drFilters [data-f="bm"]');
+  ok('the Bookmarks chip shows only bookmarks',(await kinds())==='bbb');
+  await page.click('#drFilters [data-f="all"]');
+  await page.click('#drGroup [data-hg="color"]');
+  ok('grouped by colour, bookmarks are a last group',await page.evaluate(()=>{const h=[...document.querySelectorAll('#drList .cgh')];return h.length===3&&h[2].classList.contains('bmhd')&&h[2].textContent.startsWith('Bookmarks')&&h[2].nextElementSibling.classList.contains('bmcard');}));
+  await page.click('#drGroup [data-hg="off"]');
+  for(const w of [375,320]){await view(w);await frames();ok(`the drawer at ${w} px: no sideways scroll`,await page.evaluate(()=>{const d=document.querySelector('#drawer'),l=document.querySelector('#drList');return document.documentElement.scrollWidth<=innerWidth&&d.scrollWidth<=d.clientWidth&&l.scrollWidth<=l.clientWidth;}));}
+  await view(390);await frames();
+  // a tap jumps
+  await page.evaluate(()=>scrollTo(0,0));await frames();
+  await page.click('#drList .bmcard:last-of-type .q');await frames();
+  ok('a tap on a bookmark in the drawer closes it',!(await page.$eval('#drawer',e=>e.classList.contains('open'))));
+  ok('...and puts that paragraph at the top',(await topPid())===await pidOf(3,5));
+  ok('...with a Back toast',(await toast())==='Jumped to a bookmark · Back');
+  // Copy all
+  await page.evaluate(()=>{window.__clip='';Object.defineProperty(navigator.clipboard,'writeText',{configurable:true,value:async t=>{window.__clip=t;}});});
+  await t.openDrawer('#bHl','#drawer');
+  await page.click('#copyAll');await until(()=>window.__clip.length>0);
+  let clip=await page.evaluate(()=>window.__clip);
+  ok('Copy all (Markdown) includes bookmarks in reading order, **Bookmark** above the quote',clip.includes(`**Bookmark**\n> ${W20(2,3)}\n`)&&clip.indexOf(W20(1,4))<clip.indexOf(W20(2,3))&&clip.indexOf(W20(2,3))<clip.indexOf(W20(3,5))&&clip.indexOf('Gust and calm')<clip.indexOf(W20(1,4)));
+  ok('the Copy all toast counts both',(await toast())==='Copied 2 highlights and 3 bookmarks');
+  await page.click('#segFmt [data-fmt="txt"]');await page.evaluate(()=>{window.__clip='';});await page.click('#copyAll');await until(()=>window.__clip.length>0);
+  clip=await page.evaluate(()=>window.__clip);
+  ok('Copy all (plain text): [Bookmark] “…”',clip.includes(`[Bookmark] “${W20(1,4)}”`)&&/^\d+\. \[Bookmark\]/m.test(clip));
+  await page.click('#segFmt [data-fmt="md"]');
+
+  // the export dialog
+  await page.click('#expBook');await page.waitForSelector('#expM:not(.hidden)');await until(()=>document.querySelector('#expSum').textContent.length>0);
+  const fmt=async f=>{if((await page.$eval(`#expFmt [data-f="${f}"]`,b=>b.getAttribute('aria-pressed')))!=='true') await t.afterChange('#expPrev',()=>page.click(`#expFmt [data-f="${f}"]`));return text('#expPrev');};
+  ok('the summary counts bookmarks apart',(await text('#expSum'))==='2 highlights, 1 with notes, 3 bookmarks.');
+  let ex=await fmt('md');
+  ok('export Markdown: **Bookmark**, then a > line of the first 20 words, in reading order among the highlights',ex.includes(`**Bookmark**\n> ${W20(1,4)}\n`)&&ex.indexOf(W20(1,4))<ex.indexOf(W20(2,3))&&ex.indexOf(W20(2,3))<ex.indexOf(W20(3,5))&&ex.indexOf('Gust and calm')<ex.indexOf(W20(1,4)));
+  ex=await fmt('txt');
+  ok('export plain text: [Bookmark] “…” numbered in the same list',ex.includes(`[Bookmark] “${W20(2,3)}”`)&&/^\d+\. \[Bookmark\]/m.test(ex));
+  ex=await fmt('html');
+  ok('export HTML: a ribbon label, not a colour swatch',ex.includes('<p class="tag"><svg')&&ex.includes('Bookmark</p>')&&ex.includes('border-color:#8E2F2A'));
+  await t.afterChange('#expPrev',()=>page.click('#expNotesOnly'));
+  ex=await fmt('md');
+  ok('"Only highlights I wrote a note on" leaves bookmarks out',!ex.includes('Bookmark')&&ex.includes('Gust and calm'));
+  ok('...and the summary says so',(await text('#expSum'))==='1 highlight, 1 with notes.');
+  await t.afterChange('#expPrev',()=>page.click('#expNotesOnly'));
+  await t.afterChange('#expPrev',()=>page.click('#expByColor'));
+  ex=await fmt('md');
+  ok('Group by colour: bookmarks are a "Bookmarks" group last, without a repeated label',ex.lastIndexOf('## Bookmarks')>ex.indexOf('## Lesser')&&ex.indexOf('## Important')<ex.indexOf('## Lesser')&&!ex.includes('**Bookmark**')&&ex.indexOf(W20(1,4))>ex.indexOf('## Bookmarks')&&ex.indexOf(W20(3,5))>ex.indexOf(W20(2,3)));
+  ex=await fmt('txt');
+  ok('Group by colour, plain text: a — Bookmarks group last',ex.indexOf('— Bookmarks')>ex.indexOf('— Lesser')&&!ex.includes('[Bookmark]'));
+  ex=await fmt('html');
+  ok('Group by colour, HTML: a Bookmarks heading with a ribbon, last',ex.indexOf('Bookmarks</h2>')>ex.indexOf('Lesser</h2>')&&ex.indexOf('<svg')>-1);
+  await t.afterChange('#expPrev',()=>page.click('#expByColor'));
+  await fmt('md');await page.keyboard.press('Escape');await page.waitForFunction(()=>document.querySelector('#expM').classList.contains('hidden'));
+  await t.closeDrawer().catch(()=>{});
+  // clean up: no highlights left, so the Looks loop below runs as before
+  await page.evaluate(()=>scrollTo(0,0));
+
   /* ---------- every Look, day and night ---------- */
   const looks=['classic','leather','ukiyoe','scroll','lotus','river'];
   for(const look of looks) for(const night of [false,true]){
