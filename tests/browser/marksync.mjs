@@ -67,7 +67,7 @@ const hidden=async p=>{await p.bringToFront();return p.evaluate(()=>{Object.defi
 const nudge=async p=>{await p.bringToFront();await p.evaluate(()=>{scrollBy(0,40);dispatchEvent(new Event('scroll'));});};
 const ribbons=p=>p.$$eval('#col .hp.bmk',e=>e.length);
 const marks=p=>p.$$eval('#col mark.hl',e=>new Set(e.map(x=>x.dataset.h)).size);
-const removeBm=async p=>{await p.bringToFront();await p.evaluate(()=>document.querySelector('#bToc').click());await p.waitForSelector('#toc.open #tocList .bmx');await p.click('#tocList .bmx');await p.keyboard.press('Escape');await sleep(300);};
+const removeBm=async p=>{await p.bringToFront();await p.evaluate(()=>document.querySelector('#bToc').click());await p.waitForSelector('#toc.open #tocList .bmx');await p.evaluate(()=>document.querySelector('#tocList .bmx').click());await p.keyboard.press('Escape');await sleep(300);};
 const cloudPage=async()=>{
   const p=await t.newPage();await p.setBypassServiceWorker(true);await p.setRequestInterception(true);
   p.on('request',r=>{const m=r.url().match(SDK);if(m) return r.respond({status:200,contentType:'text/javascript',headers:{'Access-Control-Allow-Origin':'*'},body:FAKE[m[1]]});r.continue();});
@@ -199,7 +199,7 @@ await t.run(async()=>{
   await A.evaluate(()=>{window.__rtt=900;});
   await nudge(A);await sleep(500);
   await A.click('#bHome');await A.waitForSelector('#shelf:not(.hidden)');
-  await A.click('#bin',{button:'right'});await A.waitForSelector('#binMenu:not(.hidden)');await A.click('#binMenu [data-bm="pick"]');await A.waitForSelector('#pickBar:not(.hidden)');
+  await A.evaluate(()=>document.querySelector('#bin').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true})));await A.waitForSelector('#binMenu:not(.hidden)');await A.evaluate(()=>document.querySelector('#binMenu [data-bm="pick"]').click());await A.waitForSelector('#pickBar:not(.hidden)');
   await A.click('.cover[data-open]');await A.click('#pickDel');
   await A.waitForSelector('#confirmM:not(.hidden)');const typed=true;await A.type('#cfInput','yes');await A.click('#cfGo');
   await sleep(4000);
