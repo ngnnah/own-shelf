@@ -68,8 +68,10 @@ await t.run(async()=>{
   ok('Choose books shows the checklist, nothing ticked',await pressed()==='pick'&&await vis('#expPick')&&(await page.$$('#expPick [data-book]:checked')).length===0&&(await sum())==='Tick the books to export.');
   const r=await rows();
   ok('shelves in shelf order with Unsorted last; books with no highlights left out',JSON.stringify(r.map(x=>x.shelf))==='["Travel","History","Fantasy","Unsorted"]'&&!r.flatMap(x=>x.books).some(b=>b.startsWith('Illustrations')));
-  ok('Fantasy reads in Next order (1, 2, 10, then Afterword), each with its highlight count',JSON.stringify(r[2].books)===JSON.stringify([P+'1. First Meeting|1',P+'2. The Letter|1',P+'10. The Storm|1','Afterword|1']));
+  ok('Fantasy reads in Next order (1, 2, 10, then Afterword), the chapters without the series prefix, each with its highlight count',JSON.stringify(r[2].books)===JSON.stringify(['1. First Meeting|1','2. The Letter|1','10. The Storm|1','Afterword|1']));
   ok('Travel keeps the shelf\'s own order, newest first',JSON.stringify(r[0].books)==='["Harbour Notes|1","Atlas of Winds|1"]');
+  ok('under a series each chapter drops the shared prefix, as Next does; the box keeps the whole title as its name',JSON.stringify(r[1].books.map(b=>b.split('|')[0]))==='["Chapter 1: Netherfield","Chapter 2: The Visit","1. Down the Rabbit-Hole","2. The Pool of Tears"]'&&(await page.$eval(`#expPick [data-book="${id[P+'1. First Meeting']}"]`,i=>i.getAttribute('aria-label')))===P+'1. First Meeting');
+  ok('What\'s pills start at the left like Format\'s',await page.evaluate(()=>{const l=e=>e.getBoundingClientRect().left;return Math.abs(l(document.querySelector('#expScope button:not([hidden])'))-l(document.querySelector('#expFmt button')))<=2;}));
   // groups: a series under its shelf, with a tick and counts on each heading
   const grp=await page.$$eval('#expPick .xp-shelf',gs=>gs.map(g=>({shelf:g.querySelector('.xp-head b').textContent,series:[...g.querySelectorAll('.xp-sub')].map(x=>x.querySelector('b').textContent+' '+x.querySelector('small').textContent),loose:g.querySelectorAll(':scope>.xp-book').length})));
   ok('each shelf lists its series as sub-headings with counts; a shelf with two novels shows two',JSON.stringify(grp.map(g=>g.series))==='[[],["Pride 0 of 2 books · 2 highlights","Alice 0 of 2 books · 2 highlights"],["Love Unseen 0 of 3 books · 3 highlights"],[]]'&&grp[2].loose===1&&grp[0].loose===2);
@@ -162,9 +164,15 @@ await t.run(async()=>{
     ok(`${lk} ${th}: a long list scrolls inside the dialog`,sc.h>sc.c&&sc.o==='auto');
     for(const w of [390,375,320]){await view(w);await settle();await fits(`${lk} ${th} at ${w} px`);}
     await view(390);await settle();
-    if(lk==='leather') await page.screenshot({path:join(outDir,`checklist-390-${th==='light'?'day':'night'}.png`)});
-    else await page.screenshot({path:join(outDir,`checklist-390-${lk}-${th==='light'?'day':'night'}.png`)});
-    if(lk==='leather'&&th==='light'){await view(1280,900);await settle();await page.screenshot({path:join(outDir,'checklist-1280.png')});await fits('1280 px');await view(390);}
+    // a ticked series and its shelf's mixed tick in view: Afterword cleared, the list scrolled to Fantasy
+    await tickBook(id['Afterword']);await waitSum(/from 3 books/);
+    await page.$eval('#expPick [data-shelf=fantasy]',e=>{const l=document.querySelector('#expPick');l.scrollTop=e.closest('.xp-grp').offsetTop-l.offsetTop-4;});
+    ok(`${lk} ${th}: the ticked series and the mixed shelf tick are in the list's view`,await page.evaluate(()=>{const l=document.querySelector('#expPick').getBoundingClientRect(),vis=e=>{const r=e.getBoundingClientRect();return r.top>=l.top-1&&r.bottom<=l.bottom+1;};const h=document.querySelector('#expPick [data-shelf=fantasy]'),sr=document.querySelector('#expPick [data-series^=fantasy]');return h.indeterminate&&sr.checked&&vis(h)&&vis(sr)&&vis(document.querySelector('#expPick [data-book]:checked'));}));
+    const acts=async label=>ok(`${label}: Copy and Download are on screen`,await page.evaluate(()=>{const b=document.querySelector('#expDl').getBoundingClientRect(),c=document.querySelector('#expCopy').getBoundingClientRect();return b.bottom<=innerHeight+.5&&c.bottom<=innerHeight+.5&&b.top>=0;}));
+    await acts(`${lk} ${th} at 390 x 844`);
+    const tag=lk==='leather'?'':lk+'-';
+    await page.screenshot({path:join(outDir,`checklist-390-${tag}${th==='light'?'day':'night'}.png`)});
+    if(lk==='leather'&&th==='light'){await view(1280,900);await settle();await acts('1280 x 900');await page.screenshot({path:join(outDir,'checklist-1280.png')});await fits('1280 px');await view(390);}
     await closeExport();
   }
   // the reader's four choices at 320 px
@@ -172,6 +180,10 @@ await t.run(async()=>{
   await page.click(`.cover[aria-label^="${P+'2. The Letter'}"]`);await t.reader();
   await t.openDrawer('#bHl','#drawer');await page.click('#expBook');await page.waitForSelector('#expM:not(.hidden)');
   await fits('the reader\'s four choices at 320 px');
+  ok('in the reader What\'s pills start at the left like Format\'s',await page.evaluate(()=>{const l=e=>e.getBoundingClientRect().left;return Math.abs(l(document.querySelector('#expScope button:not([hidden])'))-l(document.querySelector('#expFmt button')))<=2;}));
+  await page.click('#expScope [data-s=pick]');await waitSum(/1 highlight/);
+  ok('at 320 px the actions stay on screen with the checklist open',await page.evaluate(()=>document.querySelector('#expDl').getBoundingClientRect().bottom<=innerHeight+.5));
+  await fits('the checklist at 320 px');
   ok('the four choices fit the dialog\'s width',await page.$eval('#expScope',e=>e.getBoundingClientRect().right<=e.closest('.dlg').getBoundingClientRect().right));
 });
 

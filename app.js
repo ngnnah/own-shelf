@@ -849,7 +849,7 @@ function shelfParts(sh){
   const groups=new Map();l.forEach(x=>{const c=chapNum(x.title);if(c) groups.set(c.pre,[...(groups.get(c.pre)||[]),{x,n:c.n}]);});
   const of=new Map([...groups].filter(([,g])=>g.length>=2).flatMap(([pre,g])=>g.map(e=>[e.x.id,{pre,g}]))),done=new Set(),out=[];
   const plain=x=>{const o=out[out.length-1];if(o&&!o.series) o.books.push(x);else out.push({series:'',books:[x]});};
-  l.forEach(x=>{const e=of.get(x.id);if(!e) plain(x);else if(!done.has(e.g)){done.add(e.g);out.push({series:seriesName(e.pre),books:e.g.slice().sort((a,b)=>a.n-b.n||b.x.added-a.x.added).map(y=>y.x)});}});
+  l.forEach(x=>{const e=of.get(x.id);if(!e) plain(x);else if(!done.has(e.g)){done.add(e.g);out.push({series:seriesName(e.pre),pre:e.pre,books:e.g.slice().sort((a,b)=>a.n-b.n||b.x.added-a.x.added).map(y=>y.x)});}});
   return out;
 }
 const shelfBooks=sh=>shelfParts(sh).flatMap(p=>p.books);
@@ -1489,9 +1489,10 @@ async function openExport(scope,ids){
 // "Choose books" is picked or the dialog opens on it; a tick then only changes the boxes in place, so the list keeps its
 // scroll and focus.
 function buildPick(){
-  const book=m=>`<label class="xp-book"><input type="checkbox" data-book="${esc(m.id)}"><span>${esc(m.title)}</span><small>${m.hl}</small></label>`;
+  // under its series a chapter drops the shared prefix, as Next and Previous do; the box keeps the whole title as its name
+  const book=(m,pre)=>`<label class="xp-book"><input type="checkbox" data-book="${esc(m.id)}" aria-label="${esc(m.title)}"><span>${esc(pre?seqTitle(pre,m.title):m.title)}</span><small>${m.hl}</small></label>`;
   const head=(cls,attr,name)=>`<label class="${cls}"><input type="checkbox" ${attr}><b>${esc(name)}</b><small></small></label>`;
-  $('#expPick').innerHTML=pickGroups().map(g=>`<div class="xp-grp xp-shelf">${head('xp-head',`data-shelf="${esc(g.id)}"`,g.name)}${g.parts.map((p,i)=>p.series?`<div class="xp-grp xp-series">${head('xp-sub',`data-series="${esc(g.id+':'+i)}"`,p.series)}${p.books.map(book).join('')}</div>`:p.books.map(book).join('')).join('')}</div>`).join('')||'<p class="sub">No highlights on the shelf yet.</p>';
+  $('#expPick').innerHTML=pickGroups().map(g=>`<div class="xp-grp xp-shelf">${head('xp-head',`data-shelf="${esc(g.id)}"`,g.name)}${g.parts.map((p,i)=>p.series?`<div class="xp-grp xp-series">${head('xp-sub',`data-series="${esc(g.id+':'+i)}"`,p.series)}${p.books.map(m=>book(m,p.pre)).join('')}</div>`:p.books.map(m=>book(m)).join('')).join('')}</div>`).join('')||'<p class="sub">No highlights on the shelf yet.</p>';
 }
 // Each group's tick shows all, none or part-way, and its line the books picked of its books and their highlights.
 function syncPick(){
