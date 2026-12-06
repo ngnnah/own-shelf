@@ -15,7 +15,7 @@ const home=async()=>{await page.click('#bHome');await page.waitForSelector('#she
 const shelve=async id=>{await page.$eval('#barTitle',e=>e.click());await page.waitForSelector('#detM:not(.hidden)');await page.select('#dShelf',id);await page.click('#dSave');await until(()=>document.querySelector('#detM').classList.contains('hidden'));};
 const add=async(title,shelf)=>{await addMarkdown(t,title.replace(/\W+/g,'-')+'.md',md(title),title);if(shelf) await shelve(shelf);};
 const open=async title=>{if(!(await vis('#shelf'))) await home();await page.click(`.cover[aria-label^="${title.replace(/"/g,'\\"')}"]`);await t.reader();};
-const links=()=>page.$$eval('#land .seq a',as=>as.map(a=>a.textContent.trim().replace(/\s+/g,' ')));
+const links=()=>page.$$eval('#land .seq a[data-seq]',as=>as.map(a=>a.textContent.trim().replace(/\s+/g,' ')));
 const h1=()=>page.$$eval('.hero h1 .ln',ls=>ls.map(l=>l.textContent).join(' '));
 const top=()=>page.$eval('.seriesline',e=>e.textContent.replace(/\s+/g,' ').trim()).catch(()=>null);
 const hasSeq=()=>page.$('#land .seq').then(Boolean);
