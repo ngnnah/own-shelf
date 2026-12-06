@@ -1,5 +1,5 @@
 // own-shelf app (formerly Upwind). Ported from legacy/app-script.js; all data goes through the store.js adapters.
-import {makeLocal,makeCloud,exportShelf,importShelf,BOOKPLATE_MAX,BOOKPLATE_BYTES,validPlates,plateBytes} from './store.js';
+import {makeLocal,makeCloud,exportShelf,importShelf,BOOKPLATE_MAX,PLATE_BYTES,validPlates,plateRefs,movePlates} from './store.js';
 import {firebaseConfig,WORKER_URL} from './config.js';
 import {wordId,normTerm,termKey,sentenceAround,isDue,schedule,nextLabel,dayStart,progress,dueByDay,LOG_DAYS,logReview,newOn,pruneLog,reviewsByDay,streak,cloze,datamuseUrl,parseDatamuse,wiktionaryUrl,parseWiktionary,baseForms,isFact,factId,factCloze,wordsIn,snapWords,
   datamuseRelUrl,parseDatamuseWords,wikitextUrl,parseWikitext,cleanText,parseList,parseExamples,mergeExtras} from './vocab.js';
@@ -3016,7 +3016,7 @@ $('#sSave').onclick=async()=>{
 $('#backupBtn').onclick=async e=>{
   const b=e.currentTarget,label=b.textContent;b.disabled=true;b.textContent='Backing up…';
   try{
-    await DB.flush();const data=await exportShelf(DB,META,shelves(),SETTINGS.studyLog,validPlates(SETTINGS.bookplates));
+    await DB.flush();const data=await exportShelf(DB,META,shelves(),SETTINGS.studyLog,validPlates(plates()));
     download(`own-shelf-backup-${new Date().toISOString().slice(0,10)}.json`,JSON.stringify(data),'application/json');
     toast(`Backed up ${data.books.length} book${data.books.length===1?'':'s'}`);
   }catch(err){console.error(err);setErr('The backup failed. Try again.');}
@@ -3028,7 +3028,7 @@ $('#restoreFile').onchange=async e=>{
   $('#setErr').classList.add('hidden');
   let data;try{data=JSON.parse(await f.text());}catch(err){setErr('That file isn’t an own-shelf backup.');return;}
   try{
-    const had=new Set(shelves().map(s=>s.id)),r=await importShelf(DB,data,META,metaFor,shelves());if(r.shelves) SETTINGS={...SETTINGS,shelves:r.shelves};if(r.studyLog) SETTINGS={...SETTINGS,studyLog:r.studyLog};const nPl=r.bookplates?r.bookplates.length-plates().length:0;if(r.bookplates){SETTINGS={...SETTINGS,bookplates:r.bookplates};untrashPlates();}
+    const had=new Set(shelves().map(s=>s.id)),r=await importShelf(DB,data,META,metaFor,shelves());if(r.shelves) SETTINGS={...SETTINGS,shelves:r.shelves};if(r.studyLog) SETTINGS={...SETTINGS,studyLog:r.studyLog};const nPl=r.bookplates?r.bookplates.length-plates().length:0;if(r.bookplates){r.bookplates.forEach(p=>{if(p.src) PLATE_SRC.set(p.id,p.src);});SETTINGS={...SETTINGS,bookplates:plateRefs(r.bookplates)};untrashPlates();}
     const newShelves=r.shelves?r.shelves.filter(s=>!had.has(s.id)).length:0;
     r.metas.forEach(m=>{META=META.filter(x=>x.id!==m.id).concat(m);untrashBook(m.id);});if(r.shelves) untrashShelves();
     cpStale=true;
@@ -3049,33 +3049,46 @@ $('#restoreFile').onchange=async e=>{
 };
 
 /* ================= bookplates ================= */
-// settings:app's `bookplates`: [{id, src, added}], src a JPEG data URL, at most BOOKPLATE_MAX plates and BOOKPLATE_BYTES of
-// data URL in all (the settings record is one Firestore document, so it stays well under 1 MiB). Each add, move and
-// remove writes at once, as the shelves do. The shelf's footer shows one plate a day, by local date, cycling in order.
-const plates=()=>validPlates(SETTINGS.bookplates);
+// settings:app's `bookplates` is the list and its order, [{id, added}], at most BOOKPLATE_MAX. Each picture (a JPEG data URL,
+// at most PLATE_BYTES) is its own record "plate:<id>" ({id, src}; users/{uid}/plates/{id} in the cloud), read cache-first and
+// held in PLATE_SRC. Plates stored inline in settings (older versions) move to records on load, records first. Each add,
+// move and remove writes at once, as the shelves do. The shelf's footer shows one plate a day, by local date, cycling in order.
+const PLATE_SRC=new Map(); // id → data URL, as far as loaded
+const plates=()=>plateRefs(SETTINGS.bookplates).map(p=>({...p,src:PLATE_SRC.get(p.id)||''}));
 const kb=n=>Math.round(n/1024);
-function savePlates(l){SETTINGS={...SETTINGS,bookplates:l};DB.put('settings:app',SETTINGS);renderBookplates();renderPlateFoot();}
+function savePlates(l){SETTINGS={...SETTINGS,bookplates:plateRefs(l)};DB.put('settings:app',SETTINGS);renderBookplates();renderPlateFoot();}
+// Takes the pictures from settings (inline ones move to their own records), reads the rest, then draws. Not awaited at start:
+// a slow network must not hold the shelf.
+async function loadPlates(){
+  const db=DB;if(!db) return;
+  try{
+    for(const p of validPlates(SETTINGS.bookplates)) PLATE_SRC.set(p.id,p.src);
+    const moved=await movePlates(db,SETTINGS);if(moved&&db===DB) SETTINGS=moved;
+    await Promise.all(plateRefs(SETTINGS.bookplates).filter(p=>!PLATE_SRC.has(p.id)).map(async p=>{const r=await db.get('plate:'+p.id).catch(()=>null);if(r&&typeof r.src==='string'&&db===DB) PLATE_SRC.set(p.id,r.src);}));
+  }catch(err){console.warn('Bookplates',err);}
+  if(db===DB){renderPlateFoot();renderBookplates();}
+}
 const plateIdx=(n,d=new Date())=>n?Math.floor(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/864e5)%n:0;
 function renderPlateFoot(){
-  const f=$('#plateFoot'),l=plates();f.classList.toggle('hidden',!l.length);
-  if(!l.length){f.innerHTML='';return;}
-  const i=plateIdx(l.length);
+  const f=$('#plateFoot'),l=plates(),i=plateIdx(l.length),ok=!!(l[i]&&l[i].src);f.classList.toggle('hidden',!ok);
+  if(!ok){f.innerHTML='';return;}
   f.innerHTML=`<div class="bp-rule" aria-hidden="true"><b>❦</b></div><figure class="bp"><img src="${esc(l[i].src)}" alt="Bookplate"></figure>`+
     (l.length>1?`<div class="bp-dots" aria-hidden="true">${l.map((_,k)=>`<i${k===i?' class="on"':''}></i>`).join('')}</div>`:'')+
     `<p class="bp-cap">Ex libris · today’s plate, a new one each day</p>`;
 }
 function renderBookplates(){
-  const l=plates(),b=plateBytes(l);
-  $('#bpList').innerHTML=l.map((p,i)=>`<div class="bpl-i" data-id="${esc(p.id)}"><img src="${esc(p.src)}" alt="Bookplate ${i+1}"><div class="bpl-a">`+
+  const l=plates(),b=l.reduce((a,p)=>a+p.src.length,0);
+  $('#bpList').innerHTML=l.map((p,i)=>`<div class="bpl-i" data-id="${esc(p.id)}">${p.src?`<img src="${esc(p.src)}" alt="Bookplate ${i+1}">`:`<span class="bpl-wait" role="img" aria-label="Bookplate ${i+1}, not loaded"></span>`}<div class="bpl-a">`+
     `<button class="btn ghost" data-a="up" aria-label="Move earlier"${i?'':' disabled'}>←</button><button class="btn ghost" data-a="down" aria-label="Move later"${i<l.length-1?'':' disabled'}>→</button>`+
     `<button class="btn ghost" data-a="rm" aria-label="Remove">Remove</button></div></div>`).join('')+
     (l.length<BOOKPLATE_MAX?`<button class="bpl-add" id="bpAdd" type="button"><b>+</b><span>Add a bookplate</span></button>`:'');
-  $('#bpInfo').textContent=`${l.length} of ${BOOKPLATE_MAX} · ${kb(b)} KB of ${kb(BOOKPLATE_BYTES)} KB. Kept in your settings${DB&&DB.kind==='cloud'?', synced to your account':' on this device'}. One shows under the shelf each day.`;
+  $('#bpInfo').textContent=`${l.length} of ${BOOKPLATE_MAX} · ${kb(b)} KB, each up to ${kb(PLATE_BYTES)} KB. Each is kept as its own record${DB&&DB.kind==='cloud'?', synced to your account':' on this device'}. One shows under the shelf each day.`;
 }
 $('#bpList').onclick=ev=>{
   if(ev.target.closest('#bpAdd')){$('#bpFile').click();return;}
   const b=ev.target.closest('[data-a]'),id=b&&b.closest('[data-id]').dataset.id,l=plates(),i=l.findIndex(p=>p.id===id);if(i<0) return;
-  if(b.dataset.a==='rm'){const [p]=l.splice(i,1);savePlates(l);movedToTrash(toTrash('bookplate',{title:'Bookplate',plate:p,at:i}));return;}
+  // Remove keeps the picture's record until Delete forever
+  if(b.dataset.a==='rm'){const [p]=l.splice(i,1);savePlates(l);movedToTrash(toTrash('bookplate',{title:'Bookplate',plate:{id:p.id,added:p.added},at:i}));return;}
   const j=i+(b.dataset.a==='up'?-1:1);if(j<0||j>=l.length) return;
   [l[i],l[j]]=[l[j],l[i]];savePlates(l);
   const k=$(`#bpList [data-id="${CSS.escape(id)}"] [data-a="${b.dataset.a}"]`);if(k&&!k.disabled) k.focus(); else $(`#bpList [data-id="${CSS.escape(id)}"] [data-a="rm"]`).focus();
@@ -3087,16 +3100,23 @@ $('#bpFile').onchange=async e=>{
   if(!src||!src.startsWith('data:image/')){toast('That file isn’t a picture I can read.');return;}
   const l=plates(); // read again: another change may have landed while the picture was shrinking
   if(l.length>=BOOKPLATE_MAX){toast(`Only ${BOOKPLATE_MAX} bookplates. Remove one first.`);return;}
-  if(plateBytes(l)+src.length>BOOKPLATE_BYTES){toast(`Not added: it would take ${kb(plateBytes(l)+src.length)} KB of ${kb(BOOKPLATE_BYTES)} KB. Remove a bookplate first.`);return;}
-  savePlates([...l,{id:'p'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),src,added:Date.now()}]);toast('Bookplate added');
+  if(src.length>PLATE_BYTES){toast(`Not added: the picture is ${kb(src.length)} KB, over ${kb(PLATE_BYTES)} KB. Try a smaller one.`);return;}
+  const id='p'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+  PLATE_SRC.set(id,src);DB.put('plate:'+id,{id,src}); // the picture first, then the list that names it
+  savePlates([...l,{id,added:Date.now()}]);toast('Bookplate added');
 };
-// A removed plate goes back to its place (the end, if the list is shorter now), if the limits still allow it. Already back
-// (a backup brought it): the entry just goes.
-function restorePlate(e){
+// A removed plate goes back to its place (the end, if the list is shorter now), if there is room. Already back (a backup
+// brought it): the entry just goes. Its picture is still in its record; an entry from before (with src) writes it again.
+async function restorePlate(e){
   const l=plates(),p=e.plate;
   if(!l.some(x=>x.id===p.id)){
     if(l.length>=BOOKPLATE_MAX) return `Can’t restore: there are already ${BOOKPLATE_MAX} bookplates. Remove one first.`;
-    if(plateBytes(l)+p.src.length>BOOKPLATE_BYTES) return `Can’t restore: it would pass ${kb(BOOKPLATE_BYTES)} KB of bookplates. Remove one first.`;
+    if(!PLATE_SRC.has(p.id)){
+      const r=typeof p.src==='string'&&p.src?{src:p.src}:await DB.get('plate:'+p.id).catch(()=>null);
+      if(!r||typeof r.src!=='string'||!r.src) return 'Can’t restore: its picture is gone.';
+      if(r.src.length>PLATE_BYTES) return `Can’t restore: the picture is over ${kb(PLATE_BYTES)} KB.`;
+      PLATE_SRC.set(p.id,r.src);DB.put('plate:'+p.id,{id:p.id,src:r.src});
+    }
     l.splice(Math.min(e.at,l.length),0,p);savePlates(l);
   }
   DB.del('trash:'+e.id);return '';
@@ -3190,6 +3210,7 @@ function untrashShelves(){const ids=new Set(shelves().map(s=>s.id));DB.all('tras
 function forget(e,db=DB){
   db.del('trash:'+e.id);
   if(e.kind==='book'&&!META.some(m=>m.id===e.bookId)){db.del('doc:'+e.bookId);db.del('state:'+e.bookId);}
+  if(e.kind==='bookplate'&&e.plate&&!plateRefs(SETTINGS.bookplates).some(p=>p.id===e.plate.id)){db.del('plate:'+e.plate.id);PLATE_SRC.delete(e.plate.id);} // unless it's back in the list
 }
 // once per start, quietly
 async function purgeTrash(){
@@ -3208,7 +3229,7 @@ function trashRow(e){
     const x=e.entry||{};what='Entry';stripe='var(--sea)';
     body=`<p class="q" style="white-space:pre-wrap;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden">${esc(x.text||'')}</p><p class="tr-meta">${esc(ymdHuman(x.date))}</p>`;
   } else if(e.kind==='bookplate'){
-    what='Bookplate';stripe='var(--wave)';body=`<img class="tr-plate" src="${esc((e.plate||{}).src||'')}" alt="">`;
+    what='Bookplate';stripe='var(--wave)';body=`<img class="tr-plate" src="${esc(PLATE_SRC.get((e.plate||{}).id)||(e.plate||{}).src||'')}" alt="">`;
   } else if(e.kind==='shelf'){
     const n=META.filter(m=>m.shelf===e.shelf.id).length,k=(e.books||[]).length;what='Shelf';stripe='var(--plank)';
     body=`<p class="tr-meta">${n?plural(n,'book'):k?`${plural(k,'book')} deleted with it`:'No books'}</p>`;
@@ -3265,7 +3286,7 @@ const syNewToday=()=>newOn(SETTINGS.studyLog,Date.now());
 function syLog(isNew){SETTINGS={...SETTINGS,studyLog:logReview(SETTINGS.studyLog,Date.now(),isNew)};syDirty=true;}
 function syFlush(){if(!syDirty||!DB) return;syDirty=false;SETTINGS={...SETTINGS,studyLog:pruneLog(SETTINGS.studyLog,Date.now())};DB.put('settings:app',SETTINGS);}
 // settings:app as stored, unless a count waits to be written; db: the store it was asked of, still the one in use
-async function freshSettings(){const db=DB,s=await db.get('settings:app').catch(()=>null);if(s&&db===DB&&!syDirty) SETTINGS=s;}
+async function freshSettings(){const db=DB,s=await db.get('settings:app').catch(()=>null);if(s&&db===DB&&!syDirty){SETTINGS=s;loadPlates();}}
 const syMidnight=(t,days=0)=>{const d=new Date(t);d.setHours(24*days,0,0,0);return d.getTime();}; // local, so DST-safe
 // when the next card is due: "in 5 min", "later today", "tomorrow", "in 3 days"
 function syWhen(t,now){
@@ -3425,7 +3446,7 @@ async function start(store){
       META=list;if(onShelf())renderShelf();
     },e=>{syncError(e);settle([]);});
   });
-  SETTINGS=(await DB.get('settings:app'))||{};syDirty=false;
+  SETTINGS=(await DB.get('settings:app'))||{};syDirty=false;PLATE_SRC.clear();loadPlates();
   purgeTrash();
   const last=ls.get('last',null);
   shelfOnly=null; // a book or shelf link from another account or session isn't kept
@@ -3441,7 +3462,7 @@ function startCloud(user){
 }
 const siErr=m=>{$('#siErr').textContent=m||'';$('#siErr').classList.toggle('hidden',!m);};
 function showSignin(msg){
-  unwatch();unwatch=()=>{};DB=null;META=[];DOC=null;ST=null;HL=[];SETTINGS={};impDraft=false;
+  unwatch();unwatch=()=>{};DB=null;META=[];DOC=null;ST=null;HL=[];SETTINGS={};PLATE_SRC.clear();impDraft=false;
   document.querySelectorAll('.modal').forEach(m=>m.classList.add('hidden'));
   show('signin');document.title='own-shelf';
   $('#siGoogle').classList.toggle('hidden',!fb);

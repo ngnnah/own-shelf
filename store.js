@@ -2,7 +2,7 @@
 //   get(key), put(key, value), del(key), all(prefix), watchMeta(cb, onErr), flush()
 // watchMeta calls cb(list) at least once with the current shelf, then again on remote changes.
 // Keys: "meta:<id>" (shelf entry), "doc:<id>" (book content), "state:<id>" (highlights,
-// position), "settings:app".
+// position), "settings:app", "plate:<id>" (one bookplate's picture), "trash:<id>", "word:<id>", "entry:<id>".
 import { mergeExtras, mergeLog } from './vocab.js';
 
 /* ---------------- this device only (IndexedDB) ---------------- */
@@ -43,7 +43,8 @@ export function makeLocal({ onError = () => {} } = {}) {
 //   books/{id}/chunks/{i}     slices of the blocks array, each well under Firestore's 1 MiB doc limit
 //   state/{id}                highlights, reading position, checkpoints, the book's shelf
 //   settings/app              app settings that follow you between devices (helper URL, colour meanings, shelves,
-//                             the study log)
+//                             the study log, the bookplate list [{ id, added }])
+//   plates/{id}               one bookplate's picture, { id, src } (src a data URL, under PLATE_BYTES); read cache-first
 //   trash/{id}                deleted books, highlights and notes, kept 30 days (the app purges them)
 //   words/{id}                saved vocabulary with example sentences and a flashcard schedule (see vocab.js)
 //   entries/{id}              the commonplace book: { id, text, date, added, up }, one note, lesson or journal entry
@@ -69,7 +70,7 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500 } = {}
   const col = (...p) => fs.collection(db, ...base, ...p);
   const split = k => { const i = k.indexOf(':'); return [k.slice(0, i), k.slice(i + 1)]; };
   const plain = v => v == null ? v : JSON.parse(JSON.stringify(v)); // drops undefined, keeps Firestore happy
-  const COLL = { meta: 'meta', state: 'state', settings: 'settings', trash: 'trash', word: 'words', entry: 'entries' };   // key kind → collection
+  const COLL = { meta: 'meta', state: 'state', settings: 'settings', trash: 'trash', word: 'words', entry: 'entries', plate: 'plates' };   // key kind → collection
   const LISTED = { meta: 'meta', trash: 'trash', word: 'words', entry: 'entries' };   // key kinds that all(prefix) can list
   const pathFor = (kind, id) => COLL[kind] ? [COLL[kind], id] : null;
 
@@ -128,7 +129,7 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500 } = {}
         return { ...rest, blocks: parts.slice(0, nChunks || parts.length).flatMap(p => p.blocks || []) };
       }
       const p = pathFor(kind, id); if (!p) return undefined;
-      const s = await fresh(ref(...p));
+      const s = kind === 'plate' ? await cacheFirst(ref(...p)) : await fresh(ref(...p));
       return s && s.exists() ? s.data() : undefined;
     },
     async put(k, v) {
@@ -146,7 +147,7 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500 } = {}
         return;
       }
       const p = pathFor(kind, id); if (!p) return;
-      if (kind === 'settings' || kind === 'trash') { write(p, v); return; }   // rare: write straight away
+      if (kind === 'settings' || kind === 'trash' || kind === 'plate') { write(p, v); return; }   // rare: write straight away (the SDK sends writes in order, so a plate lands before the list that names it)
       pending.set(k, { p, v: plain(v) });
       if (!timer) timer = setTimeout(flush, delay);
     },
@@ -188,11 +189,36 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500 } = {}
 // entries: the commonplace book's entries (entry:<id>); an older backup has none.
 // shelves: the shelf list ([{ id, name }] in order); each book's shelf id is in its state (state.shelf).
 // studyLog: settings:app's count of Study's reviews by day (see vocab.js).
-// bookplates: settings:app's bookplates ([{ id, src, added }], data URLs), kept to BOOKPLATE_MAX plates and BOOKPLATE_BYTES
-// in all; a restore adds the ones missing by id, as far as the limits allow (bookplates.length changes → res.bookplates).
-export const BOOKPLATE_MAX = 6, BOOKPLATE_BYTES = 600 * 1024;
-export const validPlates = l => (Array.isArray(l) ? l : []).filter(p => p && typeof p.id === 'string' && p.id && typeof p.src === 'string' && /^data:image\/(jpeg|png|webp);base64,/.test(p.src)).map(({ id, src, added }) => ({ id, src, added: +added || 0 }));
-export const plateBytes = l => l.reduce((a, p) => a + p.src.length, 0);
+// bookplates: in a backup, [{ id, src, added }] (src a data URL), as before. In the store, settings:app's `bookplates` is
+// only the list and its order, [{ id, added }]; each picture is its own record "plate:<id>" = { id, src }, one under
+// users/{uid}/plates/{id} in the cloud. At most BOOKPLATE_MAX plates, each src at most PLATE_BYTES (700 KB, so a record is
+// well under Firestore's 1 MiB). A restore adds the ones missing by id, as far as the limits allow (the new list, with src on
+// the added plates → res.bookplates).
+export const BOOKPLATE_MAX = 6, PLATE_BYTES = 700 * 1024;
+export const validPlates = l => (Array.isArray(l) ? l : []).filter(p => p && typeof p.id === 'string' && p.id && !p.id.includes('/') && typeof p.src === 'string' && /^data:image\/(jpeg|png|webp);base64,/.test(p.src)).map(({ id, src, added }) => ({ id, src, added: +added || 0 }));
+export const plateRefs = l => (Array.isArray(l) ? l : []).filter(p => p && typeof p.id === 'string' && p.id && !p.id.includes('/')).map(({ id, added }) => ({ id, added: +added || 0 }));
+// A list that may hold plates stored inline (older settings): writes each one's record and returns the list without src.
+// Records first; the caller writes the list after. moved counts the inline entries seen (bad ones are dropped).
+export async function plateRecords(db, list) {
+  const refs = []; let moved = 0;
+  for (const p of Array.isArray(list) ? list : []) {
+    if (p && typeof p.src === 'string') {
+      moved++;
+      const [v] = validPlates([p]);
+      if (v) { await db.put('plate:' + v.id, { id: v.id, src: v.src }); refs.push({ id: v.id, added: v.added }); }
+    } else refs.push(...plateRefs([p]));
+  }
+  return { refs, moved };
+}
+// Moves inline plates of a settings:app value into their own records, once: records, then the list. → the new value, or null
+// when nothing was inline.
+export async function movePlates(db, set) {
+  const { refs, moved } = await plateRecords(db, set && set.bookplates);
+  if (!moved) return null;
+  const next = { ...set, bookplates: refs };
+  await db.put('settings:app', next);
+  return next;
+}
 export async function exportShelf(db, metas, shelves, studyLog, bookplates) {
   metas = metas || await db.all('meta:');
   const books = [];
@@ -219,6 +245,7 @@ export async function importShelf(db, data, existing, metaFor, shelves = []) {
   const res = { added: 0, merged: 0, highlights: 0, metas: [], words: 0, entries: 0 };
   if (Array.isArray(data.shelves) || data.studyLog || Array.isArray(data.bookplates)) {
     const set = (await db.get('settings:app')) || {}, mine = Array.isArray(set.shelves);
+    let plateList = null;
     if (Array.isArray(data.shelves)) {
       const theirs = data.shelves.filter(s => s && s.id && s.name).map(({ id, name }) => ({ id, name }));
       const [a, b] = mine ? [set.shelves, theirs] : [theirs, shelves.filter(s => existing.some(m => m.shelf === s.id))];
@@ -228,11 +255,13 @@ export async function importShelf(db, data, existing, metaFor, shelves = []) {
     const log = mergeLog(set.studyLog, data.studyLog);
     if (log) res.studyLog = log;
     if (Array.isArray(data.bookplates)) {
-      const mine = validPlates(set.bookplates), all = [...mine];
-      for (const p of validPlates(data.bookplates)) if (!all.some(x => x.id === p.id) && all.length < BOOKPLATE_MAX && plateBytes(all) + p.src.length <= BOOKPLATE_BYTES) all.push(p);
-      if (all.length > mine.length) res.bookplates = all;
+      const { refs: mine, moved } = await plateRecords(db, set.bookplates), all = [...mine], added = [];
+      for (const p of validPlates(data.bookplates)) if (!all.some(x => x.id === p.id) && all.length < BOOKPLATE_MAX && p.src.length <= PLATE_BYTES) { all.push({ id: p.id, added: p.added }); added.push(p); }
+      for (const p of added) await db.put('plate:' + p.id, { id: p.id, src: p.src });   // pictures first, the list after
+      if (added.length) res.bookplates = all.map(x => { const p = added.find(q => q.id === x.id); return p ? { ...x, src: p.src } : x; });
+      if (added.length || moved) plateList = all;   // inline plates found in the stored list are records now
     }
-    if (res.shelves || log || res.bookplates) await db.put('settings:app', { ...set, ...(res.shelves ? { shelves: res.shelves } : {}), ...(log ? { studyLog: log } : {}), ...(res.bookplates ? { bookplates: res.bookplates } : {}) });
+    if (res.shelves || log || plateList) await db.put('settings:app', { ...set, ...(res.shelves ? { shelves: res.shelves } : {}), ...(log ? { studyLog: log } : {}), ...(plateList ? { bookplates: plateList } : {}) });
   }
   for (const b of data.books) {
     const id = b && b.doc && (b.doc.id || (b.meta && b.meta.id));

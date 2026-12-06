@@ -1,4 +1,4 @@
-import {makeLocal,makeCloud,exportShelf,importShelf,BOOKPLATE_MAX,BOOKPLATE_BYTES,validPlates,plateBytes} from './store.js';
+import {makeLocal,makeCloud,exportShelf,importShelf,BOOKPLATE_MAX,PLATE_BYTES,validPlates,plateRefs,plateRecords,movePlates} from './store.js';
 import {ok,done} from './test-util.mjs';
 
 // In-memory stand-in for the firebase-firestore module. It rejects what real Firestore rejects:
@@ -281,40 +281,77 @@ const errs=[];
   ok('cloud: a restored log lands in settings/app beside the other settings',F.docs.get('users/u1/settings/app').studyLog['2026-10-24'].new===3&&F.docs.get('users/u1/settings/app').workerUrl==='https://w.example');
 }
 
-// bookplates (settings:app's bookplates, data URLs): in backups, merged by id within the limits; the whole record stays
-// writable (Firestore's 1 MiB per document) with six plates at the size limit and a full study log
+// bookplates: settings:app's `bookplates` is the list [{id, added}]; each picture is its own record "plate:<id>"
+// (users/{uid}/plates/{id}). Backups keep [{id, src, added}]; a restore merges by id and writes the records.
 {
   const metaFor=(d,s)=>({id:d.id,title:d.title,shelf:s.shelf||'',hl:(s.hl||[]).length});
   const plate=(id,kb)=>({id,src:'data:image/jpeg;base64,'+'A'.repeat(kb*1024-23),added:1});
-  const six=Array.from({length:6},(_,i)=>plate('p'+i,100));
-  ok('limits: 6 plates, 600 KB; six at 100 KB fill the size exactly',BOOKPLATE_MAX===6&&BOOKPLATE_BYTES===600*1024&&plateBytes(six)===BOOKPLATE_BYTES);
-  ok('validPlates keeps only image data URLs with an id, and only the three fields',validPlates([...six.slice(0,1),{id:'x',src:'http://evil/x.png'},{src:'data:image/png;base64,AA'},null,{id:'y',src:'data:image/png;base64,AA',added:5,extra:1}]).map(p=>p.id).join()==='p0,y'&&!('extra' in validPlates([{id:'y',src:'data:image/png;base64,AA',extra:1}])[0]));
+  const six=Array.from({length:6},(_,i)=>plate('p'+i,285));
+  const ref=p=>({id:p.id,added:p.added});
+  ok('limits: 6 plates, each at most 700 KB',BOOKPLATE_MAX===6&&PLATE_BYTES===700*1024);
+  ok('validPlates keeps only image data URLs with a usable id, and only the three fields',validPlates([...six.slice(0,1),{id:'x',src:'http://evil/x.png'},{src:'data:image/png;base64,AA'},{id:'a/b',src:'data:image/png;base64,AA'},null,{id:'y',src:'data:image/png;base64,AA',added:5,extra:1}]).map(p=>p.id).join()==='p0,y'&&!('extra' in validPlates([{id:'y',src:'data:image/png;base64,AA',extra:1}])[0]));
+  ok('plateRefs keeps id and added only',JSON.stringify(plateRefs([{id:'a',added:2,src:'x'},{id:'',added:1},null,{id:'b/c'},{id:'d'}]))==='[{"id":"a","added":2},{"id":"d","added":0}]');
   const A=makeLocal();await A.open();
   const bk=JSON.parse(JSON.stringify(await exportShelf(A,null,null,null,six)));
-  ok('backup: carries the plates, and none when there are none',bk.bookplates.length===6&&!('bookplates' in JSON.parse(JSON.stringify(await exportShelf(A,null,null,null,[])))));
+  ok('backup: the same file format as before (id, src, added), and none when there are none',bk.bookplates.length===6&&Object.keys(bk.bookplates[0]).sort().join()==='added,id,src'&&!('bookplates' in JSON.parse(JSON.stringify(await exportShelf(A,null,null,null,[])))));
+  // restore into a store whose settings still hold plates inline (an older version): they move, the backup's join the end
   const B=makeLocal();await B.open();
   await B.put('settings:app',{workerUrl:'https://w.example',bookplates:[six[3],plate('mine',10)]});
   const r=await importShelf(B,bk,[],metaFor,[]),set=await B.get('settings:app');
-  ok('restore: the missing plates join the end by id (none doubled), the other settings stay',set.bookplates.map(p=>p.id).join()==='p3,mine,p0,p1,p2,p4'&&r.bookplates.length===6&&set.workerUrl==='https://w.example');
+  ok('restore: the missing plates join the end by id (none doubled), the other settings stay, the list holds no pictures',set.bookplates.map(p=>p.id).join()==='p3,mine,p0,p1,p2,p4'&&set.bookplates.every(p=>Object.keys(p).sort().join()==='added,id')&&set.workerUrl==='https://w.example');
+  ok('restore: every plate has its own record, the inline ones too',(await Promise.all(['p0','p1','p2','p3','p4','mine'].map(id=>B.get('plate:'+id)))).every((x,i)=>x&&x.src&&Object.keys(x).sort().join()==='id,src')&&(await B.get('plate:p3')).src===six[3].src);
+  ok('restore: res.bookplates is the whole new list, with src on the added ones only',r.bookplates.length===6&&r.bookplates.filter(p=>p.src).map(p=>p.id).join()==='p0,p1,p2,p4'&&r.bookplates[0].id==='p3'&&!('src' in r.bookplates[0]));
   const r2=await importShelf(B,bk,[],metaFor,[]);
   ok('restore: the same backup again changes nothing',!r2.bookplates);
-  const C=makeLocal();await C.open();await C.put('settings:app',{bookplates:[plate('big',450)]});
-  const r3=await importShelf(C,bk,[],metaFor,[]);
-  ok('restore: stops at the size limit (450 KB held, one 100 KB plate fits, the next would not)',r3.bookplates.map(p=>p.id).join()==='big,p0');
-  const D=makeLocal();await D.open();await D.put('settings:app',{bookplates:Array.from({length:6},(_,i)=>plate('z'+i,1))});
-  ok('restore: stops at six plates',!(await importShelf(D,bk,[],metaFor,[])).bookplates);
+  // the new format round trip: export from the records' plates, restore into an empty store
+  const out=JSON.parse(JSON.stringify(await exportShelf(B,null,null,null,await Promise.all(set.bookplates.map(async p=>({...p,src:(await B.get('plate:'+p.id)).src}))))));
+  const N=makeLocal();await N.open();const rn=await importShelf(N,out,[],metaFor,[]);
+  ok('round trip: a new export restores into an empty store with the same plates in the same order',rn.bookplates.map(p=>p.id).join()==='p3,mine,p0,p1,p2,p4'&&(await N.get('settings:app')).bookplates.map(p=>p.id).join()===rn.bookplates.map(p=>p.id).join());
+  // limits
+  const C=makeLocal();await C.open();await C.put('settings:app',{bookplates:[ref(plate('big',650))]});await C.put('plate:big',{id:'big',src:plate('big',650).src});
+  const over={...bk,bookplates:[plate('huge',701),plate('fits',700)]},r3=await importShelf(C,over,[],metaFor,[]);
+  ok('restore: a plate over 700 KB is skipped, one of 700 KB is added, with no total limit',r3.bookplates.map(p=>p.id).join()==='big,fits'&&!(await C.get('plate:huge'))&&!!(await C.get('plate:fits')));
+  const D=makeLocal();await D.open();await D.put('settings:app',{bookplates:Array.from({length:6},(_,i)=>({id:'z'+i,added:i}))});
+  const r4=await importShelf(D,bk,[],metaFor,[]);
+  ok('restore: stops at six plates and writes no record for the ones left out',!r4.bookplates&&!(await D.get('plate:p0')));
   const E=makeLocal();await E.open();const old={...bk};delete old.bookplates;
   ok('restore: a backup without plates writes no settings',!(await importShelf(E,old,[],metaFor,[])).bookplates&&!(await E.get('settings:app')));
-  // cloud: six plates at the limit plus 60 days of study log and meanings, one document
+  // the move from inline storage
+  const M=makeLocal();await M.open();
+  const inline={workerUrl:'w',studyLog:{'2026-12-01':{reviews:1,new:0}},bookplates:[plate('a',50),{id:'bad',src:'nope'},plate('b',50)]};
+  const moved=await movePlates(M,inline);
+  ok('move: records first, then the list without pictures; a bad entry is dropped; other settings kept',moved.bookplates.map(p=>p.id).join()==='a,b'&&moved.workerUrl==='w'&&moved.studyLog&&(await M.get('settings:app')).bookplates.every(p=>!('src' in p))&&(await M.get('plate:a')).src===plate('a',50).src);
+  ok('move: nothing inline, nothing done',(await movePlates(M,moved))===null);
+  const recs=await plateRecords(M,[plate('a',50),{id:'c',added:3}]);
+  ok('move: run again with the record there is harmless, and a plain entry passes through',recs.refs.map(p=>p.id).join()==='a,c'&&recs.moved===1);
+  // cloud: one record per plate under the user; settings/app stays small
   const F=fakeFirestore();const CL=makeCloud(F.fs,{},'u1',{onError:e=>errs.push(e),delay:10000});
+  const big=plate('x',700);
+  await CL.put('plate:x',{id:'x',src:big.src});
+  ok('cloud: a plate at the limit is written under users/{uid}/plates/{id} (so under the existing rule), one record, under 1 MiB',F.docs.has('users/u1/plates/x')&&JSON.stringify(F.docs.get('users/u1/plates/x')).length<1048576-200*1024&&F.writes()===1);
+  ok('cloud: get reads it back',(await CL.get('plate:x')).src===big.src);
+  await CL.del('plate:x');ok('cloud: del removes the record',!F.docs.has('users/u1/plates/x')&&(await CL.get('plate:x'))===undefined);
+  // reads are cache-first, like chunks: the cache answers without asking the server
+  const F2=fakeFirestore();let server=0;const fs2={...F2.fs,getDoc:async r=>{server++;return F2.fs.getDoc(r);}};
+  const C2=makeCloud(fs2,{},'u1',{onError:e=>errs.push(e),delay:10000});await C2.put('plate:y',{id:'y',src:'data:image/png;base64,AA'});
+  ok('cloud: a plate in the cache is read without the server',(await C2.get('plate:y')).id==='y'&&server===0);
+  // the move on the cloud: records are in the store before the list that names them
+  const F3=fakeFirestore();const C3=makeCloud(F3.fs,{},'u1',{onError:e=>errs.push(e),delay:10000});
+  await movePlates(C3,{bookplates:six.slice(0,3)});
+  const order=[...F3.docs.keys()];
+  ok('cloud: the move writes the three plate records, then settings/app',order.slice(0,3).every(k=>k.startsWith('users/u1/plates/'))&&order[3]==='users/u1/settings/app'&&F3.docs.get('users/u1/settings/app').bookplates.length===3);
+  // a restore on the cloud: six plates of 285 KB, records then the list
+  const F4=fakeFirestore();const C4=makeCloud(F4.fs,{},'u1',{onError:e=>errs.push(e),delay:10000});
+  await importShelf(C4,bk,[],metaFor,[]);
+  const k4=[...F4.docs.keys()];
+  ok('cloud: a restore writes six plate records and then the list, with no 1 MiB error',k4.filter(k=>k.startsWith('users/u1/plates/')).length===6&&k4.at(-1)==='users/u1/settings/app'&&errs.length===0);
+  // worst case of settings/app: six refs, 60 days of study log, 12 shelves, meanings
   const log={};for(let i=0;i<60;i++) log[`2026-10-${String(i%28+1).padStart(2,'0')}-${i}`]={reviews:i,new:i%5};
-  const rec={workerUrl:'https://w.example.workers.dev',meanings:{sky:'Important',coral:'Facts and words',amber:'Quotes'},shelves:Array.from({length:12},(_,i)=>({id:'s'+i,name:'Shelf number '+i})),studyLog:log,bookplates:six};
+  const rec={workerUrl:'https://w.example.workers.dev',meanings:{sky:'Important',coral:'Facts and words',amber:'Quotes'},shelves:Array.from({length:12},(_,i)=>({id:'s'+i,name:'Shelf number '+i})),studyLog:log,bookplates:six.map(ref)};
   await CL.put('settings:app',rec);await tick();
-  const stored=F.docs.get('users/u1/settings/app'),bytes=JSON.stringify(stored).length;
-  console.log('settings/app with 6 plates at 600 KB, 60 log days, 12 shelves:',bytes,'bytes of 1048576');
-  ok('cloud: the whole record with six plates at the size limit is written (under Firestore\'s 1 MiB, with room)',stored&&stored.bookplates.length===6&&bytes<700*1024);
-  await CL.put('settings:app',{...rec,studyLog:{...log,'2026-12-06':{reviews:3,new:1}}});await tick();
-  ok('cloud: the study log\'s daily save (the whole record again) keeps the plates',F.docs.get('users/u1/settings/app').bookplates.length===6&&F.docs.get('users/u1/settings/app').studyLog['2026-12-06'].reviews===3);
+  const bytes=JSON.stringify(F.docs.get('users/u1/settings/app')).length;
+  console.log('settings/app with 6 plate refs, 60 log days, 12 shelves:',bytes,'bytes of 1048576');
+  ok('cloud: settings/app with six plates is a few KB, far under 1 MiB',bytes<16*1024&&F.docs.get('users/u1/settings/app').bookplates.length===6);
 }
 
 // entries (the commonplace book): users/{uid}/entries, coalesced like words, in backups

@@ -107,7 +107,7 @@
 //                   a selection across a picture; the drawer, the Notebook, To sort, Copy all, the export (md, html,
 //                   txt), the Trash, a backup round trip, reload; screenshots (Leather & vellum, Classic, 390 and 1280
 //                   px, day and night)
-//   bookplates.mjs  Settings → Bookplates and the shelf's footer: add (shrunk to 700 px), the 6-plate and 600 KB limits, reorder,
+//   bookplates.mjs  Settings → Bookplates and the shelf's footer: add (shrunk to 700 px), the 6-plate and per-plate 700 KB limits, one record per plate, reorder,
 //                   remove with Undo and the Trash, the footer's plate changing each day (date faked), none without plates,
 //                   not in the reader, Settings Save and Study's daily save keeping the plates, a backup round trip
 //                   (merged by id), every Look day and night with no sideways scroll at 375 and 320 px (screenshots in out/bookplates/)
