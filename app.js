@@ -901,7 +901,7 @@ async function addDoc(d,{kindle,quiet}={}){
   d.added=Date.now();
   const used=META.slice().sort((a,b)=>b.added-a.added).slice(0,3).map(m=>m.color);let c=META.length%COVERS.length;while(used.includes(c))c=(c+1)%COVERS.length;d.color=c;
   const st={hl,pos:0,maxP:0,done:[],opened:Date.now()};
-  await DB.put('doc:'+d.id,d);await DB.put('state:'+d.id,st);const m=metaFor(d,st);await DB.put('meta:'+d.id,m);META.push(m);
+  await DB.put('doc:'+d.id,d);await DB.del('state:'+d.id);await DB.put('state:'+d.id,st);const m=metaFor(d,st);await DB.put('meta:'+d.id,m);META.push(m); // a fresh state: the same text added again after its old copy was removed starts clean
   untrashBook(d.id); // the same text added again while its old copy is in the Trash
   if(!quiet) openBook(d.id);
   return 'added';

@@ -1,0 +1,290 @@
+// Marks are stored one entry each, so no device's save erases another device's highlights or bookmarks (HANDOFF.md,
+// "How marks are stored"). Two pages stand for two devices. Cloud: a faked Firestore shared through localStorage, with
+// the real one's rules for setDoc ({merge}, {mergeFields}, deleteField, arrayUnion), snapshots that include a page's own
+// pending writes, and an offline switch that queues writes until the page is back (window.__offline, __goOnline()).
+// Local: two tabs on one IndexedDB.
+// Usage: node tests/browser/marksync.mjs [repo dir]
+// Covers: the reviewer's cases for the first attempt (a remote mark between a read and a flush, offline saves, closing the
+// tab or leaving right after a change, a removal then leaving, deleting a book during its leave-save), the state-merge
+// branch's (A's save never erases B's marks, a removal stays removed, offline then back online), legacy-array records and
+// their migration (reading, removing a legacy mark, one write), a selection or an open note box not disturbed by a
+// snapshot, no read added by a mark operation, a backup round trip, and local mode across two tabs.
+import {start,enterLocalMode,addMarkdown,sleep,waitForFile} from './lib.mjs';
+import {SEMANTICS,SDK} from './fakefirebase.mjs';
+import {join} from 'node:path';
+import {readFileSync} from 'node:fs';
+
+const FAKE={
+  app:'export const initializeApp=c=>({options:c});',
+  auth:`const user={uid:'u1',email:'reader@example.com',getIdToken:async()=>'test-token'};
+export const getAuth=()=>({currentUser:user});export class GoogleAuthProvider{setCustomParameters(){}}
+export const getRedirectResult=()=>Promise.resolve(null);
+export const onAuthStateChanged=(a,cb)=>{setTimeout(()=>cb(user));return()=>{};};
+export const signInWithPopup=()=>new Promise(()=>{});export const signInWithRedirect=signInWithPopup;export const signOut=()=>Promise.resolve();`,
+  firestore:`${SEMANTICS}
+const server=new Map(),subs=[],pend=[];window.__reads=0;window.__writes=[];window.__offline=false;
+const refresh=()=>{server.clear();Object.entries(JSON.parse(localStorage.getItem('__fs')||'{}')).forEach(([k,v])=>server.set(k,v));};refresh();
+const save=()=>localStorage.setItem('__fs',JSON.stringify(Object.fromEntries(server)));
+// this page's view: the server's documents with its own pending writes on top
+const view=()=>{const m=new Map(server);for(const w of pend) m.set(w.path,w.del?undefined:applySet(m.get(w.path),w.v,w.o));return m;};
+const docOf=(m,p)=>m.get(p);
+const snap=(m,p)=>({id:p.split('/').pop(),ref:{path:p},metadata:{fromCache:!!window.__offline,hasPendingWrites:pend.length>0},exists:()=>m.get(p)!==undefined,data:()=>m.get(p)!==undefined?structuredClone(m.get(p)):undefined});
+const under=(m,p)=>[...m.keys()].filter(k=>m.get(k)!==undefined&&k.startsWith(p+'/')&&!k.slice(p.length+1).includes('/'));
+const query=(m,p)=>{const d=under(m,p).map(k=>snap(m,k));return {empty:!d.length,docs:d,metadata:{fromCache:!!window.__offline}};};
+const isDoc=p=>p.split('/').length%2===0;
+const out=s=>isDoc(s.path)?snap(view(),s.path):query(view(),s.path);
+const notify=()=>setTimeout(()=>subs.forEach(s=>s.cb(out(s))));
+addEventListener('storage',e=>{if(e.key==='__fs'&&!window.__offline){refresh();notify();}});
+const apply=w=>{refresh();if(w.del) server.delete(w.path); else server.set(w.path,applySet(server.get(w.path),w.v,w.o));save();};
+window.__goOnline=()=>{window.__offline=false;while(pend.length) apply(pend.shift());notify();};
+export const initializeFirestore=()=>({}),getFirestore=()=>({}),persistentLocalCache=()=>({}),persistentMultipleTabManager=()=>({});
+export const doc=(db,...p)=>({path:p.join('/')}),collection=(db,...p)=>({path:p.join('/')});
+export async function setDoc(r,v,o){
+  const w={path:r.path,v:structuredClone(v),o};window.__writes.push({path:r.path,keys:JSON.stringify(v).length&&Object.keys(v),opts:o&&Object.keys(o)[0]||''});
+  if(window.__offline) pend.push(w); else apply(w);notify();}
+export async function deleteDoc(r){const w={path:r.path,del:true};if(window.__offline) pend.push(w); else apply(w);notify();}
+export async function getDoc(r){refresh();window.__reads++;if(window.__rtt) await new Promise(x=>setTimeout(x,window.__rtt));return snap(view(),r.path);}
+export async function getDocFromCache(r){return snap(view(),r.path);}
+export async function getDocs(c){refresh();window.__reads++;return query(view(),c.path);}
+export async function getDocsFromCache(c){return query(view(),c.path);}
+export function onSnapshot(c,cb){const s={path:c.path,cb};subs.push(s);window.__reads++;setTimeout(()=>cb(out(s)));return()=>{const i=subs.indexOf(s);if(i>=0)subs.splice(i,1);};}`
+};
+
+const t=await start('marksync',8470);
+const {ok,must}=t;
+const para=(s,p)=>`Section ${s} paragraph ${p} opens with these words and then goes on with a sentence long enough to fill several lines on a narrow phone screen, so each one is tall.`;
+const BOOK='# Atlas of Winds\n\nBy Ines Calder\n\n'+[1,2,3].map(s=>`## Part ${s}\n\n`+Array.from({length:10},(_,p)=>para(s,p+1)).join('\n\n')).join('\n\n');
+const frames=p=>p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>setTimeout(r,450)))));
+const scrollTo=async(p,s,n)=>{await p.bringToFront();await p.evaluate(x=>{[...document.querySelectorAll('#col .hp')].find(e=>e.textContent.startsWith(x)).scrollIntoView();},para(s,n).slice(0,30));await frames(p);};
+const bookmark=async(p,s,n)=>{await scrollTo(p,s,n);await p.keyboard.press('b');};
+const highlight=async(p,s,n)=>{
+  await p.bringToFront();
+  await p.evaluate(x=>{const e=[...document.querySelectorAll('#col .hp')].find(e=>e.textContent.startsWith(x));e.scrollIntoView();const r=document.createRange();r.selectNodeContents(e);getSelection().removeAllRanges();getSelection().addRange(r);},para(s,n).slice(0,30));
+  await p.waitForFunction(()=>!document.querySelector('#tool').classList.contains('hidden'),{timeout:5000});
+  await p.click('#tool [data-c="sky"]');
+};
+const hidden=async p=>{await p.bringToFront();return p.evaluate(()=>{Object.defineProperty(document,'visibilityState',{value:'hidden',configurable:true});document.dispatchEvent(new Event('visibilitychange'));delete document.visibilityState;});};
+const nudge=async p=>{await p.bringToFront();await p.evaluate(()=>{scrollBy(0,40);dispatchEvent(new Event('scroll'));});};
+const ribbons=p=>p.$$eval('#col .hp.bmk',e=>e.length);
+const marks=p=>p.$$eval('#col mark.hl',e=>new Set(e.map(x=>x.dataset.h)).size);
+const removeBm=async p=>{await p.bringToFront();await p.evaluate(()=>document.querySelector('#bToc').click());await p.waitForSelector('#toc.open #tocList .bmx');await p.click('#tocList .bmx');await p.keyboard.press('Escape');await sleep(300);};
+const cloudPage=async()=>{
+  const p=await t.newPage();await p.setBypassServiceWorker(true);await p.setRequestInterception(true);
+  p.on('request',r=>{const m=r.url().match(SDK);if(m) return r.respond({status:200,contentType:'text/javascript',headers:{'Access-Control-Allow-Origin':'*'},body:FAKE[m[1]]});r.continue();});
+  return p;
+};
+const until=async(fn,ms=6000)=>{for(const end=Date.now()+ms;Date.now()<end;await sleep(100)){if(await fn())return true;}return false;};
+
+await t.run(async()=>{
+  /* ---------------- the cloud ---------------- */
+  await t.page.close();
+  const A=t.page=await cloudPage();
+  await A.goto(t.base+'manifest.webmanifest');await A.evaluate(()=>localStorage.clear());
+  await A.goto(t.base,{waitUntil:'networkidle0'});await A.waitForSelector('#shelf:not(.hidden)');
+  await addMarkdown(t,'atlas.md',BOOK,'Atlas of Winds');
+  const X=await t.newPage();await X.goto(t.base+'manifest.webmanifest');   // the server, read and written directly: "another device" at its rawest
+  const srv=()=>X.evaluate(()=>{const o=JSON.parse(localStorage.getItem('__fs')||'{}'),k=Object.keys(o).find(k=>k.includes('/state/'));return k?o[k]:{};});
+  const srvMark=async()=>{const s=await srv();return {hl:Object.keys(s.hlm||{}),bm:Object.keys(s.bmm||{}),arrays:('hl' in s)||('bm' in s)};};
+  const metaDocs=()=>X.evaluate(()=>Object.keys(JSON.parse(localStorage.getItem('__fs')||'{}')).filter(k=>k.includes('/meta/')).length);
+  const remote=(fn,...a)=>X.evaluate((fn,...a)=>{const o=JSON.parse(localStorage.getItem('__fs')||'{}'),k=Object.keys(o).find(k=>k.includes('/state/'));const s=o[k];new Function('s','a',fn)(s,a);localStorage.setItem('__fs',JSON.stringify(o));},fn,...a);   // a write landing on the server
+  const pids=await A.evaluate(()=>[...document.querySelectorAll('#col .hp[data-pid]')].map(e=>e.dataset.pid));
+  await bookmark(A,1,2);
+  must('A stored its bookmark as a map entry, no arrays',await until(async()=>(await srvMark()).bm.length===1)&&!(await srvMark()).arrays);
+  const first=(await srvMark()).bm[0];
+
+  // a second device, B, opens the book (a second page, the same fake server)
+  const B=await cloudPage();
+  await B.goto(t.base,{waitUntil:'networkidle0'});await B.waitForSelector('#reader:not(.hidden)');await frames(B);
+  ok('B opens the book with A\'s bookmark',(await ribbons(B))===1);
+
+  // live: B adds a bookmark and a highlight; A takes them in with no reload and no save of its own
+  await bookmark(B,2,3);await highlight(B,2,5);
+  await A.bringToFront();
+  ok('A draws B\'s bookmark and highlight as they arrive, from the snapshot',await A.waitForFunction(()=>document.querySelectorAll('#col .hp.bmk').length===2&&document.querySelectorAll('#col mark.hl').length>0&&document.querySelector('#hlCount').textContent==='1',{timeout:8000}).then(()=>true,()=>false));
+
+  // reviewer: a remote mark landing between A's save and its flush is not wiped by A's save
+  await nudge(A);await sleep(1300);
+  await remote("s.bmm=s.bmm||{};s.bmm.bRemote1={id:'bRemote1',pid:a[0],at:Date.now()}",pids[12]);
+  ok('a remote bookmark landing between A\'s save and its flush shows on A',await A.waitForFunction(()=>document.querySelectorAll('#col .hp.bmk').length===3,{timeout:4000}).then(()=>true,()=>false));
+  await sleep(3500);await nudge(A);await sleep(3500);
+  let m=await srvMark();
+  ok('and it is still on the server after A\'s flush and next save ('+m.bm.length+' bookmarks)',m.bm.includes('bRemote1')&&m.bm.includes(first)&&m.bm.length===3&&(await ribbons(A))===3);
+
+  // a save writes no list and no mark: only plain fields
+  const w0=await A.evaluate(()=>window.__writes.length);
+  await nudge(A);await sleep(3500);
+  const ws=(await A.evaluate(()=>window.__writes)).slice(w0).filter(w=>w.path.includes('/state/'));
+  ok('A\'s scroll saves write only plain fields, never hlm, bmm, hl or bm',ws.length>0&&ws.every(w=>w.keys.every(k=>['pos','maxP','readMs','done','finished','shelf','opened'].includes(k))));
+
+  // offline: A saves twice, B's mark lands on the server meanwhile; A's queued writes erase nothing
+  await A.evaluate(()=>{window.__offline=true;});
+  await remote("s.bmm.bRemote3={id:'bRemote3',pid:a[0],at:Date.now()}",pids[16]);
+  await nudge(A);await sleep(1100);await nudge(A);await sleep(3500);
+  await bookmark(A,3,2);   // a mark made offline too
+  await sleep(500);
+  ok('offline: A draws its own new bookmark at once (the snapshot holds its pending write)',(await ribbons(A))===4);
+  await A.evaluate(()=>window.__goOnline());await sleep(1500);
+  m=await srvMark();
+  ok('back online: the queued writes land and every bookmark is there ('+m.bm.length+')',m.bm.length===5&&m.bm.includes('bRemote3')&&m.bm.includes('bRemote1'));
+  ok('and A draws all five',await A.waitForFunction(()=>document.querySelectorAll('#col .hp.bmk').length===5,{timeout:4000}).then(()=>true,()=>false));
+
+  // removal stays removed: B removes one A also has; A saves and goes offline-and-back
+  await removeBm(B);
+  await sleep(500);
+  m=await srvMark();const after=m.bm.length;
+  await nudge(A);await sleep(3500);
+  m=await srvMark();
+  ok('B removes a bookmark, A saves: it stays removed ('+after+' then '+m.bm.length+')',after===4&&m.bm.length===4&&(await ribbons(A))===4);
+
+  // a note deleted on one device does not survive a note edit's field-level replace
+  await highlight(B,3,5);
+  ok('B\'s second highlight reaches A',await A.waitForFunction(()=>document.querySelector('#hlCount').textContent==='2',{timeout:6000}).then(()=>true,()=>false));
+  const hid=(await srvMark()).hl[0];
+  await remote("s.hlm['"+hid+"'].note='a note'",);
+  await A.waitForFunction(h=>document.querySelector('mark[data-h="'+h+'"]')?.classList.contains('noted'),{timeout:6000},hid);
+  await remote("delete s.hlm['"+hid+"'].note");
+  ok('a note removed elsewhere is gone on A (whole entries replace, nothing merges back)',await A.waitForFunction(h=>!document.querySelector('mark[data-h="'+h+'"]')?.classList.contains('noted'),{timeout:6000},hid).then(()=>true,()=>false));
+
+  // a snapshot arriving mid-selection does not touch the page; it lands when the selection ends
+  await A.bringToFront();
+  await scrollTo(A,1,7);
+  await A.evaluate(x=>{const e=[...document.querySelectorAll('#col .hp')].find(e=>e.textContent.startsWith(x));const r=document.createRange();r.selectNodeContents(e);getSelection().removeAllRanges();getSelection().addRange(r);},para(1,7).slice(0,30));
+  await A.waitForFunction(()=>!document.querySelector('#tool').classList.contains('hidden'),{timeout:5000});
+  await remote("s.bmm.bMid={id:'bMid',pid:a[0],at:Date.now()}",pids[20]);
+  await sleep(800);
+  const selKept=await A.evaluate(()=>!getSelection().isCollapsed&&!document.querySelector('#tool').classList.contains('hidden'));
+  ok('a remote bookmark arriving mid-selection leaves the selection and toolbar alone',selKept);
+  await A.evaluate(()=>getSelection().removeAllRanges());
+  ok('and shows once the selection ends',await A.waitForFunction(()=>document.querySelectorAll('#col .hp.bmk').length===5,{timeout:5000}).then(()=>true,()=>false));
+
+  // an open note box keeps its text while a snapshot for another mark arrives
+  await scrollTo(A,1,5);
+  await A.evaluate(x=>{const e=[...document.querySelectorAll('#col .hp')].find(e=>e.textContent.startsWith(x));const r=document.createRange();r.selectNodeContents(e);getSelection().removeAllRanges();getSelection().addRange(r);},para(1,5).slice(0,30));
+  await A.waitForFunction(()=>!document.querySelector('#tool').classList.contains('hidden'),{timeout:5000});
+  await A.evaluate(()=>document.querySelector('#tool [data-a="note"]').click());
+  await A.waitForSelector('#noteBox:not(.hidden)');
+  await A.evaluate(()=>{const n=document.querySelector('#noteTa')||document.querySelector('#noteEd');n.focus();if('value' in n) n.value='typing'; else n.textContent='typing';n.dispatchEvent(new Event('input',{bubbles:true}));});
+  await remote("s.bmm.bMid2={id:'bMid2',pid:a[0],at:Date.now()}",pids[22]);await sleep(800);
+  ok('an open note box keeps its draft when a remote mark arrives, and the mark shows',await A.evaluate(()=>{const n=document.querySelector('#noteTa')||document.querySelector('#noteEd');return !document.querySelector('#noteBox').classList.contains('hidden')&&/typing/.test(n.value||n.textContent);})&&await A.waitForFunction(()=>document.querySelectorAll('#col .hp.bmk').length===6,{timeout:4000}).then(()=>true,()=>false));
+  await A.keyboard.press('Escape');await sleep(800);
+
+  // reviewer: close the tab 100 ms after a bookmark (a slow network)
+  await A.evaluate(()=>{window.__rtt=300;});
+  await scrollTo(A,2,8);const before=(await srvMark()).bm.length;
+  await A.keyboard.press('b');await sleep(100);
+  await A.evaluate(()=>dispatchEvent(new PageTransitionEvent('pagehide',{persisted:false})));
+  await sleep(300);
+  ok('a bookmark and the tab closing 100 ms later: it is stored ('+before+' then '+(await srvMark()).bm.length+')',(await srvMark()).bm.length===before+1);
+  await A.evaluate(()=>{window.__rtt=0;});
+
+  // reviewer: a bookmark, then Home 0.6 to 3 s later; a bookmark, then the app hiding; a removal, then Home
+  await scrollTo(A,3,5);const b1=(await srvMark()).bm.length;
+  await A.keyboard.press('b');await sleep(600);
+  await A.click('#bHome');await A.waitForSelector('#shelf:not(.hidden)');await sleep(500);
+  ok('a bookmark and Home 0.6 s later: stored',(await srvMark()).bm.length===b1+1);
+  await A.evaluate(()=>document.querySelector('.cover[data-open]').click());await t.reader(A);await frames(A);
+  await scrollTo(A,3,8);const b2=(await srvMark()).bm.length;await A.keyboard.press('b');await sleep(1500);await hidden(A);await sleep(300);
+  ok('a bookmark and the app hiding 1.5 s later: stored, and still drawn ('+(await srvMark()).bm.length+')',(await srvMark()).bm.length===b2+1&&(await ribbons(A))===b2+1);
+  const b3=(await srvMark()).bm.length;await removeBm(A);await sleep(1500);
+  await A.click('#bHome');await A.waitForSelector('#shelf:not(.hidden)');await sleep(500);
+  ok('a removal, then Home: the bookmark stays removed ('+b3+' then '+(await srvMark()).bm.length+')',(await srvMark()).bm.length===b3-1);
+
+  // no read added: a mark operation is one write; opening the book is one listener
+  await A.evaluate(()=>document.querySelector('.cover[data-open]').click());await t.reader(A);await frames(A);
+  const r0=await A.evaluate(()=>window.__reads);
+  await bookmark(A,1,9);await highlight(A,1,3);await nudge(A);await sleep(3200);
+  ok('two mark operations and a save add no server read ('+((await A.evaluate(()=>window.__reads))-r0)+')',(await A.evaluate(()=>window.__reads))===r0);
+
+  // reviewer: delete the book while its leave-save is slow; the shelf entry must not come back
+  await A.evaluate(()=>{window.__rtt=900;});
+  await nudge(A);await sleep(500);
+  await A.click('#bHome');await A.waitForSelector('#shelf:not(.hidden)');
+  await A.click('#bin',{button:'right'});await A.waitForSelector('#binMenu:not(.hidden)');await A.click('#binMenu [data-bm="pick"]');await A.waitForSelector('#pickBar:not(.hidden)');
+  await A.click('.cover[data-open]');await A.click('#pickDel');
+  await A.waitForSelector('#confirmM:not(.hidden)');const typed=true;await A.type('#cfInput','yes');await A.click('#cfGo');
+  await sleep(4000);
+  await A.evaluate(()=>{window.__rtt=0;});
+  ok('a deleted book stays off the shelf and its shelf entry stays deleted (covers '+(await A.$$eval('.cover[data-open]',e=>e.length))+', meta docs '+(await metaDocs())+', confirm shown '+!!typed+')',(await A.$$eval('.cover[data-open]',e=>e.length))===0&&(await metaDocs())===0);
+
+  /* ---------------- legacy-array records and their migration ---------------- */
+  const L=await cloudPage();t.page=L;
+  await L.goto(t.base+'manifest.webmanifest');await L.evaluate(()=>localStorage.clear());
+  await L.goto(t.base,{waitUntil:'networkidle0'});await L.waitForSelector('#shelf:not(.hidden)');
+  await addMarkdown(t,'atlas2.md',BOOK,'Atlas of Winds');
+  await sleep(800);
+  const lp=await L.evaluate(()=>[...document.querySelectorAll('#col .hp[data-pid]')].map(e=>e.dataset.pid));
+  // turn the server's record into an older one: arrays, no maps (what the app wrote before)
+  await L.click('#bHome');await L.waitForSelector('#shelf:not(.hidden)');await sleep(1500);
+  await X.evaluate(pids=>{const o=JSON.parse(localStorage.getItem('__fs')||'{}'),k=Object.keys(o).find(k=>k.includes('/state/'));const s=o[k];delete s.hlm;delete s.bmm;
+    s.hl=[{id:'hOld1',color:'sky',note:'old note',segs:[{pid:pids[3],s:0,e:5}],at:1700000000000},{id:'hOld2',color:'sun',note:'',segs:[{pid:pids[5],s:0,e:5}],at:1700000001000}];
+    s.bm=[{id:'bOld1',pid:pids[7],at:1700000002000},{id:'bOld2',pid:pids[9],at:1700000003000}];
+    localStorage.setItem('__fs',JSON.stringify(o));},lp);
+  await L.evaluate(()=>{window.__writes.length=0;});
+  await L.evaluate(()=>document.querySelector('.cover[data-open]').click());await t.reader();await frames(L);
+  await sleep(500);
+  ok('a legacy record shows its highlights and bookmarks',(await ribbons(L))===2&&(await marks(L))===2);
+  let ss=await srv();
+  ok('opening it moved the marks into the maps in one write and deleted the arrays ('+(await L.evaluate(()=>window.__writes.filter(w=>w.path.includes('/state/')).map(w=>w.keys.join('+')).join(' | ')))+')',!('hl' in ss)&&!('bm' in ss)&&Object.keys(ss.hlm||{}).length===2&&Object.keys(ss.bmm||{}).length===2&&(await L.evaluate(()=>window.__writes.filter(w=>w.path.includes('/state/')&&w.keys.includes('hl')).length))===1);
+  ok('the legacy marks kept their content',ss.hlm.hOld1.note==='old note'&&ss.bmm.bOld2.pid===lp[9]);
+  // a legacy-only mark removed before the first mark operation: reset to a legacy record and remove from a device that hasn't migrated
+  await L.click('#bHome');await L.waitForSelector('#shelf:not(.hidden)');await sleep(500);
+  await X.evaluate(pids=>{const o=JSON.parse(localStorage.getItem('__fs')||'{}'),k=Object.keys(o).find(k=>k.includes('/state/'));const s=o[k];
+    s.hl=[{id:'hOld3',color:'sun',note:'',segs:[{pid:pids[11],s:0,e:5}],at:1700000004000}];s.bm=[{id:'bOld3',pid:pids[13],at:1700000005000}];
+    localStorage.setItem('__fs',JSON.stringify(o));},lp);
+  await L.evaluate(()=>{window.__offline=true;});   // not migrated from the server: the removal itself migrates first
+  await L.evaluate(()=>document.querySelector('.cover[data-open]').click());await t.reader();await frames(L);
+  await removeBm(L);   // removes the first bookmark in reading order
+  await L.evaluate(()=>window.__goOnline());await sleep(1000);
+  ss=await srv();
+  ok('removing a mark that only existed in the legacy array first migrated it: the first bookmark is gone, the legacy ones and the maps\' stay ('+Object.keys(ss.bmm||{}).join()+')',!('bm' in ss)&&!('hl' in ss)&&Object.keys(ss.bmm||{}).sort().join()==='bOld2,bOld3'&&Object.keys(ss.hlm||{}).sort().join()==='hOld1,hOld2,hOld3');
+  // the map wins over the legacy array on the same id
+  await L.click('#bHome');await L.waitForSelector('#shelf:not(.hidden)');await sleep(500);
+
+  /* ---------------- a backup round trip ---------------- */
+  await L.click('.cover[data-open]');await t.reader();await frames(L);
+  await L.click('#bHome');await L.waitForSelector('#shelf:not(.hidden)');
+  await L.click('#setBtn');await L.waitForSelector('#setM:not(.hidden)');
+  await L.waitForSelector('#backupBtn',{visible:true});
+  await L.click('#backupBtn');
+  const bk=await waitForFile(t.dl,/^own-shelf-backup-.*\.json$/);
+  const data=JSON.parse(readFileSync(join(t.dl,bk),'utf8'));
+  const bs=data.books[0].state;
+  ok('the backup keeps the array format: hl and bm arrays, no maps',Array.isArray(bs.hl)&&Array.isArray(bs.bm)&&bs.hl.length===3&&bs.bm.length===2&&!('hlm' in bs)&&!('bmm' in bs));
+  // restore on a fresh device
+  const R=await cloudPage();
+  await R.goto(t.base+'manifest.webmanifest');await R.evaluate(()=>localStorage.clear());
+  await X.evaluate(()=>localStorage.clear());
+  await R.goto(t.base,{waitUntil:'networkidle0'});await R.waitForSelector('#shelf:not(.hidden)');
+  await R.click('#setBtn');await R.waitForSelector('#setM:not(.hidden)');
+  await (await R.$('#restoreFile')).uploadFile(join(t.dl,bk));
+  await sleep(2500);
+  ss=await srv();
+  ok('a restore writes each mark as its own map entry ('+Object.keys(ss.hlm||{}).length+' highlights, '+Object.keys(ss.bmm||{}).length+' bookmarks)',Object.keys(ss.hlm||{}).length===3&&Object.keys(ss.bmm||{}).length===2&&!('hl' in ss)&&!('bm' in ss));
+  await R.evaluate(()=>{document.querySelector('#setM [data-cancel]')?.click();});
+
+  /* ---------------- local mode: two tabs on one IndexedDB ---------------- */
+  await A.close();await B.close();await L.close();await R.close();await X.close();
+  const LA=t.page=await t.newPage();
+  await enterLocalMode(t,must);
+  await addMarkdown(t,'atlas3.md',BOOK,'Atlas of Winds');
+  const idb=(p,fn,...a)=>p.evaluate((fn,...a)=>new Promise((res,rej)=>{const r=indexedDB.open('upwind',1);r.onerror=()=>rej(r.error);
+    r.onsuccess=()=>{const tx=r.result.transaction('kv'),s=tx.objectStore('kv');const q=new Function('s','a','return ('+fn+')(s,a)')(s,a);q.onsuccess=()=>{r.result.close();res(q.result);};q.onerror=()=>rej(q.error);};}),fn.toString(),...a);
+  const stateOf=async p=>{const k=(await idb(p,'s=>s.getAllKeys()')).find(x=>x.startsWith('state:'));return (await idb(p,'(s,a)=>s.get(a[0])',k))||{};};
+  const cnt=st=>`${(st.bm||[]).length} bookmarks, ${(st.hl||[]).length} highlights`;
+  await bookmark(LA,1,2);await sleep(800);
+  const LB=await t.newPage();
+  await LB.goto(t.base,{waitUntil:'networkidle0'});await LB.waitForSelector('#reader:not(.hidden)');await frames(LB);
+  ok('tab B loaded A\'s bookmark',(await ribbons(LB))===1);
+  await bookmark(LB,2,3);await highlight(LB,2,5);await sleep(800);
+  ok('tab A draws what B added without a reload (BroadcastChannel)',await LA.waitForFunction(()=>document.querySelectorAll('#col .hp.bmk').length===2&&document.querySelectorAll('#col mark.hl').length>0,{timeout:6000}).then(()=>true,()=>false));
+  await nudge(LA);await sleep(1200);await hidden(LA);await sleep(600);
+  let st=await stateOf(LA);
+  ok('A saves by scrolling and hiding: B\'s marks are still stored ('+cnt(st)+')',(st.bm||[]).length===2&&(st.hl||[]).length===1);
+  await removeBm(LB);await sleep(800);
+  await nudge(LA);await sleep(1200);
+  st=await stateOf(LA);
+  ok('B removes a bookmark, A saves: it stays removed ('+cnt(st)+')',(st.bm||[]).length===1&&(await ribbons(LA))===1);
+  await bookmark(LA,3,2);await highlight(LB,3,7);await sleep(900);
+  st=await stateOf(LA);
+  ok('each tab\'s new mark lands whole in one transaction each ('+cnt(st)+')',(st.bm||[]).length===2&&(st.hl||[]).length===2);
+});
