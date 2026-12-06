@@ -11,7 +11,7 @@ import {start,enterLocalMode,addMarkdown,sleep} from './lib.mjs';
 
 // The Firebase SDK, faked as libsearch.mjs does, but shared by two pages: the server's documents live in localStorage (one
 // origin, so both pages see them), a write in one page reaches the other's onSnapshot through the storage event,
-// window.__reads counts server reads (getDoc) and window.__writes the state documents written. window.__offline makes the
+// window.__reads counts server reads (getDoc) and window.__writes the state documents written. window.__rtt delays a server read by that many ms (a slow network); window.__offline makes the
 // server unreachable: getDoc answers from the cache (metadata.fromCache) and snapshots stop.
 const FAKE={
   app:'export const initializeApp=c=>({options:c});',
@@ -34,7 +34,7 @@ export const initializeFirestore=()=>({}),getFirestore=()=>({}),persistentLocalC
 export const doc=(db,...p)=>({path:p.join('/')}),collection=(db,...p)=>({path:p.join('/')});
 export async function setDoc(r,v){refresh();if(r.path.includes('/state/'))window.__writes++;docs.set(r.path,structuredClone(v));save();notify();}
 export async function deleteDoc(r){refresh();docs.delete(r.path);save();notify();}
-export async function getDoc(r){refresh();window.__reads++;return snap(r.path);}
+export async function getDoc(r){refresh();window.__reads++;if(window.__rtt) await new Promise(x=>setTimeout(x,window.__rtt));return snap(r.path);}
 export async function getDocFromCache(r){refresh();return snap(r.path);}
 export async function getDocs(c){refresh();return query(under(c.path));}
 export async function getDocsFromCache(c){refresh();return query(under(c.path));}
@@ -167,4 +167,27 @@ await t.run(async()=>{
   await nudge(CA);await sleep(3500);
   st=await server();
   ok('cloud: B removes a bookmark, A saves: it does not come back ('+counts(st)+')',(st.bm||[]).length===2);
+
+  /* ---------- leaving the book stays quick, and offline reading keeps its place ---------- */
+  await CA.bringToFront();
+  await CA.evaluate(()=>{window.__rtt=400;});   // a slow network: every server read takes 400 ms
+  await nudge(CA);await sleep(1200);
+  const t0=Date.now();
+  await CA.click('#bHome');await CA.waitForSelector('#shelf:not(.hidden)');
+  const leave=Date.now()-t0;
+  console.log(`INFO leaving the book with a 400 ms server read: the shelf shows after ${leave} ms`);
+  ok('leaving the book does not wait for the server read (shelf after '+leave+' ms with a 400 ms read)',leave<250);
+  await sleep(1500);
+  await CA.evaluate(()=>{window.__rtt=0;});
+  await CA.evaluate(()=>document.querySelector('.cover[data-open]').click());await CA.waitForSelector('#reader:not(.hidden)');await frames(CA);
+
+  // offline: A scrolls and leaves; B has added a bookmark meanwhile. A's place is stored, B's marks survive
+  await CA.evaluate(()=>{window.__offline=true;});
+  await bookmark(CB,3,6);await serverWait(s=>(s.bm||[]).length===3);
+  await scrollTo(CA,3,8);
+  const y=await CA.evaluate(()=>scrollY);
+  await CA.click('#bHome');await CA.waitForSelector('#shelf:not(.hidden)');await sleep(2500);
+  st=await server();
+  ok('cloud: offline, A scrolls and leaves: its place is stored ('+Math.round(st.pos)+' of '+Math.round(y)+') and B\'s three bookmarks survive ('+counts(st)+')',Math.abs((st.pos||0)-y)<5&&(st.bm||[]).length===3);
+  await CA.evaluate(()=>{window.__offline=false;});
 });
