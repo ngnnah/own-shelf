@@ -108,8 +108,18 @@ function applyPrefs(){
 applyPrefs();
 function metaFor(doc,st){
   return {id:doc.id,title:doc.title,author:doc.author||'',written:doc.written||'',writtenSort:doc.writtenSort||'',source:doc.source||'',added:doc.added,
-    color:doc.color,shelf:st.shelf||'',words:doc.words,secs:doc.sections.length,opened:st.opened||0,progress:st.finished?1:Math.min(1,st.maxP||0),finished:!!st.finished,hl:(st.hl||[]).length};
+    color:doc.color,shelf:st.shelf||'',words:doc.words,secs:doc.sections.length,opened:st.opened||0,progress:st.finished?1:Math.min(1,st.maxP||0),finished:!!st.finished,hl:(st.hl||[]).length,bm:(st.bm||[]).length};
 }
+// A meta from before bookmarks has no bm: read that book's state once, count, and write the meta back, so each book pays once.
+// Called before anything that finds books by m.hl>0||m.bm>0 (the Notebook, the export and its checklist).
+let bmCounting=null;
+function bmCounts(){
+  const old=META.filter(m=>m.bm===undefined&&!(DOC&&DOC.id===m.id));
+  if(!old.length) return bmCounting||Promise.resolve();
+  return bmCounting=(bmCounting||Promise.resolve()).then(()=>Promise.all(old.filter(m=>m.bm===undefined).map(async m=>{
+    const s=await DB.get('state:'+m.id);m.bm=((s||{}).bm||[]).length;await DB.put('meta:'+m.id,m);})));
+}
+const hasMarks=m=>m.hl>0||m.bm>0;
 async function saveMeta(){ if(!DOC) return; const m=metaFor(DOC,ST); META=META.filter(x=>x.id!==m.id).concat(m); await DB.put('meta:'+m.id,m); }
 let stT;function saveState(now){clearTimeout(stT);const f=async()=>{if(!DOC)return;ST.hl=HL;await DB.put('state:'+DOC.id,ST);await saveMeta();};if(now) return f(); stT=setTimeout(f,500);}
 
@@ -934,7 +944,8 @@ async function openBook(id,opts){
   }
   const h=opts&&opts.hl&&HL.find(x=>x.id===opts.hl);
   requestAnimationFrame(()=>{if(!DOC||DOC.id!==id) return; // Back before the first frame
-    if(h)jumpTo(h);else window.scrollTo(0,ST.pos||0);lastH=0;onScroll();});
+    const bp=opts&&opts.pid&&bmEl(opts.pid);
+    if(h)jumpTo(h);else if(bp)bp.scrollIntoView();else window.scrollTo(0,ST.pos||0);lastH=0;onScroll();});
   saveState();
 }
 function inlineHTML(b,plain){
@@ -1147,7 +1158,15 @@ function topBlock(){
 }
 const bmPlace=b=>{const e=bmEl(b.pid);return e?Math.min(1,Math.max(0,(e.getBoundingClientRect().top+scrollY-bmTop())/Math.max(1,document.documentElement.scrollHeight-innerHeight))):0;};
 const bmSorted=()=>[...bmList()].filter(b=>blockIndex[b.pid]).sort((a,z)=>((order[a.pid]??1e9)-(order[z.pid]??1e9))||(a.at-z.at));
-const bmWords=pid=>{const w=((blockIndex[pid]&&blockIndex[pid].text)||'').trim().split(/\s+/).filter(Boolean);return w.slice(0,8).join(' ')+(w.length>8?'…':'');};
+const wordsOf=(t,n)=>{const w=(t||'').trim().split(/\s+/).filter(Boolean);return w.slice(0,n).join(' ')+(w.length>n?'…':'');};
+const bmWords=(pid,n=8)=>wordsOf(blockIndex[pid]&&blockIndex[pid].text,n);
+// A bookmark as the Highlights drawer, the Notebook and the exports list it: a ribbon in the Look's accent and the word "Bookmark"
+const BM_PATH='M7 3.5h10v17l-5-4.2-5 4.2z';
+const bmIcon=()=>`<svg class="bmi" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="${BM_PATH}" fill="currentColor"/></svg>`;
+const bmTag=()=>`<span class="bmtag">${bmIcon()}Bookmark</span>`;
+const bmHead=n=>`<h3 class="cgh bmhd">${bmIcon()}Bookmarks<small>${n}</small></h3>`;
+// [[colour, items]] groups of highlights, then a Bookmarks group last; card(item) draws each
+const groupedList=(list,card)=>byColor(list.filter(x=>!x.bm)).map(([c,l])=>colorHead(c,l.length)+l.map(card).join('')).join('')+(list.some(x=>x.bm)?bmHead(list.filter(x=>x.bm).length)+list.filter(x=>x.bm).map(card).join(''):'');
 const bmSec=pid=>{const i=secOf[pid];return i===-1?'Notes':i!=null&&DOC.sections[i]?(DOC.sections.length>1?`${i+1}. `:'')+DOC.sections[i].title:'';};
 function bmGroup(){
   const l=bmSorted();if(!l.length) return '';
@@ -1167,7 +1186,7 @@ function bmButton(pid){
   const on=!!pid&&bmList().some(b=>b.pid===pid);
   return `<button class="bmt" data-a="bm" aria-label="Bookmark" aria-pressed="${on}" title="Bookmark"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M7 3.5h10v17l-5-4.2-5 4.2z" fill="${on?'currentColor':'none'}" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></button>`;
 }
-function bmRefresh(){layoutBm();if($('#toc').classList.contains('open')) renderToc();}
+function bmRefresh(){layoutBm();if($('#toc').classList.contains('open')) renderToc();if($('#drawer').classList.contains('open')) renderDrawer();}
 function bmAdd(at){
   if(!DOC||!ST) return;
   const e=at?null:topBlock();if(!at&&!e) return;
@@ -1562,22 +1581,32 @@ $('#noteQuote').onclick=saveNote; // the quoted passage at the top of the sheet 
 /* highlights drawer & export */
 let filter='all';
 function sorted(list=HL){return [...list].sort((a,b)=>{const A=a.segs[0],B=b.segs[0];return ((order[A.pid]??1e9)-(order[B.pid]??1e9))||(A.s-B.s);});}
+const secNameOf=pid=>{const i=secOf[pid];return i===-1?'Notes':i!=null&&DOC.sections[i]?`${i+1}. ${DOC.sections[i].title}`:'';};
 const secName=h=>{const i=secOf[h.segs[0].pid];return i===-1?'Notes':i!=null&&DOC.sections[i]?`${i+1}. ${DOC.sections[i].title}`:'';};
 function renderDrawer(){
-  const counts={};HL.forEach(h=>counts[h.color]=(counts[h.color]||0)+1);const nn=HL.filter(h=>h.note).length;
-  const keep=h=>filter==='all'||(filter==='noted'?h.note:h.color===filter);if(!HL.some(keep))filter='all';
-  $('#drFilters').innerHTML=`<button class="chip" aria-pressed="${filter==='all'}" data-f="all">All ${HL.length}</button>`+(nn?`<button class="chip" aria-pressed="${filter==='noted'}" data-f="noted">With note ${nn}</button>`:'')+BY_MEANING.filter(c=>counts[c]).map(c=>`<button class="chip" aria-pressed="${filter===c}" data-f="${c}"><i style="background:var(--${c}S)"></i>${esc(meaning(c))} ${counts[c]}</button>`).join('');
+  const counts={};HL.forEach(h=>counts[h.color]=(counts[h.color]||0)+1);const nn=HL.filter(h=>h.note).length,bms=DOC?bmSorted():[];
+  const keep=h=>filter==='all'||(filter==='noted'?h.note:filter==='bm'?false:h.color===filter);
+  if(!(filter==='all'||(filter==='bm'&&bms.length)||HL.some(keep)))filter='all';
+  $('#drFilters').innerHTML=`<button class="chip" aria-pressed="${filter==='all'}" data-f="all">All ${HL.length+bms.length}</button>`+(nn?`<button class="chip" aria-pressed="${filter==='noted'}" data-f="noted">With note ${nn}</button>`:'')+BY_MEANING.filter(c=>counts[c]).map(c=>`<button class="chip" aria-pressed="${filter===c}" data-f="${c}"><i style="background:var(--${c}S)"></i>${esc(meaning(c))} ${counts[c]}</button>`).join('')+(bms.length?`<button class="chip" aria-pressed="${filter==='bm'}" data-f="bm">${bmIcon()}Bookmarks ${bms.length}</button>`:'');
   $('#drFilters').querySelectorAll('.chip').forEach(b=>b.onclick=()=>{filter=b.dataset.f;renderDrawer();});
-  $('#drGroupRow').classList.toggle('hidden',!HL.length);
-  const list=sorted().filter(keep);
-  const card=h=>`<div class="hcard" style="border-left-color:var(--${h.color}S)" data-id="${h.id}"><div class="sec">${esc(secName(h))}</div><p class="q" tabindex="0">${h.img&&picIndex[h.segs[0].pid]?picCard(picIndex[h.segs[0].pid]):esc(segText(h)).replace(/\n\n/g,' <span style="color:var(--muted)">¶</span> ')}</p>${h.note?`<div class="nt">${noteHTML(h.note)}</div>`:''}<div class="acts"><button data-a="note">${h.note?'Edit note':'Add note'}</button><button data-a="del">Remove</button></div></div>`;
-  $('#drList').innerHTML=!list.length?`<div class="empty">No highlights yet.<br>Select any passage and pick a color.</div>`
-    :prefs.hlGroup==='color'?byColor(list).map(([c,l])=>colorHead(c,l.length)+l.map(card).join('')).join(''):list.map(card).join('');
-  $('#drList').querySelectorAll('.hcard').forEach(card=>{
+  $('#drGroupRow').classList.toggle('hidden',!HL.length&&!bms.length);
+  // highlights and bookmarks in reading order (a bookmark ahead of a highlight that starts in the same paragraph)
+  const items=[...sorted().filter(keep).map(h=>({k:[order[h.segs[0].pid]??1e9,h.segs[0].s],h})),...(filter==='all'||filter==='bm'?bms.map(b=>({k:[order[b.pid]??1e9,-1],b})):[])]
+    .sort((x,y)=>(x.k[0]-y.k[0])||(x.k[1]-y.k[1])).map(x=>x.h||{bm:true,color:'',id:x.b.id,pid:x.b.pid});
+  const card=h=>h.bm?`<div class="hcard bmcard" data-bm="${esc(h.id)}"><div class="sec">${bmTag()} · ${esc(bmSec(h.pid))}</div><p class="q" tabindex="0">${esc(bmWords(h.pid,12))}</p><div class="acts"><button data-a="bmdel">Remove</button></div></div>`
+    :`<div class="hcard" style="border-left-color:var(--${h.color}S)" data-id="${h.id}"><div class="sec">${esc(secName(h))}</div><p class="q" tabindex="0">${h.img&&picIndex[h.segs[0].pid]?picCard(picIndex[h.segs[0].pid]):esc(segText(h)).replace(/\n\n/g,' <span style="color:var(--muted)">¶</span> ')}</p>${h.note?`<div class="nt">${noteHTML(h.note)}</div>`:''}<div class="acts"><button data-a="note">${h.note?'Edit note':'Add note'}</button><button data-a="del">Remove</button></div></div>`;
+  $('#drList').innerHTML=!items.length?`<div class="empty">No highlights yet.<br>Select any passage and pick a color.</div>`
+    :prefs.hlGroup==='color'?groupedList(items,card):items.map(card).join('');
+  $('#drList').querySelectorAll('.hcard[data-id]').forEach(card=>{
     const h=HL.find(x=>x.id===card.dataset.id);
     card.querySelector('.q').onclick=()=>jumpTo(h);card.querySelector('.q').onkeydown=e=>{if(e.key==='Enter')jumpTo(h);};
     card.querySelector('[data-a="note"]').onclick=()=>openNote(h,card.getBoundingClientRect());
     card.querySelector('[data-a="del"]').onclick=()=>{const pids=h.segs.map(s=>s.pid),tr=trashHighlights([h]);HL=HL.filter(x=>x!==h);commit();rerender(pids);movedToTrash(tr);};
+  });
+  $('#drList').querySelectorAll('.hcard[data-bm]').forEach(card=>{
+    const id=card.dataset.bm;
+    card.querySelector('.q').onclick=()=>bmGo(id);card.querySelector('.q').onkeydown=e=>{if(e.key==='Enter')bmGo(id);};
+    card.querySelector('[data-a="bmdel"]').onclick=()=>bmRemove(id);
   });
 }
 function jumpTo(h){closeDrawers();const m=document.querySelector(`#col [data-h="${h.id}"]`);if(!m)return;m.scrollIntoView({block:'center'});document.querySelectorAll(`#col [data-h="${h.id}"]`).forEach(x=>{x.classList.remove('flash');void x.offsetWidth;x.classList.add('flash');});}
@@ -1598,16 +1627,20 @@ const picCard=p=>`<span class="hpic"><img src="${esc(p.src)}" alt="${esc(p.alt||
 const picMd=p=>`![${(p.alt||p.caption||'').replace(/[[\]]/g,'')}](${p.src})`+(p.caption&&p.caption!==p.alt?`\n\n_${p.caption}_`:'');
 const picHtml=p=>`<figure><img src="${esc(p.src)}" alt="${esc(p.alt||'')}">${p.caption?`<figcaption>${esc(p.caption)}</figcaption>`:''}</figure>`;
 function exportText(){
-  const list=sorted(),picOf=h=>h.img&&picIndex[h.segs[0].pid];
+  const picOf=h=>h.img&&picIndex[h.segs[0].pid];
+  const list=[...sorted().map(h=>({k:[order[h.segs[0].pid]??1e9,h.segs[0].s],h})),...bmSorted().map(b=>({k:[order[b.pid]??1e9,-1],b}))]
+    .sort((x,y)=>(x.k[0]-y.k[0])||(x.k[1]-y.k[1]));
   if(prefs.fmt==='md'){
     let o=`# Highlights: ${DOC.title}\n`+[DOC.author&&`by ${DOC.author}`,DOC.written,DOC.source].filter(Boolean).map(x=>`_${x}_`).join(' · ')+'\n\n';
     let lastSec=null;
-    list.forEach(h=>{const s=secName(h);if(s&&s!==lastSec&&DOC.sections.length>1){o+=`## ${s}\n\n`;lastSec=s;}
+    list.forEach(({h,b})=>{const s=h?secName(h):secNameOf(b.pid);if(s&&s!==lastSec&&DOC.sections.length>1){o+=`## ${s}\n\n`;lastSec=s;}
+      if(b){o+=`**Bookmark**\n> ${bmWords(b.pid,20)}\n\n`;return;}
       o+=picOf(h)?picMd(picOf(h))+'\n':segText(h).split('\n\n').map(p=>'> '+p).join('\n>\n')+'\n';if(h.note)o+=`\n**Note:** ${h.note}\n`;o+=`\n<sub>${meaning(h.color)}</sub>\n\n`;});
     return o.trim()+'\n';
   }
   let o=`Highlights: ${DOC.title}${DOC.author?' — '+DOC.author:''}\n\n`;
-  list.forEach((h,i)=>{o+=`${i+1}. ${picOf(h)?`[${picLabel(picOf(h))}]`:`“${segText(h).replace(/\n\n/g,' … ')}”`}\n`;if(h.note)o+=`   Note: ${noteText(h.note).replace(/\n/g,'\n         ')}\n`;o+='\n';});
+  list.forEach(({h,b},i)=>{if(b){o+=`${i+1}. [Bookmark] “${bmWords(b.pid,20)}”\n\n`;return;}
+    o+=`${i+1}. ${picOf(h)?`[${picLabel(picOf(h))}]`:`“${segText(h).replace(/\n\n/g,' … ')}”`}\n`;if(h.note)o+=`   Note: ${noteText(h.note).replace(/\n/g,'\n         ')}\n`;o+='\n';});
   return o.trim()+'\n';
 }
 function copyText(t,msg){
@@ -1615,7 +1648,12 @@ function copyText(t,msg){
   const fb=()=>{const ta=document.createElement('textarea');ta.value=t;ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();try{document.execCommand('copy');done();}catch(e){toast("Couldn't copy — select the text manually");}ta.remove();};
   if(navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(done,fb); else fb();
 }
-function copyAll(){if(!HL.length){toast('No highlights to copy yet');return;}copyText(exportText(),`Copied ${HL.length} highlight${HL.length>1?'s':''}`);}
+function copyAll(){
+  const nb=DOC?bmSorted().length:0;
+  if(!HL.length&&!nb){toast('No highlights to copy yet');return;}
+  const p=[HL.length&&`${HL.length} highlight${HL.length>1?'s':''}`,nb&&`${nb} bookmark${nb>1?'s':''}`].filter(Boolean);
+  copyText(exportText(),`Copied ${p.join(' and ')}`);
+}
 $('#copyAll').onclick=copyAll;
 
 /* ================= export ================= */
@@ -1623,32 +1661,36 @@ let EX={scope:'book',pick:new Set(),fmt:prefs.exFmt||'md',notesOnly:false,byColo
 const COLORHEX={sun:'#F4C21B',mint:'#2FBF8A',coral:'#F2668A',sky:'#4E8FF0',amber:'#F28C28'};
 // A book's highlights in reading order as {id, at, text: [each block's part], note, color, section}; a picture
 // highlight has no text and its picture block as pic.
-function entriesFor(doc,hl){
+function entriesFor(doc,hl,bm=[]){
   const map={},sec={},ord={},pics={};let i=0;
   doc.blocks.forEach(b=>{if(b.text!==undefined){map[b.id]=b.text;sec[b.id]=b.sec;ord[b.id]=i++;}else if(b.t==='img'){pics[b.id]=b;sec[b.id]=b.sec;ord[b.id]=i++;}});
   (doc.notes||[]).forEach(n=>{map[n.id]=n.text;sec[n.id]=-1;ord[n.id]=i++;});
-  return [...hl].filter(h=>h.segs&&h.segs.length&&(h.img?!!pics[h.segs[0].pid]:map[h.segs[0].pid]!==undefined))
-    .sort((a,b)=>(ord[a.segs[0].pid]-ord[b.segs[0].pid])||(a.segs[0].s-b.segs[0].s))
-    .map(h=>{const si=sec[h.segs[0].pid];return {id:h.id,at:h.at,text:h.img?[]:h.segs.map(s=>(map[s.pid]||'').slice(s.s,s.e)).filter(Boolean),...(h.img?{pic:pics[h.segs[0].pid]}:{}),note:h.note||'',color:h.color,
-      section:si===-1?'Notes':(doc.sections[si]&&doc.sections.length>1?`${si+1}. ${doc.sections[si].title}`:'')};});
+  const secOfPid=pid=>{const si=sec[pid];return si===-1?'Notes':(doc.sections[si]&&doc.sections.length>1?`${si+1}. ${doc.sections[si].title}`:'');};
+  const hs=[...hl].filter(h=>h.segs&&h.segs.length&&(h.img?!!pics[h.segs[0].pid]:map[h.segs[0].pid]!==undefined))
+    .map(h=>({o:ord[h.segs[0].pid],s:h.segs[0].s,e:{id:h.id,at:h.at,text:h.img?[]:h.segs.map(s=>(map[s.pid]||'').slice(s.s,s.e)).filter(Boolean),...(h.img?{pic:pics[h.segs[0].pid]}:{}),note:h.note||'',color:h.color,section:secOfPid(h.segs[0].pid)}}));
+  // a bookmark is an entry of its own kind: the first 20 words of its paragraph (full: all of them, for the Notebook's search), no note, no colour
+  const bs=(bm||[]).filter(b=>b&&b.pid&&map[b.pid]!==undefined)
+    .map(b=>({o:ord[b.pid],s:-1,e:{id:b.id,at:b.at,bm:true,pid:b.pid,text:[wordsOf(map[b.pid],20)],full:map[b.pid],note:'',color:'',section:secOfPid(b.pid)}}));
+  return [...hs,...bs].sort((a,b)=>(a.o-b.o)||(a.s-b.s)).map(x=>x.e);
 }
 async function gatherExport(){
   let books=[];
-  if(EX.scope==='book'&&DOC) books=[{doc:DOC,hl:HL}];
+  if(EX.scope==='book'&&DOC) books=[{doc:DOC,hl:HL,bm:ST.bm||[]}];
   else{
-    let ms=META.filter(m=>m.hl>0).sort((a,b)=>b.added-a.added);
+    await bmCounts();
+    let ms=META.filter(hasMarks).sort((a,b)=>b.added-a.added);
     if(EX.scope==='pick') ms=pickGroups().flatMap(g=>g.books).filter(m=>EX.pick.has(m.id));
-    else if(EX.scope==='series'&&DOC){const ids=(seriesOf(DOC.id)||{ids:[DOC.id]}).ids;ms=ids.map(id=>META.find(m=>m.id===id)).filter(m=>m&&(m.hl>0||m.id===DOC.id));}
+    else if(EX.scope==='series'&&DOC){const ids=(seriesOf(DOC.id)||{ids:[DOC.id]}).ids;ms=ids.map(id=>META.find(m=>m.id===id)).filter(m=>m&&(hasMarks(m)||m.id===DOC.id));}
     for(const m of ms){
-      if(DOC&&m.id===DOC.id){books.push({doc:DOC,hl:HL});continue;} // the open book's highlights may not be saved yet
-      const d=await DB.get('doc:'+m.id),s=await DB.get('state:'+m.id);if(d&&s) books.push({doc:d,hl:s.hl||[]});
+      if(DOC&&m.id===DOC.id){books.push({doc:DOC,hl:HL,bm:ST.bm||[]});continue;} // the open book's highlights may not be saved yet
+      const d=await DB.get('doc:'+m.id),s=await DB.get('state:'+m.id);if(d&&s) books.push({doc:d,hl:s.hl||[],bm:s.bm||[]});
     }
   }
-  return books.map(b=>({doc:b.doc,entries:entriesFor(b.doc,b.hl).filter(e=>!EX.notesOnly||e.note)})).filter(b=>b.entries.length);
+  return books.map(b=>({doc:b.doc,entries:entriesFor(b.doc,b.hl,b.bm).filter(e=>!EX.notesOnly||e.note)})).filter(b=>b.entries.length);
 }
 // The books that have highlights, by shelf in shelf order (Unsorted last), each shelf's books in reading order.
 const pickGroups=()=>[...shelves().map(s=>s.id),''].map(id=>{
-  const parts=shelfParts(id).map(p=>({...p,books:p.books.filter(m=>m.hl>0)})).filter(p=>p.books.length);
+  const parts=shelfParts(id).map(p=>({...p,books:p.books.filter(hasMarks)})).filter(p=>p.books.length);
   return {id,name:shelfName(id),parts,books:parts.flatMap(p=>p.books)};
 }).filter(g=>g.books.length);
 // What the file is called when it holds several books: the series, or else the shelf, when every book is from one.
@@ -1669,13 +1711,17 @@ function metaLine(d){return [d.author&&'by '+d.author,d.written,d.source].filter
 // A book's entries under their headings → [{head, color, entries}]: runs of one section (no heading when it has none),
 // or, grouped by colour, one group per colour in meaning order, headed by its meaning.
 function exportGroups(entries){
-  if(EX.byColor) return byColor(entries).map(([c,l])=>({head:meaning(c),color:c,entries:l}));
+  if(EX.byColor){
+    const bs=entries.filter(e=>e.bm),gs=byColor(entries.filter(e=>!e.bm)).map(([c,l])=>({head:meaning(c),color:c,entries:l}));
+    return bs.length?[...gs,{head:'Bookmarks',bm:true,entries:bs}]:gs;
+  }
   const gs=[];
   entries.forEach(e=>{const g=gs[gs.length-1];if(g&&(!e.section||e.section===g.head)) g.entries.push(e); else gs.push({head:e.section,entries:[e]});});
   return gs;
 }
 // A highlight's colour in words: its meaning (as Settings names it), unless the export is grouped by colour (the heading says it)
-const exportTag=e=>!EX.byColor&&e.color&&COLORHEX[e.color]?meaning(e.color):'';
+const exportTag=e=>e.bm?(EX.byColor?'':'Bookmark'):!EX.byColor&&e.color&&COLORHEX[e.color]?meaning(e.color):'';
+const BM_HEX='#8E2F2A',bmSvg='<svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true" style="vertical-align:-1px;margin-right:.35rem"><path d="'+BM_PATH+'" fill="'+BM_HEX+'"/></svg>';
 function renderExport(books,fmt){
   const multi=exportMulti(books),mtitle=exportTitle(books);
   const today=new Date().toLocaleDateString(undefined,{year:'numeric',month:'long',day:'numeric'});
@@ -1706,8 +1752,8 @@ function renderExport(books,fmt){
     body+=`<article><h${multi?2:1}>${esc(b.doc.title)}</h${multi?2:1}>`;const ml=metaLine(b.doc);
     if(ml.length) body+=`<p class="meta">${ml.map(x=>/^https?:/.test(x)?`<a href="${esc(x)}">${esc(x)}</a>`:esc(x)).join(' · ')}</p>`;
     exportGroups(b.entries).forEach(g=>{
-      if(g.head) body+=`<h${multi?3:2}>${g.color?`<i class="sw" style="background:${COLORHEX[g.color]||'#999'}"></i>`:''}${esc(g.head)}</h${multi?3:2}>`;
-      g.entries.forEach(e=>{body+=`${exportTag(e)?`<p class="tag"><i class="sw" style="background:${COLORHEX[e.color]}"></i>${esc(exportTag(e))}</p>`:''}<blockquote style="border-color:${COLORHEX[e.color]||'#999'}">${e.pic?picHtml(e.pic):e.text.map(p=>`<p>${esc(p)}</p>`).join('')}</blockquote>${e.note?`<p class="note"><b>Note</b> ${noteHTML(e.note)}</p>`:''}`;});
+      if(g.head) body+=`<h${multi?3:2}>${g.bm?bmSvg:g.color?`<i class="sw" style="background:${COLORHEX[g.color]||'#999'}"></i>`:''}${esc(g.head)}</h${multi?3:2}>`;
+      g.entries.forEach(e=>{body+=`${exportTag(e)?`<p class="tag">${e.bm?bmSvg:`<i class="sw" style="background:${COLORHEX[e.color]}"></i>`}${esc(exportTag(e))}</p>`:''}<blockquote style="border-color:${e.bm?BM_HEX:COLORHEX[e.color]||'#999'}">${e.pic?picHtml(e.pic):e.text.map(p=>`<p>${esc(p)}</p>`).join('')}</blockquote>${e.note?`<p class="note"><b>Note</b> ${noteHTML(e.note)}</p>`:''}`;});
     });
     body+='</article>';
   });
@@ -1726,15 +1772,16 @@ async function refreshExport(){
   const run=EX.run=(EX.run||0)+1,books=await gatherExport();
   if(run!==EX.run) return; // a later tick or choice is already refreshing; the last one wins
   EX.books=books;
-  const n=books.reduce((a,b)=>a+b.entries.length,0),nn=books.reduce((a,b)=>a+b.entries.filter(e=>e.note).length,0);
-  if(!n){EX.text='';$('#expSum').textContent=EX.notesOnly?'No highlights with notes yet.':(EX.scope==='pick'&&!EX.pick.size?'Tick the books to export.':'No highlights to export yet. Select text while reading to add some.');$('#expPrev').textContent='';$('#expPrev').classList.add('hidden');return;}
+  const all=books.reduce((a,b)=>a+b.entries.length,0),nm=books.reduce((a,b)=>a+b.entries.filter(e=>e.bm).length,0),n=all-nm,nn=books.reduce((a,b)=>a+b.entries.filter(e=>e.note).length,0);
+  if(!all){EX.text='';$('#expSum').textContent=EX.notesOnly?'No highlights with notes yet.':(EX.scope==='pick'&&!EX.pick.size?'Tick the books to export.':'No highlights to export yet. Select text while reading to add some.');$('#expPrev').textContent='';$('#expPrev').classList.add('hidden');return;}
   EX.text=renderExport(books,EX.fmt);
-  $('#expSum').textContent=`${n} highlight${n===1?'':'s'}, ${nn} with notes${EX.scope!=='book'?`, from ${books.length} book${books.length===1?'':'s'}`:''}.`;
+  $('#expSum').textContent=`${n} highlight${n===1?'':'s'}, ${nn} with notes${nm?`, ${nm} bookmark${nm===1?'':'s'}`:''}${EX.scope!=='book'?`, from ${books.length} book${books.length===1?'':'s'}`:''}.`;
   $('#expPrev').classList.remove('hidden');$('#expPrev').textContent=EX.text.length>6000?EX.text.slice(0,6000)+'\n…':EX.text;
 }
 // Scopes: book (the open one), series (the open book's series, in reading order), pick (the checklist; ids tick the
 // books to start with) and shelf (everything). Nothing of the ticks outlives the dialog.
 async function openExport(scope,ids){
+  await bmCounts(); // old shelf entries get their bookmark count first: the checklist lists books by it
   const sr=DOC&&seriesOf(DOC.id);
   if(!DOC&&(scope==='book'||scope==='series')) scope='shelf';
   if(scope==='series'&&!(sr&&sr.series)) scope='book';
@@ -1750,7 +1797,7 @@ async function openExport(scope,ids){
 // scroll and focus.
 function buildPick(){
   // under its series a chapter drops the shared prefix, as Next and Previous do; the box keeps the whole title as its name
-  const book=(m,pre)=>`<label class="xp-book"><input type="checkbox" data-book="${esc(m.id)}" aria-label="${esc(m.title)}"><span>${esc(pre?seqTitle(pre,m.title):m.title)}</span><small>${m.hl}</small></label>`;
+  const book=(m,pre)=>`<label class="xp-book"><input type="checkbox" data-book="${esc(m.id)}" aria-label="${esc(m.title)}"><span>${esc(pre?seqTitle(pre,m.title):m.title)}</span><small>${(m.hl||0)+(m.bm||0)}</small></label>`;
   const head=(cls,attr,name)=>`<label class="${cls}"><input type="checkbox" ${attr}><b>${esc(name)}</b><small></small></label>`;
   $('#expPick').innerHTML=pickGroups().map(g=>`<div class="xp-grp xp-shelf">${head('xp-head',`data-shelf="${esc(g.id)}"`,g.name)}${g.parts.map((p,i)=>p.series?`<div class="xp-grp xp-series">${head('xp-sub',`data-series="${esc(g.id+':'+i)}"`,p.series)}${p.books.map(m=>book(m,p.pre)).join('')}</div>`:p.books.map(m=>book(m)).join('')).join('')}</div>`).join('')||'<p class="sub">No highlights on the shelf yet.</p>';
 }
@@ -2224,39 +2271,41 @@ async function openNotebook(){
   nbTab(prefs.nbTab,true);
   NB.f='all';$('#nbQ').value='';$('#nbStats').innerHTML='';$('#nbCtrl').classList.add('hidden');
   $('#nbList').innerHTML='<div class="empty">Gathering your highlights…</div>';
-  const books=(await Promise.all(META.filter(m=>m.hl>0).map(async m=>{const [d,s]=await Promise.all([DB.get('doc:'+m.id),DB.get('state:'+m.id)]);return d&&s?{doc:d,hl:s.hl||[]}:null;}))).filter(Boolean);
+  await bmCounts();if(run!==NB.run) return;
+  const books=(await Promise.all(META.filter(hasMarks).map(async m=>{const [d,s]=await Promise.all([DB.get('doc:'+m.id),DB.get('state:'+m.id)]);return d&&s?{doc:d,hl:s.hl||[],bm:s.bm||[]}:null;}))).filter(Boolean);
   if(run!==NB.run) return;
   sortLoaded(books);
-  NB.items=books.flatMap(({doc,hl})=>entriesFor(doc,hl).map(e=>Object.assign(e,{book:doc.id,title:doc.title,hay:nbFold([...e.text,e.pic?picWords(e.pic):'',noteText(e.note),doc.title,doc.author].join(' '))})))
+  NB.items=books.flatMap(({doc,hl,bm})=>entriesFor(doc,hl,bm).map(e=>Object.assign(e,{book:doc.id,title:doc.title,hay:nbFold([...(e.bm?[e.full]:e.text),e.pic?picWords(e.pic):'',noteText(e.note),doc.title,doc.author].join(' '))})))
     .sort((a,b)=>(b.at||0)-(a.at||0));
   const bk=[...new Map(NB.items.map(e=>[e.book,e.title]))].sort((a,b)=>a[1].localeCompare(b[1]));
   $('#nbBook').innerHTML='<option value="">All books</option>'+bk.map(([id,t])=>`<option value="${id}">${esc(t)}</option>`).join('');
-  const n=NB.items.length;
-  $('#nbStats').innerHTML=n?`${nbCount(n,'highlight')} · ${nbCount(NB.items.filter(e=>e.note).length,'note')} · ${nbCount(bk.length,'book')}`:'';
-  $('#nbCtrl').classList.toggle('hidden',!n);
+  const nm=NB.items.filter(e=>e.bm).length,n=NB.items.length-nm;
+  $('#nbStats').innerHTML=n||nm?`${nbCount(n,'highlight')} · ${nbCount(NB.items.filter(e=>e.note).length,'note')} · ${nbCount(bk.length,'book')}${nm?` · ${nbCount(nm,'bookmark')}`:''}`:'';
+  $('#nbCtrl').classList.toggle('hidden',!NB.items.length);
   renderNotebook();
 }
 function renderNotebook(){
   if(!NB.items.length){$('#nbList').innerHTML='<div class="empty">No highlights yet.<br>Select any passage while reading and pick a color.</div>';return;}
   const terms=nbFold($('#nbQ').value).split(/\s+/).filter(Boolean),book=$('#nbBook').value;
   const base=NB.items.filter(e=>(!book||e.book===book)&&terms.every(t=>e.hay.includes(t)));
-  const counts={note:base.filter(e=>e.note).length};base.forEach(e=>counts[e.color]=(counts[e.color]||0)+1);
-  const chip=(f,label,sw)=>counts[f]||NB.f===f?`<button class="chip" aria-pressed="${NB.f===f}" data-f="${f}">${sw?`<i style="background:var(--${f}S)"></i>`:''}${label} ${counts[f]||0}</button>`:'';
-  $('#nbChips').innerHTML=`<button class="chip" aria-pressed="${NB.f==='all'}" data-f="all">All ${base.length}</button>`+chip('note','With note')+BY_MEANING.map(c=>chip(c,esc(meaning(c)),true)).join('');
-  const list=base.filter(e=>NB.f==='all'||(NB.f==='note'?e.note:e.color===NB.f));
-  const card=e=>`<div class="hcard" style="border-left-color:var(--${e.color}S)" tabindex="0" data-book="${e.book}" data-hl="${e.id}"><div class="sec"><b>${esc(e.title)}</b>${e.section?` · ${esc(e.section)}`:''}</div><p class="q">${e.pic?picCard(e.pic):e.text.map(esc).join(' <span style="color:var(--muted)">¶</span> ')}</p>${e.note?`<div class="nt">${noteHTML(e.note)}</div>`:''}</div>`;
+  const counts={note:base.filter(e=>e.note).length,bm:base.filter(e=>e.bm).length};base.forEach(e=>{if(!e.bm) counts[e.color]=(counts[e.color]||0)+1;});
+  const chip=(f,label,sw)=>counts[f]||NB.f===f?`<button class="chip" aria-pressed="${NB.f===f}" data-f="${f}">${sw===2?bmIcon():sw?`<i style="background:var(--${f}S)"></i>`:''}${label} ${counts[f]||0}</button>`:'';
+  $('#nbChips').innerHTML=`<button class="chip" aria-pressed="${NB.f==='all'}" data-f="all">All ${base.length}</button>`+chip('note','With note')+BY_MEANING.map(c=>chip(c,esc(meaning(c)),true)).join('')+chip('bm','Bookmarks',2);
+  const list=base.filter(e=>NB.f==='all'||(NB.f==='note'?e.note:NB.f==='bm'?e.bm:!e.bm&&e.color===NB.f));
+  const card=e=>e.bm?`<div class="hcard bmcard" tabindex="0" data-book="${e.book}" data-bmk="${esc(e.id)}" data-pid="${esc(e.pid)}"><div class="sec">${bmTag()} · <b>${esc(e.title)}</b>${e.section?` · ${esc(e.section)}`:''}</div><p class="q">${esc(wordsOf(e.full,12))}</p></div>`
+    :`<div class="hcard" style="border-left-color:var(--${e.color}S)" tabindex="0" data-book="${e.book}" data-hl="${e.id}"><div class="sec"><b>${esc(e.title)}</b>${e.section?` · ${esc(e.section)}`:''}</div><p class="q">${e.pic?picCard(e.pic):e.text.map(esc).join(' <span style="color:var(--muted)">¶</span> ')}</p>${e.note?`<div class="nt">${noteHTML(e.note)}</div>`:''}</div>`;
   $('#nbList').innerHTML=!list.length?'<div class="empty">Nothing matches.</div>'
-    :prefs.hlGroup==='color'?byColor(list).map(([c,l])=>colorHead(c,l.length)+l.map(card).join('')).join(''):list.map(card).join('');
+    :prefs.hlGroup==='color'?groupedList(list,card):list.map(card).join('');
 }
-const nbOpen=c=>{if(c&&getSelection().isCollapsed) openBook(c.dataset.book,{hl:c.dataset.hl});};
+const nbOpen=c=>{if(c&&getSelection().isCollapsed) openBook(c.dataset.book,c.dataset.bmk?{pid:c.dataset.pid}:{hl:c.dataset.hl});};
 $('#nbBack').onclick=goShelf;
 $('#nbQ').oninput=renderNotebook;
 $('#nbBook').onchange=renderNotebook;
 $('#nbChips').onclick=e=>{const b=e.target.closest('[data-f]');if(!b)return;NB.f=b.dataset.f;renderNotebook();};
 $('#nbGroup').onclick=e=>groupBy(e,renderNotebook);
 $('#nbExp').onclick=()=>{const b=$('#nbBook').value;if(b) openExport('pick',[b]);else openExport('shelf');}; // a book filter carries into the export as a pick
-$('#nbList').onclick=e=>nbOpen(e.target.closest('[data-hl]'));
-$('#nbList').onkeydown=e=>{if(e.key==='Enter') nbOpen(e.target.closest('[data-hl]'));};
+$('#nbList').onclick=e=>nbOpen(e.target.closest('[data-hl],[data-bmk]'));
+$('#nbList').onkeydown=e=>{if(e.key==='Enter') nbOpen(e.target.closest('[data-hl],[data-bmk]'));};
 // Three tabs: Highlights (above), Words (see vocabulary) and Commonplace (see commonplace). The last one picked opens
 // next time; opening resets its filters.
 const NB_TABS={hl:'Hl',wd:'Wd',cp:'Cp'}; // tab → the suffix of its button, panel and stats line ids
@@ -3411,7 +3460,7 @@ async function restoreEntry(e){
   if(e.kind==='bookmark'){
     const st=open?ST:(await DB.get('state:'+id))||{hl:[],pos:0,maxP:0,done:[]},l=st.bm=st.bm||[];
     if(!l.some(x=>x.id===e.bm.id||x.pid===e.bm.pid)) l.push(e.bm); // one at that place already: it stays
-    if(open){saveState();bmRefresh();} else DB.put('state:'+id,st);
+    if(open){saveState();bmRefresh();} else{DB.put('state:'+id,st);const m=META.find(x=>x.id===id);if(m){m.bm=l.length;DB.put('meta:'+id,m);}}
     DB.del('trash:'+e.id);return '';
   }
   if(e.kind==='book'){

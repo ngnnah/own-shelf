@@ -1,5 +1,8 @@
 // The Notebook: every highlight on the shelf in one list. Usage: node tests/browser/notebook.mjs [repo dir]
-import {start,enterLocalMode,addQuietEngine,highlightQuietEngine,addFootnoteBook} from './lib.mjs';
+import {start,enterLocalMode,addQuietEngine,highlightQuietEngine,addFootnoteBook,sleep} from './lib.mjs';
+import {mkdirSync} from 'node:fs';
+import {dirname,join} from 'node:path';
+import {fileURLToPath} from 'node:url';
 
 const t=await start('notebook',8122);
 const {page,ok,must,vis,text,until}=t;
@@ -103,6 +106,85 @@ await t.run(async()=>{
   const last=await page.$eval('#nbList .hcard:last-child',e=>e.dataset.hl);
   await page.focus('#nbList .hcard:last-child');await page.keyboard.press('Enter');await t.reader();
   ok('Enter on a card opens that highlight',(await text('.hero h1')).includes('Quiet')&&await inView(last));
+  /* ---------- bookmarks in the list ---------- */
+  const shots=join(dirname(fileURLToPath(import.meta.url)),'out','bookmarks-notes');mkdirSync(shots,{recursive:true});
+  const paraTexts={};
   await page.click('#bHome');await page.waitForSelector('#shelf:not(.hidden)');
+  // bookmark with the b key: Quiet Engine at its top and further down, Footnote Test once; keep each paragraph's text
+  const mark=async book=>{
+    await page.waitForSelector('#shelf:not(.hidden)');
+    await page.click(`.cover[aria-label^="${book}"]`);await t.reader();await sleep(300);
+    for(const y of book==='The Quiet Engine'?[0,700]:[0]){
+      await page.evaluate(y=>scrollTo(0,y),y);await sleep(400);
+      const before=await page.evaluate(()=>document.querySelectorAll('#col .hp.bmk').length);
+      await page.keyboard.press('b');
+      await until(b=>document.querySelectorAll('#col .hp.bmk').length>b,before);
+      (paraTexts[book]=paraTexts[book]||[]).push(await page.evaluate(()=>[...document.querySelectorAll('#col .hp.bmk')].pop().textContent));
+    }
+    await sleep(700); // the state is written about half a second after
+    await page.click('#bHome');await page.waitForSelector('#shelf:not(.hidden)');
+  };
+  await mark('The Quiet Engine');await mark('Footnote Test');
+  const bmCards=()=>page.$$eval('#nbList .bmcard',els=>els.length);
+  const bmWordsOf=t12=>{const w=t12.trim().split(/\s+/);return w.slice(0,12).join(' ')+(w.length>12?'…':'');};
+  await page.click('#nbBtn');await page.waitForSelector('#nbList .bmcard',{timeout:5000});
+  const nbBm=paraTexts['The Quiet Engine'].length+paraTexts['Footnote Test'].length;
+  ok('the Notebook lists bookmarks with the highlights',await cards()===3+nbBm&&nbBm>=3);
+  ok('the stats line adds the bookmarks',(await text('#nbStats'))===`3 highlights · 1 note · 2 books · ${nbBm} bookmarks`);
+  ok('chips: the Bookmarks chip comes after the colours',same(await chips(),['All '+(3+nbBm),'With note 1','Important 2','Lesser 1','Bookmarks '+nbBm]));
+  const bc=await page.$$eval('#nbList .bmcard',cs=>cs.map(c=>({tag:c.querySelector('.bmtag').textContent,svg:!!c.querySelector('.bmtag svg'),b:c.querySelector('.sec b').textContent,q:c.querySelector('.q').textContent})));
+  ok('a bookmark card: ribbon, "Bookmark", the book, the first 12 words of its paragraph',bc.every(c=>c.tag==='Bookmark'&&c.svg)&&bc.some(c=>c.b==='The Quiet Engine'&&c.q===bmWordsOf(paraTexts['The Quiet Engine'][0]))&&bc.some(c=>c.b==='Footnote Test'&&c.q.startsWith('A sentence that needs a source')));
+  ok('newest first, bookmarks among the highlights by the time they were made',(await page.$$eval('#nbList .hcard',cs=>cs.map(c=>c.classList.contains('bmcard')?'b':'h').join('')))==='b'.repeat(nbBm)+'hhh');
+  await chip('bm');
+  ok('the Bookmarks chip filters to bookmarks',await cards()===nbBm&&await bmCards()===nbBm);
+  await page.select('#nbBook',await bookId('Footnote Test'));
+  ok('the book filter applies to bookmarks',await cards()===1&&(await titles())[0]==='Footnote Test');
+  await page.select('#nbBook','');
+  const tail2=paraTexts['The Quiet Engine'][0].trim().split(/\s+/).slice(-2).join(' ');
+  await search(tail2);
+  ok('search matches the paragraph\'s text, past the first words shown',(await bmCards())>=1&&(await titles()).includes('The Quiet Engine'));
+  await search('');await chip('all');
+  await page.evaluate(()=>{const p=JSON.parse(localStorage.getItem('upwind:prefs')||'{}');p.hlGroup='color';localStorage.setItem('upwind:prefs',JSON.stringify(p));});
+  await page.click('#nbGroup [data-hg="color"]');
+  ok('grouped by colour, the bookmarks are a last group',await page.evaluate(n=>{const h=[...document.querySelectorAll('#nbList .cgh')],l=h[h.length-1];return l.classList.contains('bmhd')&&l.textContent.startsWith('Bookmarks')&&l.querySelector('small').textContent==String(n);},nbBm));
+  await page.click('#nbGroup [data-hg="off"]');
+  for(const w of [390,375,320]){
+    await page.setViewport({width:w,height:844,deviceScaleFactor:2});await sleep(300);
+    ok(`the Notebook with bookmarks at ${w} px: no sideways scroll`,await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth&&document.querySelector('#nbChips').scrollWidth<=document.querySelector('#nbChips').clientWidth+1));
+  }
+  await page.setViewport({width:390,height:844,deviceScaleFactor:2});await chip('bm');await sleep(300);
+  await page.screenshot({path:join(shots,'notebook-390-day.png')});
+  await page.emulateMediaFeatures([{name:'prefers-color-scheme',value:'dark'}]);await sleep(400);
+  await page.screenshot({path:join(shots,'notebook-390-night.png')});
+  await page.emulateMediaFeatures([{name:'prefers-color-scheme',value:'light'}]);
+  await page.setViewport({width:1280,height:800,deviceScaleFactor:1});await chip('all');await sleep(300);
+  ok('at 1280 px: no sideways scroll',await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth));
+  await chip('bm');await sleep(300);
+  await page.screenshot({path:join(shots,'notebook-1280.png')});
+  await page.setViewport({width:390,height:844,deviceScaleFactor:2});
+  // a tap opens the book with that paragraph at the top
+  const target=await page.$eval('#nbList .bmcard',e=>({b:e.dataset.book,p:e.dataset.pid}));
+  await page.click('#nbList .bmcard');await t.reader();await sleep(400);
+  ok('tapping a bookmark opens its book at the paragraph',await page.evaluate(p=>{const e=document.querySelector(`#col .hp[data-pid="${p}"]`),r=e&&e.getBoundingClientRect();return !!e&&r.top>=0&&r.top<200;},target.p));
+  await page.$eval('#bHome',e=>e.click());await page.waitForSelector('#shelf:not(.hidden)');
+
+  /* ---------- a shelf entry from before bookmarks (no bm) is counted once, then not read again ---------- */
+  const bid=target.b;
+  const metaBm=()=>page.evaluate(id=>new Promise(res=>{const r=indexedDB.open('upwind',1);r.onsuccess=()=>{const g=r.result.transaction('kv').objectStore('kv').get('meta:'+id);g.onsuccess=()=>{r.result.close();res(g.result.bm);};};}),bid);
+  ok('every shelf entry now carries its bookmark count',(await metaBm())>=1);
+  await page.evaluate(id=>new Promise(res=>{const r=indexedDB.open('upwind',1);r.onsuccess=()=>{const db=r.result,tx=db.transaction('kv','readwrite'),st=tx.objectStore('kv'),g=st.get('meta:'+id);
+    g.onsuccess=()=>{const m=g.result;delete m.bm;st.put(m,'meta:'+id);};tx.oncomplete=()=>{db.close();res();};};}),bid);
+  ok('the entry is stripped, as an old one is',(await metaBm())===undefined);
+  await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('#shelf:not(.hidden)');
+  await page.evaluate(id=>{window.__reads=0;const g=IDBObjectStore.prototype.get;IDBObjectStore.prototype.get=function(k){if(k==='state:'+id) window.__reads++;return g.call(this,k);};},bid);
+  const reads=()=>page.evaluate(()=>window.__reads);
+  await page.click('#nbBtn');await page.waitForSelector('#nbList .bmcard',{timeout:5000});
+  const first=await reads();
+  ok('the Notebook still finds that book\'s bookmarks',(await bmCards())===nbBm);
+  ok('its state was read twice the first time (the count, then the Notebook), and the count is written back',first===2&&(await metaBm())>=1);
+  await page.$eval('#nbBack',e=>e.click());await page.waitForSelector('#shelf:not(.hidden)');
+  await page.click('#nbBtn');await page.waitForSelector('#nbList .bmcard',{timeout:5000});
+  ok('the second time its state is read once, for the list only',(await reads())-first===1);
+  await page.$eval('#nbBack',e=>e.click());await page.waitForSelector('#shelf:not(.hidden)');
   await t.shot('shelf-top');
 });
