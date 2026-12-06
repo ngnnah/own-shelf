@@ -52,6 +52,17 @@ const sideways=()=>page.evaluate(()=>document.documentElement.scrollWidth<=inner
 const closeSheet=async()=>{await page.keyboard.press('Escape');await until(()=>document.querySelector('#entryBox').classList.contains('hidden'));await sleep(400);};
 // a touch scroll can fling on after the finger lifts, and a tap during the fling only stops it: wait for the page to rest
 const still=async()=>{let y=-1;for(let n=0;n<40;n++){const z=await page.evaluate(()=>scrollY);if(z===y)return;y=z;await sleep(150);}};
+// Swipe a card open and tap one of its actions. The card slides for 0.2 s, and on a slow machine that can run past the
+// pause after the drag: a tap on the button then lands on the card still covering it. So wait until the button is what a
+// finger at its centre would hit (the card has slid clear and its actions are visible), then tap.
+async function tapAct(id,act){
+  await drag(id,-150);await still();
+  const sel=`.cp-wrap[data-id="${id}"] .cp-act.${act}`;
+  const probe=await page.evaluate((sel)=>{const b=document.querySelector(sel),r=b.getBoundingClientRect(),e=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return e===b;},sel);if(!probe)console.log('PROBE not hittable at first look: '+act);
+  const hit=await until((sel)=>{const b=document.querySelector(sel),r=b.getBoundingClientRect(),e=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return b.closest('.cp-wrap').classList.contains('open')&&e===b&&getComputedStyle(b).visibility==='visible';},sel);
+  if(!hit) console.log('note: '+act+' button not hittable after 5 s');
+  await page.tap(sel);
+}
 const cards=()=>page.$$eval('#cpList .cp-card',els=>els.map(e=>e.dataset.id).join());
 
 await t.run(async()=>{
@@ -95,16 +106,17 @@ await t.run(async()=>{
   await closeSheet();
 
   // Copy
-  await drag('s2',-150);await still();await page.tap('.cp-wrap[data-id="s2"] .cp-act.copy');
+  await tapAct('s2','copy');
   await until(()=>window.__copied.length&&document.querySelector('#toast').textContent.includes('Copied'));
   const cp=JSON.stringify(await page.evaluate(()=>__copied)),open2=await isOpen('s2');
   ok('Copy puts the entry text on the clipboard, says Copied and closes',cp==='["Second note"]'&&!open2,cp+' '+open2);
   await sleep(350);if(await isOpen('s2')) await page.touchscreen.tap(40,(await center('s2',true)).y);
-  await drag('s2',-150);await still();await page.tap('.cp-wrap[data-id="s2"] .cp-act.share');await until(()=>window.__shared.length);
-  ok('Share hands the text to navigator.share',JSON.stringify(await page.evaluate(()=>__shared))==='["Second note"]'&&!(await isOpen('s2')));
+  await tapAct('s2','share');await until(()=>window.__shared.length);
+  const sh=JSON.stringify(await page.evaluate(()=>__shared)),open3=await isOpen('s2');
+  ok('Share hands the text to navigator.share',sh==='["Second note"]'&&!open3,sh+' '+open3);
 
   // the button Delete
-  await drag('s3',-150);await still();await page.tap('.cp-wrap[data-id="s3"] .cp-act.del');await until(()=>!document.querySelector('.cp-card[data-id="s3"]'));
+  await tapAct('s3','del');await until(()=>!document.querySelector('.cp-card[data-id="s3"]'));
   ok('Delete moves it to the Trash with Undo',!(await stored()).s3&&(await text('#toast')).replace(/\s+/g,' ').includes('Moved to Trash')&&(await text('#toast')).includes('Undo'));
   await page.click('#toast button');await until(()=>document.querySelector('.cp-card[data-id="s3"]'));
   ok('Undo brings it back',!!(await stored()).s3);

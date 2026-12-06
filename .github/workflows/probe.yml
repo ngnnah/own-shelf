@@ -1,0 +1,26 @@
+name: probe
+on: push
+jobs:
+  swipe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3]
+    env:
+      CHROME_ARGS: --no-sandbox --disable-dev-shm-usage
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 20, cache: npm}
+      - run: npm ci
+      - uses: browser-actions/setup-chrome@v1
+        id: chrome
+        with: {chrome-version: stable}
+      - name: swipe x20, two at once
+        env:
+          CHROME_PATH: ${{ steps.chrome.outputs.chrome-path }}
+        run: |
+          loop(){ for k in $(seq 1 10); do TEST_PORT_OFFSET=$1 node tests/browser/swipe.mjs > /tmp/o.$1.$k 2>&1 || true; grep -E "^FAIL|PROBE|^note|rror" /tmp/o.$1.$k | grep -v "no page errors" | sed "s/^/$1.$k /"; done; echo loop $1 done; }
+          loop 0 & loop 100 & wait
