@@ -12,7 +12,7 @@ const {page,ok,must,vis,text,until}=t;
 const shots=join(dirname(fileURLToPath(import.meta.url)),'out','swipe');mkdirSync(shots,{recursive:true});
 // clipboard writes and navigator.share, stubbed before the app loads
 await page.evaluateOnNewDocument(()=>{
-  window.__copied=[];window.__shared=[];
+  window.__copied=[];window.__shared=[];window.__clicks=0;addEventListener('click',()=>window.__clicks++,true);
   Object.defineProperty(Navigator.prototype,'clipboard',{configurable:true,get:()=>({writeText:s=>{window.__copied.push(s);return Promise.resolve();},readText:()=>Promise.resolve(''),read:()=>Promise.resolve([])})});
   navigator.share=d=>{window.__shared.push(d.text);return Promise.resolve();};
 });
@@ -40,6 +40,18 @@ async function openTab(n){
 }
 // a point on the card's right side, so a long swipe stays on screen; left: its left side (the part an open card leaves visible)
 const center=(id,left)=>page.$eval(`.cp-wrap[data-id="${id}"] .cp-text`,(el,left)=>{const r=el.getBoundingClientRect();return {x:left?40:Math.min(r.right-6,innerWidth-24),y:r.top+Math.min(r.height/2,20)};},left);
+// A tap, sure to have been a click. On a loaded runner Chrome now and then drops a synthesized tap: the page gets the
+// pointerdown and pointerup (on the right element) but no click, so nothing happens (GitHub, 2026-12-06: Copy, Share and
+// plain taps failed about once in 50 runs). The click is the first thing the page sees of a tap, before the app's own
+// handlers, so a missing one means nothing was delivered and a second tap cannot act twice; tap again, up to four times.
+async function tap(x,y){
+  for(let n=0;n<4;n++){
+    const before=await page.evaluate(()=>window.__clicks);
+    await page.touchscreen.tap(x,y);
+    if(await page.waitForFunction(b=>window.__clicks>b,{timeout:1000},before).then(()=>true,()=>false)) return;
+    console.log(`note: tap ${n+1} at ${Math.round(x)},${Math.round(y)} gave no click`);
+  }
+}
 // a touch drag from the card's middle by dx, dy in 8 steps; hold keeps the finger down
 async function drag(id,dx,dy=0,hold=false){
   await still();const c=await center(id);await page.touchscreen.touchStart(c.x,c.y);
@@ -52,6 +64,17 @@ const sideways=()=>page.evaluate(()=>document.documentElement.scrollWidth<=inner
 const closeSheet=async()=>{await page.keyboard.press('Escape');await until(()=>document.querySelector('#entryBox').classList.contains('hidden'));await sleep(400);};
 // a touch scroll can fling on after the finger lifts, and a tap during the fling only stops it: wait for the page to rest
 const still=async()=>{let y=-1;for(let n=0;n<40;n++){const z=await page.evaluate(()=>scrollY);if(z===y)return;y=z;await sleep(150);}};
+// Swipe a card open and tap one of its actions. The card slides for 0.2 s, and on a slow machine that can run past the
+// pause after the drag, so wait until the button is what a finger at its centre would hit (the card has slid clear and
+// its actions are visible), then tap.
+async function tapAct(id,act){
+  await drag(id,-150);await still();
+  const sel=`.cp-wrap[data-id="${id}"] .cp-act.${act}`;
+  await until(sel=>{const b=document.querySelector(sel),r=b.getBoundingClientRect(),e=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return b.closest('.cp-wrap').classList.contains('open')&&e===b&&getComputedStyle(b).visibility==='visible';},sel);
+  const r=await page.$eval(sel,b=>{const r=b.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};});
+  await tap(r.x,r.y);
+}
+const tapStats=async()=>{const r=await page.$eval('#cpStats',b=>{const r=b.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};});await tap(r.x,r.y);};
 const cards=()=>page.$$eval('#cpList .cp-card',els=>els.map(e=>e.dataset.id).join());
 
 await t.run(async()=>{
@@ -69,7 +92,7 @@ await t.run(async()=>{
   ok('the card did not open the sheet',!(await vis('#entryBox')));
   await t.shot('swipe-ignored');
   // tapping the open card closes it
-  const c1=await center('s1',true);await page.touchscreen.tap(c1.x,c1.y);await sleep(350);
+  const c1=await center('s1',true);await tap(c1.x,c1.y);await sleep(350);
   ok('a tap on the open card closes it, without opening the sheet',!(await isOpen('s1'))&&(await shift('s1'))===0&&!(await vis('#entryBox')));
 
   // a short swipe springs back
@@ -79,7 +102,7 @@ await t.run(async()=>{
   // another card closes the open one
   await drag('s1',-150);await drag('s2',-150);
   ok('swiping another card closes the first',!(await isOpen('s1'))&&await isOpen('s2'));
-  const c3=await center('s3');await page.touchscreen.touchStart(c3.x,c3.y);await page.touchscreen.touchEnd();await sleep(350);
+  const c3=await center('s3');await tap(c3.x,c3.y);await sleep(350);
   ok('a tap elsewhere closes the open card (and opens that card)',!(await isOpen('s2')));
   await closeSheet();
 
@@ -90,21 +113,21 @@ await t.run(async()=>{
   await page.evaluate(()=>scrollTo(0,0));await still();
 
   // a tap still opens
-  const c2=await center('s2');await page.touchscreen.tap(c2.x,c2.y);
+  const c2=await center('s2');await tap(c2.x,c2.y);
   ok('a tap opens the entry sheet',await until(()=>!document.querySelector('#entryBox').classList.contains('hidden')));
   await closeSheet();
 
   // Copy
-  await drag('s2',-150);await still();await page.tap('.cp-wrap[data-id="s2"] .cp-act.copy');
+  await tapAct('s2','copy');
   await until(()=>window.__copied.length&&document.querySelector('#toast').textContent.includes('Copied'));
   const cp=JSON.stringify(await page.evaluate(()=>__copied)),open2=await isOpen('s2');
   ok('Copy puts the entry text on the clipboard, says Copied and closes',cp==='["Second note"]'&&!open2,cp+' '+open2);
-  await sleep(350);if(await isOpen('s2')) await page.touchscreen.tap(40,(await center('s2',true)).y);
-  await drag('s2',-150);await still();await page.tap('.cp-wrap[data-id="s2"] .cp-act.share');await until(()=>window.__shared.length);
+  await sleep(350);if(await isOpen('s2')) await tap(40,(await center('s2',true)).y);
+  await tapAct('s2','share');await until(()=>window.__shared.length);
   ok('Share hands the text to navigator.share',JSON.stringify(await page.evaluate(()=>__shared))==='["Second note"]'&&!(await isOpen('s2')));
 
   // the button Delete
-  await drag('s3',-150);await still();await page.tap('.cp-wrap[data-id="s3"] .cp-act.del');await until(()=>!document.querySelector('.cp-card[data-id="s3"]'));
+  await tapAct('s3','del');await until(()=>!document.querySelector('.cp-card[data-id="s3"]'));
   ok('Delete moves it to the Trash with Undo',!(await stored()).s3&&(await text('#toast')).replace(/\s+/g,' ').includes('Moved to Trash')&&(await text('#toast')).includes('Undo'));
   await page.click('#toast button');await until(()=>document.querySelector('.cp-card[data-id="s3"]'));
   ok('Undo brings it back',!!(await stored()).s3);
@@ -122,7 +145,7 @@ await t.run(async()=>{
     await sleep(200);await drag('s1',-150,0,false);
     await page.screenshot({path:join(shots,`swiped-${look}-${dark?'night':'day'}.png`)});
     ok(`${look} ${dark?'night':'day'}: swiped, no sideways scroll`,await isOpen('s1')&&await sideways());
-    await page.tap('#cpStats');await sleep(300);
+    await tapStats();await sleep(300);
   }
   await page.evaluate(()=>{document.documentElement.dataset.theme='light';document.documentElement.setAttribute('data-look','leather');});
 
@@ -130,7 +153,7 @@ await t.run(async()=>{
   await page.setViewport({width:320,height:700,deviceScaleFactor:2,hasTouch:true,isMobile:true});await sleep(300);
   await drag('s1',-150);
   ok('at 320 px a swiped card does not scroll the page sideways',await isOpen('s1')&&await sideways());
-  await page.tap('#cpStats');await sleep(300);
+  await tapStats();await sleep(300);
   await page.setViewport({width:375,height:700,deviceScaleFactor:2,hasTouch:true,isMobile:true});await sleep(300);
   await drag('s1',-300);await until(()=>!document.querySelector('.cp-card[data-id="s1"]'));
   ok('at 375 px a long swipe deletes and the page stays put',!(await stored()).s1&&await sideways());
