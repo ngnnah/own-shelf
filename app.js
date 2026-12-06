@@ -130,7 +130,10 @@ const hasMarks=m=>m.hl>0||m.bm>0;
 let STBASE={hl:[],bm:[]},stReset=false,stRead=0;
 const stBase=st=>({hl:(st.hl||[]).map(x=>x.id),bm:(st.bm||[]).map(x=>x.id)});
 const stFields=st=>Object.fromEntries(['pos','maxP','readMs','done','opened','finished','shelf'].filter(k=>st[k]!==undefined).map(k=>[k,st[k]]));
-const SAVING=new Map(); // book id → its save under way; opening the book waits for it
+const SAVING=new Map(); // book id → its save under way
+// A read of a book's state waits for that book's save under way (the one that began as the book was left), so the shelf, the
+// search, the Notebook and opening the book see what was just changed. The save's own read (stored:true) doesn't wait.
+function inOrder(store){const get=store.get;store.get=async(k,o)=>{const p=!(o&&o.stored)&&k.startsWith('state:')&&SAVING.get(k.slice(6));if(p) await p;return get.call(store,k,o);};}
 function applyMerged(m,was){
   const ids=l=>new Set((l||[]).map(x=>x.id)),had=ids(was.hl),now=ids(m.hl),hbm=ids(was.bm),nbm=ids(m.bm);
   const pids=[...(m.hl||[]).filter(h=>!had.has(h.id)),...(was.hl||[]).filter(h=>!now.has(h.id))].flatMap(h=>(h.segs||[]).map(s=>s.pid));
@@ -143,7 +146,7 @@ const touchMeta=(doc,st)=>{const m=metaFor(doc,st);META=META.filter(x=>x.id!==m.
 async function saveMeta(){ if(!DOC) return; await DB.put('meta:'+DOC.id,touchMeta(DOC,ST)); }
 async function saveBook(doc,st,now){
   const id=doc.id,db=DB,cloud=db.kind==='cloud',base=STBASE,reset=stReset,live=()=>DOC===doc&&ST===st;
-  stReset=false;st.hl=HL;touchMeta(doc,st);   // no await before this: the caller may clear DOC and HL next
+  stReset=false;st.hl=HL;const m0=JSON.stringify(touchMeta(doc,st));   // no await before this: the caller may clear DOC and HL next
   const hl0=st.hl,bm0=st.bm;
   let stored=null,unknown=false;
   if(!cloud||now||Date.now()-stRead>=2500){
@@ -164,7 +167,7 @@ async function saveBook(doc,st,now){
   if(live()) STBASE=stBase(st);
   await db.put('state:'+id,st);
   const m=touchMeta(doc,st);await db.put('meta:'+id,m);
-  if(!live()&&!$('#shelf').classList.contains('hidden')) renderShelf(); // a merge after leaving can change the counts
+  if(!live()&&JSON.stringify(m)!==m0&&!$('#shelf').classList.contains('hidden')) renderShelf(); // a merge after leaving changed the counts
 }
 // The save runs on the book open now. now: right away (leaving, hiding), else after a short pause. A save under way for the
 // book is in SAVING; openBook waits for it.
@@ -992,7 +995,6 @@ async function openBook(id,opts){
   $('#busy').classList.remove('hidden');
   const d=await DB.get('doc:'+id);
   if(!d){$('#busy').classList.add('hidden');toast("Couldn't find that text");return;}
-  if(SAVING.has(id)) await SAVING.get(id); // the book just left is still being saved
   resetFind(id);
   const st=(await DB.get('state:'+id))||{hl:[],pos:0,maxP:0,done:[]}; // read first: the save timers expect DOC and ST together
   const sm=META.find(x=>x.id===id);if(sm) st.shelf=sm.shelf||''; // a move just before opening may not be in the state yet
@@ -3813,7 +3815,7 @@ async function loadFirebase(){
 }
 async function start(store){
   unwatch();syFlush();if(DB) await DB.flush();
-  DB=store;await DB.open();DOC=null;ST=null;HL=[];
+  DB=store;await DB.open();inOrder(DB);DOC=null;ST=null;HL=[];
   // first shelf: wait briefly for the server when the offline cache is empty (a new device)
   META=await new Promise(res=>{let first=true,t=null;
     const settle=l=>{if(first){first=false;clearTimeout(t);res(l);}};

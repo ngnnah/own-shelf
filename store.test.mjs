@@ -442,6 +442,11 @@ const errs=[];
   const F3=fakeFirestore();F3.fs.getDoc=()=>new Promise(()=>{});threw=false;
   try{await makeCloud(F3.fs,{},'u1').get('state:x',{stored:true,ms:30});}catch(e){threw=true;}
   ok('stored read: no answer in time is unknown (throws)',threw);
+  const F5=fakeFirestore();F5.docs.set('users/u1/state/x',{hl:[{id:'s'}],pos:1});let opts=null;const sd=F5.fs.setDoc;F5.fs.setDoc=(r,v,o)=>{opts=o;return sd(r,v);};
+  const C5=makeCloud(F5.fs,{},'u1',{delay:10000});await C5.putFields('state:x',{pos:9});
+  ok('putFields: writes the fields as a merge, not the whole document',opts&&opts.merge===true);
+  await C5.put('state:y',{hl:[],pos:1});await C5.putFields('state:y',{pos:7});await C5.flush();
+  ok('putFields: joins this device\'s queued whole write',F5.docs.get('users/u1/state/y').pos===7);
 }
 
 ok('no write errors',errs.length===0);
