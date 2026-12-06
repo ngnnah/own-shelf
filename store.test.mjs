@@ -90,6 +90,24 @@ const errs=[];
   ok('restore: merges missing highlights by id',r3.merged===1&&r3.highlights===1&&st.hl.length===3&&st.hl.find(h=>h.id==='h1').note==='mine');
   ok('restore: updates the shelf entry count',(await Cb.get('meta:x')).hl===3&&r3.added===1);
 
+  // bookmarks ride in the book's state: restored with a new book, merged by id and place into one already there
+  const bm=(id,pid)=>({id,pid,at:1});
+  const A2=makeLocal();await A2.open();const bk=book('z',[]);bk.state.bm=[bm('m1','b0'),bm('m2','b5'),{id:'bad'}];
+  await A2.put('doc:z',bk.doc);await A2.put('state:z',bk.state);await A2.put('meta:z',metaFor(bk.doc,bk.state));
+  const bm1=JSON.parse(JSON.stringify(await exportShelf(A2)));
+  const B2=makeLocal();await B2.open();
+  const q1=await importShelf(B2,bm1,[],metaFor);
+  ok('restore: a new book brings its bookmarks',q1.added===1&&(await B2.get('state:z')).bm.length===2);
+  const C2=makeLocal();await C2.open();const mine=book('z',[]);mine.state.bm=[bm('m9','b0')];
+  await C2.put('doc:z',mine.doc);await C2.put('state:z',mine.state);await C2.put('meta:z',metaFor(mine.doc,mine.state));
+  const q2=await importShelf(C2,bm1,await C2.all('meta:'),metaFor);const s2=await C2.get('state:z');
+  ok('restore: merges missing bookmarks by id and place, skipping malformed ones',q2.bookmarks===1&&s2.bm.map(x=>x.id).join()==='m9,m2');
+  const q3=await importShelf(C2,bm1,await C2.all('meta:'),metaFor);
+  ok('restore: bookmarks twice add nothing',q3.bookmarks===0&&(await C2.get('state:z')).bm.length===2);
+  const D2=makeLocal();await D2.open();
+  const q4=await importShelf(D2,backup,[],metaFor);
+  ok('restore: an old backup without bookmarks still restores',q4.added===2&&q4.bookmarks===0&&(await D2.get('state:x')).bm===undefined);
+
   let e1='';try{await importShelf(B,{books:[]},[],metaFor);}catch(e){e1=e.message;}
   let e2='';try{await importShelf(B,{app:'upwind',version:2,books:[]},[],metaFor);}catch(e){e2=e.message;}
   ok('restore: rejects other files and newer versions',e1==='not_backup'&&e2==='newer_version');

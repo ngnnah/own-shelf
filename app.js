@@ -1036,7 +1036,7 @@ function tocItems(){
 function renderToc(){
   const done=ST.finished?DOC.sections.length:ST.done.length;
   $('#tocSub').textContent=`${done} of ${DOC.sections.length} sections done · ${Math.round((ST.maxP||0)*100)}% read`;
-  $('#tocList').innerHTML=`<ol class="tocl">${tocItems()}</ol>`;
+  $('#tocList').innerHTML=bmGroup()+`<ol class="tocl">${tocItems()}</ol>`;
   const c=$('#tocList').querySelector(`[data-go="${curSec}"]`);if(c){c.classList.add('cur');c.scrollIntoView({block:'nearest'});}
 }
 function goSec(i){closeDrawers();const el=document.getElementById('sec-'+i);if(el) el.scrollIntoView();}
@@ -1044,6 +1044,58 @@ document.addEventListener('click',e=>{
   const g=e.target.closest('[data-go]');if(g&&DOC){e.preventDefault();goSec(+g.dataset.go);return;}
   const gh=e.target.closest('[data-goh]');if(gh){closeDrawers();const el=document.getElementById('h-'+gh.dataset.goh);if(el)el.scrollIntoView();return;}
   if(e.target.closest('[data-gonotes]')){closeDrawers();$('#notes').scrollIntoView();}
+});
+/* Bookmarks: several named places in a book, kept in its state (ST.bm: [{id, pid, at}], pid the paragraph at the top of the
+   screen when it was added, at the time). Listed at the top of Contents in reading order, with a notch for each on the
+   scrubber and the rail. Removing one sends it to the Trash (kind 'bookmark'); a backup carries them in the book's state. */
+const bmList=()=>ST.bm||(ST.bm=[]);
+const bmEl=pid=>document.querySelector(`#col .hp[data-pid="${pid}"]`);
+const bmTop=()=>parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop)||90;
+// the paragraph at the top of the screen: the first whose bottom clears the bar by a line
+function topBlock(){
+  const y=bmTop()+24;
+  return [...document.querySelectorAll('#col .hp[data-pid]')].find(e=>!e.closest('.fn-card')&&e.getBoundingClientRect().bottom>y)||null;
+}
+const bmPlace=b=>{const e=bmEl(b.pid);return e?Math.min(1,Math.max(0,(e.getBoundingClientRect().top+scrollY-bmTop())/Math.max(1,document.documentElement.scrollHeight-innerHeight))):0;};
+const bmSorted=()=>[...bmList()].filter(b=>blockIndex[b.pid]).sort((a,z)=>((order[a.pid]??1e9)-(order[z.pid]??1e9))||(a.at-z.at));
+const bmWords=pid=>{const w=((blockIndex[pid]&&blockIndex[pid].text)||'').trim().split(/\s+/).filter(Boolean);return w.slice(0,8).join(' ')+(w.length>8?'…':'');};
+const bmSec=pid=>{const i=secOf[pid];return i===-1?'Notes':i!=null&&DOC.sections[i]?(DOC.sections.length>1?`${i+1}. `:'')+DOC.sections[i].title:'';};
+function bmGroup(){
+  const l=bmSorted();if(!l.length) return '';
+  return `<section class="bmg" aria-label="Bookmarks"><h3 class="bmh">Bookmarks</h3><ul class="bml">${l.map(b=>`<li class="bmr"><button type="button" class="bmgo" data-bmgo="${esc(b.id)}"><span class="bms">${esc(bmSec(b.pid))}</span><span class="bmp">${Math.round(bmPlace(b)*100)}%</span><span class="bmw">${esc(bmWords(b.pid))}</span></button><button type="button" class="bmx" data-bmx="${esc(b.id)}" aria-label="Remove bookmark: ${esc(bmWords(b.pid))}">×</button></li>`).join('')}</ul></section>`;
+}
+// notches on the scrubber (under 1180 px) and the rail (from 1180 px); both are always drawn, CSS shows one
+function layoutBm(){
+  if(!DOC) return;
+  const l=bmSorted().map(b=>bmPlace(b));
+  hbar.querySelector('.bmks').innerHTML=l.map(p=>`<b style="--t:${p.toFixed(4)}"></b>`).join('');
+  $('#rbm').innerHTML=l.map(p=>`<b style="top:${(p*100).toFixed(2)}%"></b>`).join('');
+}
+function bmRefresh(){layoutBm();if($('#toc').classList.contains('open')) renderToc();}
+function bmAdd(){
+  if(!DOC||!ST) return;
+  const e=topBlock();if(!e) return;
+  const pid=e.dataset.pid;
+  if(bmList().some(b=>b.pid===pid)){toast('Already bookmarked');return;}
+  const b={id:'b'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),pid,at:Date.now()};
+  bmList().push(b);saveState();bmRefresh();
+  toast('Bookmarked',{label:'Undo',run:()=>{ST.bm=bmList().filter(x=>x.id!==b.id);saveState();bmRefresh();}});
+}
+function bmGo(id){
+  const b=bmList().find(x=>x.id===id),e=b&&bmEl(b.pid);
+  if(!e){closeDrawers();toast('Can’t find that place');return;}
+  const back=scrollY;closeDrawers();e.scrollIntoView();
+  toast('Jumped to a bookmark',{label:'Back',run:()=>{window.scrollTo(0,back);onScroll();}});
+}
+function bmRemove(id){
+  const b=bmList().find(x=>x.id===id);if(!b) return;
+  const e=toTrash('bookmark',{bookId:DOC.id,title:DOC.title,bm:b,quote:bmWords(b.pid)});
+  ST.bm=bmList().filter(x=>x.id!==id);saveState();bmRefresh();movedToTrash(e);
+}
+$('#bmAdd').onclick=bmAdd;
+$('#tocList').addEventListener('click',e=>{
+  const g=e.target.closest('[data-bmgo]'),x=e.target.closest('[data-bmx]');
+  if(g) bmGo(g.dataset.bmgo); else if(x) bmRemove(x.dataset.bmx);
 });
 // A book counts as finished when the end is on screen AND you've spent real time reading it: at least 30% of its
 // estimated reading time (20 s minimum). Time only accrues while the page is visible and you've scrolled, tapped,
@@ -1078,6 +1130,7 @@ function layoutRail(){
   // the scrubber's section marks, thinned so two are never closer than 10 px on a phone's track
   let last=-1;const tw=Math.max(1,innerWidth-44);
   hbar.querySelector('.ticks').innerHTML=legPos.map(l=>{const p=Math.min(1,l.y/total);if(p<=0||(p-last)*tw<10) return '';last=p;return `<i style="--t:${p.toFixed(4)}" data-t="${p.toFixed(4)}"></i>`;}).join('');
+  layoutBm();
 }
 const secAt=y=>{let i=0;legPos.forEach(l=>{if(y>=l.y-5)i=l.i;});return i;}; // the section at scroll position y
 function onScroll(){
@@ -1299,6 +1352,7 @@ addEventListener('scroll',()=>{if(tool.classList.contains('hidden')||coarse)retu
 document.addEventListener('keydown',e=>{
   if(e.key==='Escape'){hideTool();closeDrawers();saveNote();saveEntry();$('#lightbox').classList.add('hidden');document.querySelectorAll('.modal:not(.hidden)').forEach(dismiss);return;}
   if(e.target.matches('textarea,input,[contenteditable]'))return;
+  if(e.key==='b'&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&DOC&&!$('#reader').classList.contains('hidden')&&!document.querySelector('.modal:not(.hidden)')){e.preventDefault();bmAdd();return;}
   if(/^[1-9]$/.test(e.key)&&PICKS[+e.key-1]&&(pendingSegs||picPid&&!editing)&&!tool.classList.contains('hidden')){
     const c=PICKS[+e.key-1][0];if(pendingSegs){addHighlight(pendingSegs,c);getSelection().removeAllRanges();}else addPic(picPid,c);hideTool();}
 });
@@ -3112,8 +3166,9 @@ $('#restoreFile').onchange=async e=>{
     cpStale=true;
     closeModal('#setM');renderShelf();
     const n=(k,one,many=one+'s')=>`${k} ${k===1?one:many}`,parts=[];
-    if(r.added||r.merged) parts.push(n(r.added,'book'));
+    if(r.added) parts.push(n(r.added,'book')); // a merge into books already here adds none
     if(r.highlights) parts.push(n(r.highlights,'highlight'));
+    if(r.bookmarks) parts.push(n(r.bookmarks,'bookmark'));
     if(r.words) parts.push(n(r.words,'word'));
     if(r.entries) parts.push(n(r.entries,'entry','entries'));
     if(newShelves) parts.push(n(newShelves,'shelf','shelves')); // one deleted since the backup is back on the list
@@ -3207,6 +3262,7 @@ function untrashPlates(){const ids=new Set(plates().map(p=>p.id));DB.all('trash:
 //   {id, kind:'book', deletedAt, bookId, title, meta, hl, notes}       only meta: was deleted; doc: and state: stay
 //   {id, kind:'highlights', deletedAt, bookId, title, items, quote}    items: the full highlight objects
 //   {id, kind:'note', deletedAt, bookId, title, hlId, text, quote, color}
+//   {id, kind:'bookmark', deletedAt, bookId, title, bm, quote}        bm: {id, pid, at} as it was in the state's bm list
 //   {id, kind:'word', deletedAt, title, word}                         word: the whole word (title is its term), or a
 //                                                                     fact card (title is its book's)
 //   {id, kind:'entry', deletedAt, title, entry}                       entry: the whole commonplace entry; title is its first line
@@ -3248,6 +3304,12 @@ async function restoreEntry(e){
   const id=e.bookId,open=!!(DOC&&DOC.id===id);
   const doc=open?DOC:await DB.get('doc:'+id);
   if(!doc) return 'Can’t restore: the book was deleted for good.';
+  if(e.kind==='bookmark'){
+    const st=open?ST:(await DB.get('state:'+id))||{hl:[],pos:0,maxP:0,done:[]},l=st.bm=st.bm||[];
+    if(!l.some(x=>x.id===e.bm.id||x.pid===e.bm.pid)) l.push(e.bm); // one at that place already: it stays
+    if(open){saveState();bmRefresh();} else DB.put('state:'+id,st);
+    DB.del('trash:'+e.id);return '';
+  }
   if(e.kind==='book'){
     if(!META.some(m=>m.id===id)){const m=metaFor(doc,(await DB.get('state:'+id))||{});META=META.filter(x=>x.id!==id).concat(m);DB.put('meta:'+id,m);}
   } else {
@@ -3311,6 +3373,8 @@ function trashRow(e){
   } else if(e.kind==='shelf'){
     const n=META.filter(m=>m.shelf===e.shelf.id).length,k=(e.books||[]).length;what='Shelf';stripe='var(--plank)';
     body=`<p class="tr-meta">${n?plural(n,'book'):k?`${plural(k,'book')} deleted with it`:'No books'}</p>`;
+  } else if(e.kind==='bookmark'){
+    what='Bookmark';stripe='var(--buoy)';body=`<p class="q">${esc(e.quote)}</p>`;
   } else if(e.kind==='highlights'){
     const n=e.items.length;what=n===1?'Highlight':`${n} highlights`;stripe=`var(--${esc(e.items[0].color)}S)`;
     body=`<p class="q">${esc(e.quote)}</p>`;
