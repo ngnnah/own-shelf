@@ -1,6 +1,7 @@
 // The scrubber: under 1180 px, where the rail of sections isn't shown, the bookmark under the reader's bar is a handle
 // on a 30 px track with a diamond per section. Dragging it (a finger or a mouse) moves through the whole text, with
-// "N. Section · 42%" under it while held; a tap on the track jumps there; the reading position is saved after a jump.
+// "N. Section · 42%" under it while held; a tap on the track jumps there, all the way to either end within 24 px of it;
+// the reading position is saved after a jump.
 // The arrow keys move by a section, Home and End to either end, with an aria label and value. The track sits below
 // the top 47 px and keeps 14 px inert at each side; Focus mode folds it back to the progress line; the drawers cover
 // it. There is no handle at the right edge any more, on any screen size, and at 1280 px, where the rail shows, the
@@ -124,6 +125,13 @@ await t.run(async()=>{
   const at20=await Y();
   await page.touchscreen.tap(8,g.trk.y);await frame();
   ok('a tap in the 14 px at the edge does nothing',Math.abs((await Y())-at20)<=1);
+  // near either end: all the way
+  g=await geo();await page.touchscreen.tap(xAt(g,1)-20,g.trk.y);await frame();
+  ok('a tap 20 px from the right end goes all the way to the end',(await Y())===(await end()));
+  g=await geo();await page.touchscreen.tap(xAt(g,0)+20,g.trk.y);await frame();
+  ok('a tap 20 px from the left end goes all the way to the top',(await Y())===0);
+  g=await geo();await page.touchscreen.tap(xAt(g,0)+40,g.trk.y);await frame();
+  ok('…while a tap 40 px in still goes where it lands',(await Y())>0&&Math.abs((await Y())/(await end())-40/(g.trk.w-16))<.02);
 
   /* ---------- 4. the mouse ---------- */
   g=await geo();
