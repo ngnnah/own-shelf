@@ -28,6 +28,7 @@ Select text to open the toolbar.
 - **Word.** Select a word to save it with its sentence and see its meaning.
 - **Listen.** Tap Listen in the reader bar to hear the page read aloud. Pause and Resume sit in the same place.
 - **Search** inside a book from the reader bar.
+- **Bookmarks.** Open **Contents** and tap **Bookmark this page** (on a keyboard, press `b`) to mark the paragraph at the top of the screen. Your bookmarks are listed above the sections, in reading order, with the section, the place as a percentage and the first words; tap one to jump there, and **Back** in the toast returns. A small notch for each shows on the scrubber or the side rail. **×** moves one to the Trash, where Restore puts it back. You can also select any text and tap the ribbon button in the toolbar to bookmark that paragraph (tap it again, filled in, to remove it). A small ribbon in the margin marks each bookmarked paragraph.
 - **Move through a long text.** On a phone or a narrow window, the red bookmark under the reader bar is a handle: drag it left or right, or tap anywhere along its track, and the section and the percentage show as you go. A diamond marks each section. In Focus mode it folds back to a thin line. On a wide screen, the line of sections on the left does this job.
 - **Next and Previous.** A novel split into chapters on one shelf (titles like "Love Unseen · 2. The Letter") reads in number order: the end of each chapter links to the one before and after, and a small ‹ › line under the title shows where you are.
 

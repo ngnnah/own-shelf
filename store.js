@@ -219,6 +219,10 @@ export async function movePlates(db, set) {
   await db.put('settings:app', next);
   return next;
 }
+// A book's bookmarks (state.bm: [{id, pid, at}]) in a backup: well-formed ones only; those whose id or place is already
+// there are left out, so restoring twice, or over a book with its own, never doubles one.
+const validBookmarks = l => (Array.isArray(l) ? l : []).filter(x => x && typeof x.id === 'string' && x.id && typeof x.pid === 'string' && x.pid && Number.isFinite(x.at));
+const newBookmarks = (have, l) => l.filter(x => !(have || []).some(y => y.id === x.id || y.pid === x.pid));
 export async function exportShelf(db, metas, shelves, studyLog, bookplates) {
   metas = metas || await db.all('meta:');
   const books = [];
@@ -242,7 +246,7 @@ export async function importShelf(db, data, existing, metaFor, shelves = []) {
   if (!data || data.app !== 'upwind' || !Array.isArray(data.books)) throw new Error('not_backup');
   if (data.version > 1) throw new Error('newer_version');
   const have = new Set(existing.map(m => m.id));
-  const res = { added: 0, merged: 0, highlights: 0, metas: [], words: 0, entries: 0 };
+  const res = { added: 0, merged: 0, highlights: 0, bookmarks: 0, metas: [], words: 0, entries: 0 };
   if (Array.isArray(data.shelves) || data.studyLog || Array.isArray(data.bookplates)) {
     const set = (await db.get('settings:app')) || {}, mine = Array.isArray(set.shelves);
     let plateList = null;
@@ -274,26 +278,31 @@ export async function importShelf(db, data, existing, metaFor, shelves = []) {
       if (stored) {
         doc = stored; state = { ...kept, hl: kept.hl || [] };
         const ids = new Set(state.hl.map(h => h.id)), extra = ((b.state && b.state.hl) || []).filter(h => h && h.id && !ids.has(h.id));
-        if (extra.length) { state.hl = state.hl.concat(extra); await db.put('state:' + id, state); }
+        const moreBm = newBookmarks(state.bm, validBookmarks(b.state && b.state.bm));
+        if (extra.length) state.hl = state.hl.concat(extra);
+        if (moreBm.length) state.bm = (state.bm || []).concat(moreBm);
+        if (extra.length || moreBm.length) await db.put('state:' + id, state);
       } else {
         doc = { ...b.doc, id }; state = { hl: [], pos: 0, maxP: 0, done: [], ...(b.state || {}) };
+        if (state.bm) state.bm = validBookmarks(state.bm);
         await db.put('doc:' + id, doc); await db.put('state:' + id, state);
       }
       const meta = metaFor(doc, state); await db.put('meta:' + id, meta);
       have.add(id); res.metas.push(meta); res.added++;
       continue;
     }
-    const incoming = (b.state && b.state.hl) || [];
-    if (!incoming.length) continue;
+    const incoming = (b.state && b.state.hl) || [], marks = validBookmarks(b.state && b.state.bm);
+    if (!incoming.length && !marks.length) continue;
     const state = (await db.get('state:' + id)) || { hl: [], pos: 0, maxP: 0, done: [] };
     const ids = new Set((state.hl || []).map(h => h.id));
-    const extra = incoming.filter(h => h && h.id && !ids.has(h.id));
-    if (!extra.length) continue;
+    const extra = incoming.filter(h => h && h.id && !ids.has(h.id)), moreBm = newBookmarks(state.bm, marks);
+    if (!extra.length && !moreBm.length) continue;
     state.hl = (state.hl || []).concat(extra);
+    if (moreBm.length) state.bm = (state.bm || []).concat(moreBm);
     const doc = await db.get('doc:' + id); if (!doc) continue;
     await db.put('state:' + id, state);
     const meta = metaFor(doc, state); await db.put('meta:' + id, meta);
-    res.metas.push(meta); res.merged++; res.highlights += extra.length;
+    res.metas.push(meta); res.merged++; res.highlights += extra.length; res.bookmarks += moreBm.length;
   }
   // words: add missing ones; for words already saved, add examples they don't have (same book, block and place), a
   // missing meaning, and missing synonyms, antonyms and dictionary examples (mergeExtras); the rest stays.
