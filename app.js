@@ -352,7 +352,44 @@ $('#shelf').addEventListener('keydown',e=>{if(e.key==='Enter'){const r=e.target.
 $('#segGroup').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(prefs.view==='grid'&&b.dataset.g!=='shelf') prefs.view='shelves';prefs.group=b.dataset.g;if(prefs.view==='list'){prefs.sort=prefs.group;prefs.dir=['author','title','shelf'].includes(prefs.group)?1:-1;}savePrefs();applyPrefs();renderShelf();};
 $('#segView').onclick=e=>{const b=e.target.closest('button');if(!b)return;prefs.view=b.dataset.v;savePrefs();applyPrefs();renderShelf();};
 // typing waits for a pause (the text search runs over every book); clearing shows the shelf at once
-$('#q').oninput=()=>{clearTimeout(LIB.t);if($('#q').value.trim()){LIB.t=setTimeout(renderShelf,200);return;}LIB.ix.forEach((x,id)=>{if(x.err) LIB.ix.delete(id);});renderShelf();};
+// Leaving a search: a search pushes one history entry (marked own:'search'; typing on changes nothing), so Back or an edge
+// swipe clears the box instead of leaving the app. A book opened from the results stacks on that entry, so Back from the
+// book returns to the results and one more Back clears them. SRCH.y is the scroll from before the search.
+const SRCH={on:false,y:0};
+function syncClear(){$('#qClear').classList.toggle('hidden',!$('#q').value);}
+function searchEnded(){ // the box is empty again: drop its history entry, if we are still on it
+  if(!SRCH.on) return;SRCH.on=false;
+  if(history.state&&history.state.own==='search') history.back();
+}
+function clearSearch(){
+  const had=!!$('#q').value;$('#q').value='';syncClear();clearTimeout(LIB.t);
+  searchEnded();LIB.ix.forEach((x,id)=>{if(x.err) LIB.ix.delete(id);});
+  if(had){renderShelf();scrollTo(0,SRCH.y);}
+}
+$('#q').oninput=()=>{clearTimeout(LIB.t);syncClear();
+  if($('#q').value.trim()){
+    if(!SRCH.on){SRCH.on=true;SRCH.y=scrollY;history.pushState({own:'search'},'',location.href);}
+    LIB.t=setTimeout(renderShelf,200);return;}
+  searchEnded();LIB.ix.forEach((x,id)=>{if(x.err) LIB.ix.delete(id);});renderShelf();};
+$('#q').addEventListener('keydown',e=>{if(e.key==='Escape'&&$('#q').value){e.preventDefault();e.stopPropagation();clearSearch();}});
+// A finger ends the search: the box blurs, so the iPhone keyboard drops and the shelf shows. A mouse keeps the focus to type again.
+$('#qClear').onclick=e=>{clearSearch();if(e.pointerType==='touch'||matchMedia('(pointer: coarse)').matches) $('#q').blur(); else $('#q').focus({preventScroll:true});};
+// The brand goes home: no search, the whole shelf (a shelf's own page included), the top of the page.
+$('#brandHome').onclick=e=>{
+  if(e.button||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey) return; // a middle or modified click opens the link itself
+  e.preventDefault();
+  const had=!!$('#q').value,was=shelfOnly;
+  $('#q').value='';syncClear();clearTimeout(LIB.t);LIB.ix.forEach((x,id)=>{if(x.err) LIB.ix.delete(id);});
+  shelfOnly=null;
+  if(SRCH.on){SRCH.on=false;history.replaceState(null,'',appUrl());} // the search's entry becomes the home entry
+  else if(was) history.pushState({},'',appUrl());
+  if(had||was) renderShelf();
+  window.scrollTo(0,0);$('#q').blur();
+};
+// a reload starts with an empty box (autocomplete=off covers Chrome; a page restored from the back-forward cache is cleared too)
+$('#q').value='';syncClear();
+if(history.state&&history.state.own==='search') history.replaceState(null,'',location.href);
+addEventListener('pageshow',e=>{if(e.persisted){$('#q').value='';syncClear();SRCH.on=false;}});
 $('#addBtn').onclick=()=>resumeImport();
 
 /* ================= shelves: moving books, managing the list ================= */
@@ -3834,10 +3871,13 @@ async function applyRoute(){
   if(DOC) await goShelf(true); else if(onShelf()) renderShelf();
 }
 // Back or Forward with a dialog open closes it first (as Escape does: Details saves), then moves.
-addEventListener('popstate',()=>{
+addEventListener('popstate',async()=>{
   if(!DB) return;
   document.querySelectorAll('.modal:not(.hidden)').forEach(dismiss);
-  applyRoute();
+  const left=SRCH.on&&!(history.state&&history.state.own==='search'); // Back from the results: the box clears
+  if(left){SRCH.on=false;$('#q').value='';syncClear();}
+  await applyRoute();
+  if(left&&onShelf()) scrollTo(0,SRCH.y);
 });
 
 /* ================= keep changes when the tab is hidden or closed ================= */
