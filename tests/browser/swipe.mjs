@@ -78,7 +78,8 @@ async function tapAct(id,act){
   await until(sel=>{const b=document.querySelector(sel),r=b.getBoundingClientRect(),e=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return b.closest('.cp-wrap').classList.contains('open')&&e===b&&getComputedStyle(b).visibility==='visible';},sel);
   await tapSel(sel);
 }
-const tapStats=()=>tapSel('#cpStats');
+// the stats line above the list: a tap there closes an open card at its pointerdown (it takes no click)
+const tapStats=()=>page.tap('#cpStats');
 const cards=()=>page.$$eval('#cpList .cp-card',els=>els.map(e=>e.dataset.id).join());
 
 await t.run(async()=>{
