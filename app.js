@@ -1846,10 +1846,13 @@ $('#expBook').onclick=()=>openExport('book');
 let FIND={book:null,q:'',hits:[],idx:null,t:0}; // hits: [{pid,s,e}] as offsets into each block's text
 const FOLD=new Map();
 // Lower case, no accents, đ→d, straight quotes, plain spaces. a[k]..z[k] is the original span of folded char k.
+function foldCh(ch){let f=FOLD.get(ch);if(f===undefined){f=ch.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d').replace(/[‘’]/g,"'").replace(/[“”]/g,'"').replace(/\s/g,' ');FOLD.set(ch,f);}return f;}
+// fold(s).t alone, without the offset maps: the index folds every paragraph of every book and needs only the text
+const foldT=s=>s.replace(/[^\x00-\x7f]/gu,foldCh).toLowerCase().replace(/\s/g,' ');
 function fold(s){
   let t='',i=0;const a=[],z=[];
   for(const ch of s){
-    let f=FOLD.get(ch);if(f===undefined){f=ch.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d').replace(/[‘’]/g,"'").replace(/[“”]/g,'"').replace(/\s/g,' ');FOLD.set(ch,f);}
+    const f=foldCh(ch);
     if(!f&&z.length) z[z.length-1]=i+ch.length; // a dropped combining mark belongs to the letter before it
     for(let k=0;k<f.length;k++){a.push(i);z.push(i+ch.length);}
     t+=f;i+=ch.length;
@@ -1920,12 +1923,24 @@ $('#findList').onclick=e=>{const b=e.target.closest('[data-i]');if(b) openHit(+b
 // which open it at that place and mark it, as a hit of the in-book search does (a note's opens at its highlight). One
 // list replaces the shelf in every view while the box holds words; clearing it brings the shelf back as it was. Words
 // of one letter match titles and authors only.
-// The text comes from an index kept in memory for the session and filled on the first search, through the store:
-// each book's doc (cache-first in Firestore, so a book costs server reads only the first time this device reads it)
-// and, for a book with highlights, its reading state (one read, for the notes). A book is read again when its shelf
-// entry's words, sections, highlights or last opening change (libSig), and dropped when it leaves the shelf.
-const LIB={db:null,ix:new Map(),wip:new Set(),t:0,draw:0,html:''};
-const libSig=m=>[m.words,m.secs,m.hl,m.opened].join('|');
+// The text comes from an index filled on the first search, through the store: each book's doc (cache-first in
+// Firestore, so a book costs server reads only the first time this device reads it) and, for a book with highlights,
+// its reading state (one read, for the notes), LIB_PAR books at a time. The folded index is kept on this device too
+// (LIX, an IndexedDB database of its own, per account), so the next session loads it in one read and reads only the
+// books that changed. A book is read again when its shelf entry's words, sections or highlights change (libSig: opening
+// a book changes no text), and dropped when it leaves the shelf.
+const LIB_PAR=8,LIX_V=1;
+const LIB={db:null,ix:new Map(),wip:new Set(),ready:false,t:0,draw:0,html:''};
+const libSig=m=>[m.words,m.secs,m.hl].join('|');
+// The device copy: key "<account>|<book id>", value the index entry. Any failure (no IndexedDB, private mode, a full
+// disk) leaves the search working from the store alone.
+const LIX={p:null};
+const lixDb=()=>LIX.p||(LIX.p=new Promise(res=>{try{const r=indexedDB.open('own-shelf-libix',1);r.onupgradeneeded=()=>r.result.createObjectStore('ix');r.onsuccess=()=>res(r.result);r.onerror=r.onblocked=()=>res(null);}catch(e){res(null);}}));
+const lixNs=()=>DB.kind==='cloud'?'c'+DB.uid:'local';
+const lixDo=async(mode,f)=>{const d=await lixDb();if(!d) return null;return new Promise(res=>{try{const q=f(d.transaction('ix',mode).objectStore('ix'));q.onsuccess=()=>res(q.result);q.onerror=()=>res(null);}catch(e){res(null);}});};
+const lixLoad=ns=>lixDo('readonly',st=>st.getAll(IDBKeyRange.bound(ns+'|',ns+'|\uffff'))).then(l=>(l||[]).filter(x=>x&&x.v===LIX_V));
+const lixPut=(ns,x)=>lixDo('readwrite',st=>st.put(x,ns+'|'+x.id));
+const lixDel=(ns,id)=>lixDo('readwrite',st=>st.delete(ns+'|'+id));
 const libTodo=()=>META.filter(m=>{const x=LIB.ix.get(m.id);return !x||x.sig!==libSig(m);});
 // A book's searchable parts: its blocks in reading order (with the section the in-book search shows), then its notes,
 // each folded once into f, joined by newlines (no word holds one); at[i] is where part i starts in f.
@@ -1934,18 +1949,23 @@ async function libRead(m){
   const parts=[],S=(d&&d.sections)||[];
   for(const b of (d&&d.blocks)||[]) if(b.text) parts.push({pid:b.id,text:b.text,sec:b.sec===-1?'Notes':S.length>1&&S[b.sec]?`${b.sec+1}. ${S[b.sec].title}`:''});
   for(const h of (st&&st.hl)||[]) if(h.note) parts.push({hl:h.id,text:h.note,sec:'Your note'});
-  let f='';const at=parts.map(p=>{const i=f.length;f+=fold(p.text).t+'\n';return i;});
-  return {sig:libSig(m),f,at,parts};
+  let f='';const at=parts.map(p=>{const i=f.length;f+=foldT(p.text)+'\n';return i;});
+  return {v:LIX_V,id:m.id,sig:libSig(m),f,at,parts};
 }
-// Reads the books missing from the index or changed, three at a time, and redraws the results as each comes in. A book
-// that can't be read (offline, never cached) counts as empty until the box is cleared, then is tried again.
+// Loads the device copy once (title and author matches show meanwhile), then reads the books missing from the index or
+// changed, LIB_PAR at a time, and redraws the results as each comes in. A book that can't be read (offline, never
+// cached) counts as empty until the box is cleared, then is tried again.
 function libFill(){
-  if(LIB.db!==DB){LIB.db=DB;LIB.ix=new Map();LIB.wip=new Set();} // another account, or local mode
-  const ids=new Set(META.map(m=>m.id)),db=DB;LIB.ix.forEach((x,id)=>{if(!ids.has(id)) LIB.ix.delete(id);});
+  if(LIB.db!==DB){ // another account, or local mode
+    LIB.db=DB;LIB.ix=new Map();LIB.wip=new Set();LIB.ready=false;
+    const db=DB;lixLoad(lixNs()).then(l=>{if(LIB.db!==db) return;l.forEach(x=>LIB.ix.set(x.id,x));LIB.ready=true;libFill();libSoon();});
+  }
+  if(!LIB.ready) return;
+  const ids=new Set(META.map(m=>m.id)),db=DB;LIB.ix.forEach((x,id)=>{if(!ids.has(id)){LIB.ix.delete(id);lixDel(lixNs(),id);}});
   for(const m of libTodo()){
-    if(LIB.wip.size>=3) break;if(LIB.wip.has(m.id)) continue;
+    if(LIB.wip.size>=LIB_PAR) break;if(LIB.wip.has(m.id)) continue;
     LIB.wip.add(m.id);
-    libRead(m).catch(()=>({sig:libSig(m),f:'',at:[],parts:[],err:1})).then(x=>{if(LIB.db!==db) return;LIB.wip.delete(m.id);LIB.ix.set(m.id,x);libFill();libSoon();});
+    libRead(m).catch(()=>({id:m.id,sig:libSig(m),f:'',at:[],parts:[],err:1})).then(x=>{if(LIB.db!==db) return;LIB.wip.delete(m.id);LIB.ix.set(m.id,x);if(!x.err) lixPut(lixNs(),x);libFill();libSoon();});
   }
 }
 function libSoon(){if(!LIB.draw) LIB.draw=setTimeout(()=>{LIB.draw=0;if(onShelf()&&$('#q').value.trim()) libRender();},150);}
