@@ -120,13 +120,17 @@ function bmCounts(){
     const s=await DB.get('state:'+m.id);m.bm=((s||{}).bm||[]).length;await DB.put('meta:'+m.id,m);})));
 }
 const hasMarks=m=>m.hl>0||m.bm>0;
-async function saveMeta(){ if(!DOC) return; const m=metaFor(DOC,ST); META=META.filter(x=>x.id!==m.id).concat(m); await DB.put('meta:'+m.id,m); }
-// Reading state is written whole, so before each write the open book's copy is merged with the latest stored one (mergeState,
+// Reading state is written whole, so before each write a book's copy is merged with the latest stored one (mergeState,
 // store.js): what another device or tab added or removed since this one last read or wrote the state is kept. STBASE holds the
 // ids of hl and bm as last read or written. In the cloud the read is the server copy, at most one per 2.5 s (the store's own
-// write delay), and a save as the page hides waits at most 1.2 s for it. The merge itself is synchronous with the write.
+// write delay); a save on leaving or hiding waits at most 1.2 s for it. The merge itself is synchronous with the write.
+// When the server's copy can't be read, the plain fields (place, progress, shelf) are still written, as a field merge the
+// SDK queues offline (putFields), and the lists wait: held and retried, or written whole only on leaving or hiding.
+// A save keeps the book it began with (doc, st): leaving the book doesn't wait for it, the shelf shows first.
 let STBASE={hl:[],bm:[]},stReset=false,stRead=0;
 const stBase=st=>({hl:(st.hl||[]).map(x=>x.id),bm:(st.bm||[]).map(x=>x.id)});
+const stFields=st=>Object.fromEntries(['pos','maxP','readMs','done','opened','finished','shelf'].filter(k=>st[k]!==undefined).map(k=>[k,st[k]]));
+const SAVING=new Map(); // book id → its save under way; opening the book waits for it
 function applyMerged(m,was){
   const ids=l=>new Set((l||[]).map(x=>x.id)),had=ids(was.hl),now=ids(m.hl),hbm=ids(was.bm),nbm=ids(m.bm);
   const pids=[...(m.hl||[]).filter(h=>!had.has(h.id)),...(was.hl||[]).filter(h=>!now.has(h.id))].flatMap(h=>(h.segs||[]).map(s=>s.pid));
@@ -135,23 +139,38 @@ function applyMerged(m,was){
   if(pids.length||m.hl.length!==was.hl.length){rerender(pids);updateCount();if($('#drawer').classList.contains('open')) renderDrawer();}
   if(bmChanged) bmRefresh();
 }
-const stChanged=()=>{const b=stBase(ST),ne=(x,y)=>x.length!==y.length||x.some(i=>!y.includes(i));return ne(b.hl,STBASE.hl)||ne(b.bm,STBASE.bm);};
-let stT;function saveState(now){clearTimeout(stT);const f=async()=>{
-  if(!DOC)return;const id=DOC.id,cloud=DB.kind==='cloud';
+const touchMeta=(doc,st)=>{const m=metaFor(doc,st);META=META.filter(x=>x.id!==m.id).concat(m);return m;};
+async function saveMeta(){ if(!DOC) return; await DB.put('meta:'+DOC.id,touchMeta(DOC,ST)); }
+async function saveBook(doc,st,now){
+  const id=doc.id,db=DB,cloud=db.kind==='cloud',base=STBASE,reset=stReset,live=()=>DOC===doc&&ST===st;
+  stReset=false;st.hl=HL;touchMeta(doc,st);   // no await before this: the caller may clear DOC and HL next
+  const hl0=st.hl,bm0=st.bm;
   let stored=null,unknown=false;
   if(!cloud||now||Date.now()-stRead>=2500){
     stRead=Date.now();
-    try{stored=await (now&&cloud?Promise.race([DB.get('state:'+id,{stored:true}),new Promise((_,r)=>setTimeout(()=>r(new Error('slow')),1200))]):DB.get('state:'+id,{stored:true}));}catch(e){unknown=true;}
+    try{stored=await (now&&cloud?Promise.race([db.get('state:'+id,{stored:true}),new Promise((_,r)=>setTimeout(()=>r(new Error('slow')),1200))]):db.get('state:'+id,{stored:true}));}catch(e){unknown=true;}
   }
-  if(!DOC||DOC.id!==id)return; // left the book while reading
-  ST.hl=HL; // from here to the write nothing awaits, so the merge sees the copy it writes
-  if(unknown){ // the server's copy couldn't be read: writing would risk erasing what another device added
-    if(!now){stT=setTimeout(f,15000);return;} // hold and try again
-    if(!stChanged()) return; // leaving or hiding: only unsynced bookmarks or highlights are worth that risk
-  } else if(stored){const was={hl:HL,bm:ST.bm};applyMerged(mergeState(STBASE,ST,stored,{reset:stReset}),was);}
-  stReset=false;STBASE=stBase(ST);
-  await DB.put('state:'+id,ST);await saveMeta();};
-  if(now) return f(); stT=setTimeout(f,500);}
+  if(db!==DB) return; // signed out meanwhile
+  if(live()) st.hl=HL; // from here to the write nothing awaits, so the merge sees the copy it writes
+  const listsChanged=()=>{const b=stBase(st),ne=(x,y)=>x.length!==y.length||x.some(i=>!y.includes(i));return ne(b.hl,base.hl)||ne(b.bm,base.bm);};
+  if(unknown){ // the server's copy couldn't be read: writing the lists whole could erase what another device added
+    await db.putFields('state:'+id,stFields(st));
+    if(!listsChanged()) {await db.put('meta:'+id,touchMeta(doc,st));return;}
+    if(!now){setTimeout(()=>{if(live()) saveBook(doc,st,false);},15000);await db.put('meta:'+id,touchMeta(doc,st));return;} // hold the lists, try again
+  } else if(stored){
+    const m=mergeState(base,st,stored,{reset});
+    if(live()) applyMerged(m,{hl:hl0,bm:bm0}); else Object.assign(st,m);
+  }
+  if(live()) STBASE=stBase(st);
+  await db.put('state:'+id,st);
+  const m=touchMeta(doc,st);await db.put('meta:'+id,m);
+  if(!live()&&!$('#shelf').classList.contains('hidden')) renderShelf(); // a merge after leaving can change the counts
+}
+// The save runs on the book open now. now: right away (leaving, hiding), else after a short pause. A save under way for the
+// book is in SAVING; openBook waits for it.
+let stT;function saveState(now){clearTimeout(stT);
+  const run=()=>{if(!DOC)return;const id=DOC.id,p=saveBook(DOC,ST,now).catch(e=>console.warn('Saving state',e)).finally(()=>{if(SAVING.get(id)===p)SAVING.delete(id);});SAVING.set(id,p);return p;};
+  if(now) return run(); stT=setTimeout(run,500);}
 // The open book's state document, watched in the cloud: what another device writes is merged in as it arrives, so a bookmark
 // made on the laptop shows on the phone with the chapter open. The store's ids become the base (what it holds).
 let stUnwatch=()=>{};
@@ -185,7 +204,7 @@ const shelfUrl=()=>appUrl(shelfOnly&&'shelf',shelfOnly);
 const fullUrl=(k,id)=>location.origin+appUrl(k,id);
 async function goShelf(keepUrl){
   saveCards(); // an open note box or word card is saved, as by a tap outside
-  if(DOC){ST.pos=scrollY;await saveState(true);}
+  if(DOC){ST.pos=scrollY;saveState(true);}   // the save goes on behind the shelf (saveBook)
   resetFind();
   stUnwatch();DOC=null;ST=null;HL=[];show('shelf');ls.set('last',null);renderShelf();
   const sb=shelfBack;shelfBack=null;window.scrollTo(0,sb&&shelfOnly&&sb.id===shelfOnly?sb.y:0); // back from a book to a shelf page: where it was left
@@ -936,6 +955,7 @@ async function openBook(id,opts){
   $('#busy').classList.remove('hidden');
   const d=await DB.get('doc:'+id);
   if(!d){$('#busy').classList.add('hidden');toast("Couldn't find that text");return;}
+  if(SAVING.has(id)) await SAVING.get(id); // the book just left is still being saved
   resetFind(id);
   const st=(await DB.get('state:'+id))||{hl:[],pos:0,maxP:0,done:[]}; // read first: the save timers expect DOC and ST together
   const sm=META.find(x=>x.id===id);if(sm) st.shelf=sm.shelf||''; // a move just before opening may not be in the state yet

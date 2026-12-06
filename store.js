@@ -31,6 +31,8 @@ export function makeLocal({ onError = () => {} } = {}) {
       try { return await req(tx('readonly').getAll(IDBKeyRange.bound(prefix, prefix + '￿'))); } catch (e) { return []; }
     },
     watchMeta(cb) { api.all('meta:').then(list => cb(list, false)); return () => {}; },
+    // the plain fields of a state, merged into the stored one (a field merge in the cloud)
+    async putFields(k, fields) { api.put(k, { ...((await api.get(k)) || {}), ...fields }); },
     watchState() { return () => {}; },   // tabs in one browser merge when they save (mergeState)
     async flush() {}
   };
@@ -191,6 +193,13 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500 } = {}
         pending.forEach((job, key) => { if (key.startsWith('meta:')) { const i = list.findIndex(m => m.id === job.v.id); if (i >= 0) list[i] = job.v; else list.push(job.v); } });
         cb(list, s.metadata.fromCache);
       }, onErr);
+    },
+    // Writes only these fields of a document, leaving the rest as stored: Firestore queues it offline and applies it later
+    // without touching what other devices wrote. Coalesced into this device's queued whole write of the key, if any.
+    async putFields(k, fields) {
+      const [kind, id] = split(k), p = pathFor(kind, id); if (!p) return;
+      if (pending.has(k)) { Object.assign(pending.get(k).v, plain(fields)); return; }
+      fs.setDoc(ref(...p), plain(fields), { merge: true }).catch(onError);
     },
     // live reading state of one book: cb(state) when another device writes it (not for this device's own writes or the cache)
     watchState(id, cb, onErr = onError) {

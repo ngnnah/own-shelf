@@ -11,7 +11,7 @@ import {start,enterLocalMode,addMarkdown,sleep} from './lib.mjs';
 
 // The Firebase SDK, faked as libsearch.mjs does, but shared by two pages: the server's documents live in localStorage (one
 // origin, so both pages see them), a write in one page reaches the other's onSnapshot through the storage event,
-// window.__reads counts server reads (getDoc) and window.__writes the state documents written. window.__rtt delays a server read by that many ms (a slow network); window.__offline makes the
+// window.__reads counts server reads (getDoc) and window.__writes the state documents written whole (a {merge:true} write of some fields isn't counted). window.__rtt delays a server read by that many ms (a slow network); window.__offline makes the
 // server unreachable: getDoc answers from the cache (metadata.fromCache) and snapshots stop.
 const FAKE={
   app:'export const initializeApp=c=>({options:c});',
@@ -32,7 +32,7 @@ const notify=()=>{if(window.__offline) return;setTimeout(()=>subs.forEach(s=>s.c
 addEventListener('storage',e=>{if(e.key==='__fs'){refresh();notify();}});
 export const initializeFirestore=()=>({}),getFirestore=()=>({}),persistentLocalCache=()=>({}),persistentMultipleTabManager=()=>({});
 export const doc=(db,...p)=>({path:p.join('/')}),collection=(db,...p)=>({path:p.join('/')});
-export async function setDoc(r,v){refresh();if(r.path.includes('/state/'))window.__writes++;docs.set(r.path,structuredClone(v));save();notify();}
+export async function setDoc(r,v,o){refresh();if(r.path.includes('/state/')&&!(o&&o.merge))window.__writes++;docs.set(r.path,o&&o.merge?{...(docs.get(r.path)||{}),...structuredClone(v)}:structuredClone(v));save();notify();}
 export async function deleteDoc(r){refresh();docs.delete(r.path);save();notify();}
 export async function getDoc(r){refresh();window.__reads++;if(window.__rtt) await new Promise(x=>setTimeout(x,window.__rtt));return snap(r.path);}
 export async function getDocFromCache(r){refresh();return snap(r.path);}
@@ -152,7 +152,7 @@ await t.run(async()=>{
   const w0=await CA.evaluate(()=>window.__writes);
   await nudge(CA);await sleep(6000);
   st=await server();
-  ok('cloud: with the server unreachable A holds its save: no state written, B\'s third bookmark intact ('+counts(st)+')',(await CA.evaluate(()=>window.__writes))===w0&&(st.bm||[]).length===3);
+  ok('cloud: with the server unreachable A holds the lists: no whole state written, B\'s third bookmark intact ('+counts(st)+')',(await CA.evaluate(()=>window.__writes))===w0&&(st.bm||[]).length===3);
   await CA.evaluate(()=>{window.__offline=false;});
   const r0=await CA.evaluate(()=>window.__reads);
   await nudge(CA);await sleep(3500);
@@ -184,7 +184,7 @@ await t.run(async()=>{
   // offline: A scrolls and leaves; B has added a bookmark meanwhile. A's place is stored, B's marks survive
   await CA.evaluate(()=>{window.__offline=true;});
   await bookmark(CB,3,6);await serverWait(s=>(s.bm||[]).length===3);
-  await scrollTo(CA,3,8);
+  await CA.bringToFront();await scrollTo(CA,3,8);
   const y=await CA.evaluate(()=>scrollY);
   await CA.click('#bHome');await CA.waitForSelector('#shelf:not(.hidden)');await sleep(2500);
   st=await server();
