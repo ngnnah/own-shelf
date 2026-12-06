@@ -108,8 +108,18 @@ function applyPrefs(){
 applyPrefs();
 function metaFor(doc,st){
   return {id:doc.id,title:doc.title,author:doc.author||'',written:doc.written||'',writtenSort:doc.writtenSort||'',source:doc.source||'',added:doc.added,
-    color:doc.color,shelf:st.shelf||'',words:doc.words,secs:doc.sections.length,opened:st.opened||0,progress:st.finished?1:Math.min(1,st.maxP||0),finished:!!st.finished,hl:(st.hl||[]).length};
+    color:doc.color,shelf:st.shelf||'',words:doc.words,secs:doc.sections.length,opened:st.opened||0,progress:st.finished?1:Math.min(1,st.maxP||0),finished:!!st.finished,hl:(st.hl||[]).length,bm:(st.bm||[]).length};
 }
+// A meta from before bookmarks has no bm: read that book's state once, count, and write the meta back, so each book pays once.
+// Called before anything that finds books by m.hl>0||m.bm>0 (the Notebook, the export and its checklist).
+let bmCounting=null;
+function bmCounts(){
+  const old=META.filter(m=>m.bm===undefined&&!(DOC&&DOC.id===m.id));
+  if(!old.length) return bmCounting||Promise.resolve();
+  return bmCounting=(bmCounting||Promise.resolve()).then(()=>Promise.all(old.filter(m=>m.bm===undefined).map(async m=>{
+    const s=await DB.get('state:'+m.id);m.bm=((s||{}).bm||[]).length;await DB.put('meta:'+m.id,m);})));
+}
+const hasMarks=m=>m.hl>0||m.bm>0;
 async function saveMeta(){ if(!DOC) return; const m=metaFor(DOC,ST); META=META.filter(x=>x.id!==m.id).concat(m); await DB.put('meta:'+m.id,m); }
 let stT;function saveState(now){clearTimeout(stT);const f=async()=>{if(!DOC)return;ST.hl=HL;await DB.put('state:'+DOC.id,ST);await saveMeta();};if(now) return f(); stT=setTimeout(f,500);}
 
@@ -1631,20 +1641,20 @@ async function gatherExport(){
   let books=[];
   if(EX.scope==='book'&&DOC) books=[{doc:DOC,hl:HL,bm:ST.bm||[]}];
   else{
-    let ms=[...META].sort((a,b)=>b.added-a.added); // a book with only bookmarks counts too: its state says
+    await bmCounts();
+    let ms=META.filter(hasMarks).sort((a,b)=>b.added-a.added);
     if(EX.scope==='pick') ms=pickGroups().flatMap(g=>g.books).filter(m=>EX.pick.has(m.id));
-    else if(EX.scope==='series'&&DOC){const ids=(seriesOf(DOC.id)||{ids:[DOC.id]}).ids;ms=ids.map(id=>META.find(m=>m.id===id)).filter(m=>m&&(m.hl>0||m.id===DOC.id));}
+    else if(EX.scope==='series'&&DOC){const ids=(seriesOf(DOC.id)||{ids:[DOC.id]}).ids;ms=ids.map(id=>META.find(m=>m.id===id)).filter(m=>m&&(hasMarks(m)||m.id===DOC.id));}
     for(const m of ms){
       if(DOC&&m.id===DOC.id){books.push({doc:DOC,hl:HL,bm:ST.bm||[]});continue;} // the open book's highlights may not be saved yet
-      const s=await DB.get('state:'+m.id);if(!s||!((s.hl||[]).length||(s.bm||[]).length)) continue;
-      const d=await DB.get('doc:'+m.id);if(d) books.push({doc:d,hl:s.hl||[],bm:s.bm||[]});
+      const d=await DB.get('doc:'+m.id),s=await DB.get('state:'+m.id);if(d&&s) books.push({doc:d,hl:s.hl||[],bm:s.bm||[]});
     }
   }
   return books.map(b=>({doc:b.doc,entries:entriesFor(b.doc,b.hl,b.bm).filter(e=>!EX.notesOnly||e.note)})).filter(b=>b.entries.length);
 }
 // The books that have highlights, by shelf in shelf order (Unsorted last), each shelf's books in reading order.
 const pickGroups=()=>[...shelves().map(s=>s.id),''].map(id=>{
-  const parts=shelfParts(id).map(p=>({...p,books:p.books.filter(m=>m.hl>0)})).filter(p=>p.books.length);
+  const parts=shelfParts(id).map(p=>({...p,books:p.books.filter(hasMarks)})).filter(p=>p.books.length);
   return {id,name:shelfName(id),parts,books:parts.flatMap(p=>p.books)};
 }).filter(g=>g.books.length);
 // What the file is called when it holds several books: the series, or else the shelf, when every book is from one.
@@ -1735,6 +1745,7 @@ async function refreshExport(){
 // Scopes: book (the open one), series (the open book's series, in reading order), pick (the checklist; ids tick the
 // books to start with) and shelf (everything). Nothing of the ticks outlives the dialog.
 async function openExport(scope,ids){
+  await bmCounts(); // old shelf entries get their bookmark count first: the checklist lists books by it
   const sr=DOC&&seriesOf(DOC.id);
   if(!DOC&&(scope==='book'||scope==='series')) scope='shelf';
   if(scope==='series'&&!(sr&&sr.series)) scope='book';
@@ -1750,7 +1761,7 @@ async function openExport(scope,ids){
 // scroll and focus.
 function buildPick(){
   // under its series a chapter drops the shared prefix, as Next and Previous do; the box keeps the whole title as its name
-  const book=(m,pre)=>`<label class="xp-book"><input type="checkbox" data-book="${esc(m.id)}" aria-label="${esc(m.title)}"><span>${esc(pre?seqTitle(pre,m.title):m.title)}</span><small>${m.hl}</small></label>`;
+  const book=(m,pre)=>`<label class="xp-book"><input type="checkbox" data-book="${esc(m.id)}" aria-label="${esc(m.title)}"><span>${esc(pre?seqTitle(pre,m.title):m.title)}</span><small>${(m.hl||0)+(m.bm||0)}</small></label>`;
   const head=(cls,attr,name)=>`<label class="${cls}"><input type="checkbox" ${attr}><b>${esc(name)}</b><small></small></label>`;
   $('#expPick').innerHTML=pickGroups().map(g=>`<div class="xp-grp xp-shelf">${head('xp-head',`data-shelf="${esc(g.id)}"`,g.name)}${g.parts.map((p,i)=>p.series?`<div class="xp-grp xp-series">${head('xp-sub',`data-series="${esc(g.id+':'+i)}"`,p.series)}${p.books.map(m=>book(m,p.pre)).join('')}</div>`:p.books.map(m=>book(m)).join('')).join('')}</div>`).join('')||'<p class="sub">No highlights on the shelf yet.</p>';
 }
@@ -2224,9 +2235,8 @@ async function openNotebook(){
   nbTab(prefs.nbTab,true);
   NB.f='all';$('#nbQ').value='';$('#nbStats').innerHTML='';$('#nbCtrl').classList.add('hidden');
   $('#nbList').innerHTML='<div class="empty">Gathering your highlights…</div>';
-  const books=(await Promise.all(META.map(async m=>{ // a book with only bookmarks counts too: its state says, so every state is read, the book only when it has any
-    const s=await DB.get('state:'+m.id);if(!s||!((s.hl||[]).length||(s.bm||[]).length)) return null;
-    const d=await DB.get('doc:'+m.id);return d?{doc:d,hl:s.hl||[],bm:s.bm||[]}:null;}))).filter(Boolean);
+  await bmCounts();if(run!==NB.run) return;
+  const books=(await Promise.all(META.filter(hasMarks).map(async m=>{const [d,s]=await Promise.all([DB.get('doc:'+m.id),DB.get('state:'+m.id)]);return d&&s?{doc:d,hl:s.hl||[],bm:s.bm||[]}:null;}))).filter(Boolean);
   if(run!==NB.run) return;
   sortLoaded(books);
   NB.items=books.flatMap(({doc,hl,bm})=>entriesFor(doc,hl,bm).map(e=>Object.assign(e,{book:doc.id,title:doc.title,hay:nbFold([...(e.bm?[e.full]:e.text),e.pic?picWords(e.pic):'',noteText(e.note),doc.title,doc.author].join(' '))})))
@@ -3414,7 +3424,7 @@ async function restoreEntry(e){
   if(e.kind==='bookmark'){
     const st=open?ST:(await DB.get('state:'+id))||{hl:[],pos:0,maxP:0,done:[]},l=st.bm=st.bm||[];
     if(!l.some(x=>x.id===e.bm.id||x.pid===e.bm.pid)) l.push(e.bm); // one at that place already: it stays
-    if(open){saveState();bmRefresh();} else DB.put('state:'+id,st);
+    if(open){saveState();bmRefresh();} else{DB.put('state:'+id,st);const m=META.find(x=>x.id===id);if(m){m.bm=l.length;DB.put('meta:'+id,m);}}
     DB.del('trash:'+e.id);return '';
   }
   if(e.kind==='book'){

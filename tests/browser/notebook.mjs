@@ -167,5 +167,24 @@ await t.run(async()=>{
   await page.click('#nbList .bmcard');await t.reader();await sleep(400);
   ok('tapping a bookmark opens its book at the paragraph',await page.evaluate(p=>{const e=document.querySelector(`#col .hp[data-pid="${p}"]`),r=e&&e.getBoundingClientRect();return !!e&&r.top>=0&&r.top<200;},target.p));
   await page.$eval('#bHome',e=>e.click());await page.waitForSelector('#shelf:not(.hidden)');
+
+  /* ---------- a shelf entry from before bookmarks (no bm) is counted once, then not read again ---------- */
+  const bid=target.b;
+  const metaBm=()=>page.evaluate(id=>new Promise(res=>{const r=indexedDB.open('upwind',1);r.onsuccess=()=>{const g=r.result.transaction('kv').objectStore('kv').get('meta:'+id);g.onsuccess=()=>{r.result.close();res(g.result.bm);};};}),bid);
+  ok('every shelf entry now carries its bookmark count',(await metaBm())>=1);
+  await page.evaluate(id=>new Promise(res=>{const r=indexedDB.open('upwind',1);r.onsuccess=()=>{const db=r.result,tx=db.transaction('kv','readwrite'),st=tx.objectStore('kv'),g=st.get('meta:'+id);
+    g.onsuccess=()=>{const m=g.result;delete m.bm;st.put(m,'meta:'+id);};tx.oncomplete=()=>{db.close();res();};};}),bid);
+  ok('the entry is stripped, as an old one is',(await metaBm())===undefined);
+  await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('#shelf:not(.hidden)');
+  await page.evaluate(id=>{window.__reads=0;const g=IDBObjectStore.prototype.get;IDBObjectStore.prototype.get=function(k){if(k==='state:'+id) window.__reads++;return g.call(this,k);};},bid);
+  const reads=()=>page.evaluate(()=>window.__reads);
+  await page.click('#nbBtn');await page.waitForSelector('#nbList .bmcard',{timeout:5000});
+  const first=await reads();
+  ok('the Notebook still finds that book\'s bookmarks',(await bmCards())===nbBm);
+  ok('its state was read twice the first time (the count, then the Notebook), and the count is written back',first===2&&(await metaBm())>=1);
+  await page.$eval('#nbBack',e=>e.click());await page.waitForSelector('#shelf:not(.hidden)');
+  await page.click('#nbBtn');await page.waitForSelector('#nbList .bmcard',{timeout:5000});
+  ok('the second time its state is read once, for the list only',(await reads())-first===1);
+  await page.$eval('#nbBack',e=>e.click());await page.waitForSelector('#shelf:not(.hidden)');
   await t.shot('shelf-top');
 });
