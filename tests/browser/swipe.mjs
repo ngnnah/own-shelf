@@ -62,7 +62,10 @@ async function tapAct(id,act){
   const probe=await page.evaluate((sel)=>{const b=document.querySelector(sel),r=b.getBoundingClientRect(),e=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return e===b;},sel);if(!probe)console.log('PROBE not hittable at first look: '+act);
   const hit=await until((sel)=>{const b=document.querySelector(sel),r=b.getBoundingClientRect(),e=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return b.closest('.cp-wrap').classList.contains('open')&&e===b&&getComputedStyle(b).visibility==='visible';},sel);
   if(!hit) console.log('note: '+act+' button not hittable after 5 s');
-  await page.tap(sel);
+  const V=process.env.TAPV||'none';
+  if(V==='sleep') await sleep(300);
+  if(V==='hold'){const r=await page.$eval(sel,b=>{const r=b.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};});await page.touchscreen.touchStart(r.x,r.y);await sleep(80);await page.touchscreen.touchEnd();}
+  else await page.tap(sel);
 }
 const cards=()=>page.$$eval('#cpList .cp-card',els=>els.map(e=>e.dataset.id).join());
 

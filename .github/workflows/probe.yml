@@ -7,8 +7,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        n: [1, 2, 3, 4, 5, 6]
+        n: [1, 2, 3, 4]
+        v: [none, sleep, hold]
     env:
+      TAPV: ${{ matrix.v }}
       CHROME_ARGS: --no-sandbox --disable-dev-shm-usage
     steps:
       - uses: actions/checkout@v4
@@ -22,5 +24,5 @@ jobs:
         env:
           CHROME_PATH: ${{ steps.chrome.outputs.chrome-path }}
         run: |
-          loop(){ for k in $(seq 1 15); do TEST_PORT_OFFSET=$1 node tests/browser/swipe.mjs > /tmp/o.$1.$k 2>&1 || true; grep -E "^FAIL|PROBE|^note|DIAG|rror" /tmp/o.$1.$k | grep -v "no page errors" | sed "s/^/$1.$k /"; done; echo loop $1 done; }
+          loop(){ for k in $(seq 1 20); do TEST_PORT_OFFSET=$1 node tests/browser/swipe.mjs > /tmp/o.$1.$k 2>&1 || true; grep -E "^FAIL|PROBE|^note|DIAG|rror" /tmp/o.$1.$k | grep -v "no page errors" | sed "s/^/$1.$k /"; done; echo loop $1 done; }
           loop 0 & loop 100 & wait
