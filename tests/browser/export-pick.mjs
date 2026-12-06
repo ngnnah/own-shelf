@@ -62,7 +62,7 @@ await t.run(async()=>{
 
   /* the checklist, from the Notebook */
   await openNotebookExport();
-  ok('from the Notebook with no filter: everything, and the choices are Choose books and Whole shelf',await pressed()==='shelf'&&JSON.stringify(await scopeBtns())==='["Choose books","Whole shelf"]'&&!(await vis('#expPick')));
+  ok('from the Notebook with no filter: everything, and the choices are Choose books and All books',await pressed()==='shelf'&&JSON.stringify(await scopeBtns())==='["Choose books","All books"]'&&!(await vis('#expPick')));
   ok('whole shelf with books from several shelves is "My reading notes"',(await headings())[0]==='My reading notes');
   await page.click('#expScope [data-s=pick]');
   ok('Choose books shows the checklist, nothing ticked',await pressed()==='pick'&&await vis('#expPick')&&(await page.$$('#expPick [data-book]:checked')).length===0&&(await sum())==='Tick the books to export.');
@@ -144,7 +144,7 @@ await t.run(async()=>{
   await page.click('#nbBack');await page.waitForSelector('#shelf:not(.hidden)');
   await page.click(`.cover[aria-label^="${P+'2. The Letter'}"]`);await t.reader();
   await t.openDrawer('#bHl','#drawer');await page.click('#expBook');await page.waitForSelector('#expM:not(.hidden)');
-  ok('in a series the reader offers This book, This series, Choose books and Whole shelf',JSON.stringify(await scopeBtns())==='["This book","This series","Choose books","Whole shelf"]'&&await pressed()==='book');
+  ok('in a series the reader offers This book, This series, Choose books and All books',JSON.stringify(await scopeBtns())==='["This book","This series","Choose books","All books"]'&&await pressed()==='book');
   await page.click('#expScope [data-s=series]');await waitSum(/from 4 books/);
   ok('This series: the series\' books in reading order, titled by the series',(await sum())==='4 highlights, 0 with notes, from 4 books.'&&(await headings())[0]==='Notes: Love Unseen'&&JSON.stringify((await headings()).slice(1))===JSON.stringify([P+'1. First Meeting',P+'2. The Letter',P+'10. The Storm','Afterword']));
   await page.click('#expScope [data-s=pick]');await waitSum(/1 highlight,/);
@@ -152,7 +152,7 @@ await t.run(async()=>{
   await closeExport();
   await home();await page.click('.cover[aria-label^="Atlas of Winds"]');await t.reader();
   await t.openDrawer('#bHl','#drawer');await page.click('#expBook');await page.waitForSelector('#expM:not(.hidden)');
-  ok('a book that is in no series gets no This series',JSON.stringify(await scopeBtns())==='["This book","Choose books","Whole shelf"]');
+  ok('a book that is in no series gets no This series',JSON.stringify(await scopeBtns())==='["This book","Choose books","All books"]');
   await closeExport();await closeDrawerSafe();
 
   /* sizes, Looks, day and night */
