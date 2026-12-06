@@ -1,4 +1,4 @@
-// Looks: Settings → Look (Classic, Leather & vellum, Ukiyo-e, Scroll), per device in prefs.look and never synced,
+// Looks: Settings → Look (Classic, Leather & vellum, Ukiyo-e, Scroll; the personal Lotus & peach and Perfume River are in looks-personal.mjs), per device in prefs.look and never synced,
 // Leather & vellum by default; applied at once as data-look on <html>; the Theme button switching day and night
 // within the Look (and the system's scheme when the Theme is automatic); only the chosen Look's heading font and
 // texture files loading; Classic exactly as it was without the Looks' CSS; no SVG filters anywhere in the page's
@@ -64,7 +64,7 @@ await t.run(async()=>{
   ok('first visit: Leather & vellum (LOOK_DEFAULT), before any choice',await look()==='leather'&&!(await prefs()).look);
   await page.click('#setBtn');await page.waitForSelector('#setM:not(.hidden)');
   const opts=await page.$$eval('#sLook .lk',os=>os.map(o=>o.dataset.look+':'+o.querySelector('.lk-name').textContent));
-  ok('Settings → Look lists Classic and the three Looks',opts.join('|')==='classic:Classic|leather:Leather & vellum|ukiyoe:Ukiyo-e|scroll:Scroll');
+  ok('Settings → Look lists Classic, the three Looks and the two personal Looks (looks-personal.mjs)',opts.join('|')==='classic:Classic|leather:Leather & vellum|ukiyoe:Ukiyo-e|scroll:Scroll|lotus:Lotus & peach|river:Perfume River');
   ok('the picker shows the Look on screen',await page.$eval('#sLook .lk[aria-checked=true]',b=>b.dataset.look)==='leather');
   await page.keyboard.press('Escape');await page.waitForSelector('#setM',{hidden:true}).catch(()=>{});
   ok('the Look loads only its own heading font',/IM\+Fell\+English/.test(await fontLinks())&&!/Zen\+Old\+Mincho/.test(await fontLinks()));
@@ -88,7 +88,7 @@ await t.run(async()=>{
   await page.click('#setBtn');await page.waitForSelector('#setM:not(.hidden)');
   const cards=()=>page.$$eval('#sLook .lk',bs=>bs.map(b=>[b.dataset.look,b.getAttribute('aria-checked'),b.tabIndex]));
   const cs=await cards();
-  ok('Settings → Look is a radiogroup of four cards',cs.length===4&&await page.$eval('#sLook',g=>g.getAttribute('role')==='radiogroup'&&!!g.getAttribute('aria-labelledby')));
+  ok('Settings → Look is a radiogroup of six cards',cs.length===6&&await page.$eval('#sLook',g=>g.getAttribute('role')==='radiogroup'&&!!g.getAttribute('aria-labelledby')));
   ok('only the chosen card (Ukiyo-e) is checked, and it is the tab stop',cs.filter(c=>c[1]==='true').map(c=>c[0]).join()==='ukiyoe'&&cs.filter(c=>c[2]===0).map(c=>c[0]).join()==='ukiyoe');
   ok('the chosen card shows its tick',await page.$eval('#sLook .lk[aria-checked=true] .lk-tick',e=>getComputedStyle(e).display!=='none')&&await page.$eval('#sLook .lk[aria-checked=false] .lk-tick',e=>getComputedStyle(e).display==='none'));
   const own=await page.$$eval('#sLook .lk',bs=>Object.fromEntries(bs.map(b=>[b.dataset.look,['.lk-pic','.lk-band','.lk-plank','.lk-t'].map(q=>{const e=b.querySelector(q),c=getComputedStyle(e);return q==='.lk-t'?c.color:c.backgroundColor;})])));
@@ -101,7 +101,7 @@ await t.run(async()=>{
   await page.keyboard.press('ArrowRight');const f1=await foc();
   await page.keyboard.press('ArrowRight');const f2=await foc();
   await page.keyboard.press('ArrowLeft');const f3=await foc();
-  ok('arrow keys move focus between the cards (and wrap), without choosing',f1==='scroll'&&f2==='classic'&&f3==='scroll'&&await look()==='ukiyoe');
+  ok('arrow keys move focus between the cards, without choosing',f1==='scroll'&&f2==='lotus'&&f3==='scroll'&&await look()==='ukiyoe');
   await page.click('#sLook .lk[data-look=classic]');await settle();
   ok('one tap on Classic switches the Look at once, with the card checked',await look()===''&&(await prefs()).look==='classic'&&(await cards()).filter(c=>c[1]==='true').map(c=>c[0]).join()==='classic');
   await reload();

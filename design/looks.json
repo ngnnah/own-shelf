@@ -233,6 +233,67 @@
         "n_gilt": "#B98F45",
         "n_plank": "#3A2416"
       }
+    },
+    {
+      "name": "Lotus & peach",
+      "direction": "lotus",
+      "cfg": {
+        "dir": "lotus",
+        "font": "Cormorant Garamond",
+        "grain": 0.7,
+        "chromeGrain": 0.9,
+        "orn": true,
+        "covers": true,
+        "edging": true,
+        "waves": true,
+        "bokashi": 0.5,
+        "roll": 18,
+        "d_paper": "#EBD7BA",
+        "d_ink": "#2A1B12",
+        "d_accent": "#2F5A3A",
+        "d_mark": "#8E2B22",
+        "d_chrome": "#753322",
+        "d_gilt": "#C49A45",
+        "d_plank": "#4B2C19",
+        "n_paper": "#2A2017",
+        "n_ink": "#F6ECD8",
+        "n_accent": "#A9CBA2",
+        "n_mark": "#E8967E",
+        "n_chrome": "#4A1E14",
+        "n_gilt": "#B98F45",
+        "n_plank": "#3A2416"
+      }
+    },
+    {
+      "name": "Perfume River",
+      "direction": "river",
+      "cfg": {
+        "dir": "river",
+        "font": "EB Garamond",
+        "grain": 0.75,
+        "chromeGrain": 0.45,
+        "orn": true,
+        "covers": true,
+        "edging": true,
+        "waves": true,
+        "bokashi": 0.5,
+        "roll": 18,
+        "d_paper": "#EFDFC6",
+        "d_ink": "#1D2626",
+        "d_accent": "#255650",
+        "d_mark": "#6A3468",
+        "d_chrome": "#D9CDB2",
+        "d_gilt": "#A9843A",
+        "d_plank": "#3E3A30",
+        "n_paper": "#1C2224",
+        "n_ink": "#F3EEE2",
+        "n_accent": "#97C8BD",
+        "n_mark": "#CFA6D4",
+        "n_chrome": "#2B261B",
+        "n_gilt": "#C4A256",
+        "n_plank": "#2E2924",
+        "paperImg": "vellum-river"
+      }
     }
   ]
 }

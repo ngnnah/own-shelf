@@ -8,6 +8,8 @@
 //   --paper-tex     opaque JPEG, the texture laid over that mode's paper colour (it is always the page's bottom layer)
 //   leather grain   opaque JPEG over mid-grey: the Look overlays and soft-lights it, which a grey matches exactly
 //   the rest        WebP with alpha (cwebp): the Look lays them over gradients, normal blending
+// The personal Looks (Lotus & peach, Perfume River) use hand-placed art instead: ornaments in art/ornaments/, image tiles in
+// art/textures/, each at a stable path the CSS names, so a file can be replaced by finer art without a code change.
 // Filter-free SVGs stay SVG: inline when small, else a file (the Ukiyo-e seigaiha waves).
 // A texture used by several Looks or both modes is one file. A rule that doesn't match never fetches its image, so a
 // browser only loads the chosen Look's files, in the current mode.
@@ -103,6 +105,8 @@ for(const {dir,name,modes:{day,night},rules} of looks){
     `@media (prefers-color-scheme:dark){${L}:not([data-theme="light"]){${N}}${L}:not([data-theme="light"]) .book{--leaf:${night.leaf}}}\n`+
     rules+'\n';
 }
+// the lab (in design/) names the personal Looks' art ../art/…; styles.css sits beside art/
+css=css.replaceAll('../art/','art/');
 const old=readFileSync(cssPath,'utf8'),a=old.indexOf(START),b=old.indexOf(END);
 const block=`${START}\n${css}${END}\n`;
 writeFileSync(cssPath,a<0?old.trimEnd()+'\n'+block:old.slice(0,a)+block+old.slice(b+END.length+1));
