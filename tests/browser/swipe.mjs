@@ -43,15 +43,20 @@ const center=(id,left)=>page.$eval(`.cp-wrap[data-id="${id}"] .cp-text`,(el,left
 // A tap, sure to have been a click. On a loaded runner Chrome now and then drops a synthesized tap: the page gets the
 // pointerdown and pointerup (on the right element) but no click, so nothing happens (GitHub, 2026-12-06: Copy, Share and
 // plain taps failed about once in 50 runs). The click is the first thing the page sees of a tap, before the app's own
-// handlers, so a missing one means nothing was delivered and a second tap cannot act twice; tap again, up to four times.
-async function tap(x,y){
+// handlers, so a missing one means nothing was delivered and a second tap cannot act twice: tap again, up to four times.
+// tap(x,y) taps a point; tapSel(sel) taps an element, which gives the page a frame first (puppeteer scrolls it into view),
+// and a freshly revealed button needs that: tapped straight away its tap was dropped most times.
+async function gotClick(before){return page.waitForFunction(b=>window.__clicks>b,{timeout:1000},before).then(()=>true,()=>false);}
+async function tapWith(what,doTap){
   for(let n=0;n<4;n++){
     const before=await page.evaluate(()=>window.__clicks);
-    await page.touchscreen.tap(x,y);
-    if(await page.waitForFunction(b=>window.__clicks>b,{timeout:1000},before).then(()=>true,()=>false)) return;
-    console.log(`note: tap ${n+1} at ${Math.round(x)},${Math.round(y)} gave no click`);
+    await doTap();
+    if(await gotClick(before)) return;
+    console.log(`note: tap ${n+1} on ${what} gave no click`);
   }
 }
+const tap=(x,y)=>tapWith(`${Math.round(x)},${Math.round(y)}`,()=>page.touchscreen.tap(x,y));
+const tapSel=sel=>tapWith(sel,()=>page.tap(sel));
 // a touch drag from the card's middle by dx, dy in 8 steps; hold keeps the finger down
 async function drag(id,dx,dy=0,hold=false){
   await still();const c=await center(id);await page.touchscreen.touchStart(c.x,c.y);
@@ -71,10 +76,9 @@ async function tapAct(id,act){
   await drag(id,-150);await still();
   const sel=`.cp-wrap[data-id="${id}"] .cp-act.${act}`;
   await until(sel=>{const b=document.querySelector(sel),r=b.getBoundingClientRect(),e=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return b.closest('.cp-wrap').classList.contains('open')&&e===b&&getComputedStyle(b).visibility==='visible';},sel);
-  const r=await page.$eval(sel,b=>{const r=b.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};});
-  await tap(r.x,r.y);
+  await tapSel(sel);
 }
-const tapStats=async()=>{const r=await page.$eval('#cpStats',b=>{const r=b.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};});await tap(r.x,r.y);};
+const tapStats=()=>tapSel('#cpStats');
 const cards=()=>page.$$eval('#cpList .cp-card',els=>els.map(e=>e.dataset.id).join());
 
 await t.run(async()=>{
@@ -102,7 +106,7 @@ await t.run(async()=>{
   // another card closes the open one
   await drag('s1',-150);await drag('s2',-150);
   ok('swiping another card closes the first',!(await isOpen('s1'))&&await isOpen('s2'));
-  const c3=await center('s3');await tap(c3.x,c3.y);await sleep(350);
+  const c3=await center('s3');await page.touchscreen.touchStart(c3.x,c3.y);await page.touchscreen.touchEnd();await sleep(350);
   ok('a tap elsewhere closes the open card (and opens that card)',!(await isOpen('s2')));
   await closeSheet();
 
