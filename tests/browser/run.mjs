@@ -101,7 +101,11 @@
 //   libsearch.mjs   the shelf's search box over the whole library: text, titles, authors and notes, accent-folded;
 //                   title and author matches first, then by count; counts and snippets; a snippet opening the book at
 //                   that place, marked; the list in every view, clearing it; a book added, removed or given a note after
-//                   the index was built; 375 and 320 px; signed in (Firestore faked), the server reads it costs
+//                   the index was built; 375 and 320 px; signed in (Firestore faked), the server reads it costs, and that the
+//                   index kept on the device spares a restart them
+//   libsearch-speed.mjs  the same search over a made-up library of 134 books, CPU throttled and server reads slowed: time to
+//                   first and complete results on a new device, in the session and after a restart (printed), and
+//                   the reads and ratios that must hold
 //   pictures.mjs    picture highlights: a tap on a picture gives the toolbar (no Word), a colour marks the whole picture,
 //                   recolour, Note, keys 1–4, Remove and Undo, the viewer; a press that moves isn't a tap (mouse, finger);
 //                   a selection across a picture; the drawer, the Notebook, To sort, Copy all, the export (md, html,
@@ -154,7 +158,7 @@ import {fileURLToPath} from 'node:url';
 import {launch,quit} from './lib.mjs';
 
 const here=dirname(fileURLToPath(import.meta.url));
-const files=['smoke.mjs','notebook.mjs','search.mjs','notefilter.mjs','join.mjs','deletes.mjs','trash.mjs','undo.mjs','length.mjs','finish.mjs','shelf.mjs','shelves.mjs','grid.mjs','kindle.mjs','words.mjs','wordbox.mjs','notesheet.mjs','wordsheet.mjs','fastscroll.mjs','wordcard.mjs','study.mjs','progress.mjs','sort.mjs','migrate.mjs','linkimport.mjs','paste.mjs','setup.mjs','colours.mjs','signin.mjs','dialogs.mjs','overflow.mjs','listen.mjs','looks.mjs','looks-personal.mjs','commonplace.mjs','links.mjs','libsearch.mjs','pictures.mjs','bookplates.mjs','series.mjs','swipe.mjs','trashbin.mjs','export-pick.mjs','contents.mjs','bookmarks.mjs'];
+const files=['smoke.mjs','notebook.mjs','search.mjs','notefilter.mjs','join.mjs','deletes.mjs','trash.mjs','undo.mjs','length.mjs','finish.mjs','shelf.mjs','shelves.mjs','grid.mjs','kindle.mjs','words.mjs','wordbox.mjs','notesheet.mjs','wordsheet.mjs','fastscroll.mjs','wordcard.mjs','study.mjs','progress.mjs','sort.mjs','migrate.mjs','linkimport.mjs','paste.mjs','setup.mjs','colours.mjs','signin.mjs','dialogs.mjs','overflow.mjs','listen.mjs','looks.mjs','looks-personal.mjs','commonplace.mjs','links.mjs','libsearch.mjs','libsearch-speed.mjs','pictures.mjs','bookplates.mjs','series.mjs','swipe.mjs','trashbin.mjs','export-pick.mjs','contents.mjs','bookmarks.mjs'];
 const jobs=Math.max(1,Math.floor(Number(process.env.TEST_JOBS))||4),live=jobs===1;
 const timesFile=join(here,'times.json'); // committed, so GitHub's shards balance too
 let last={};try{last=JSON.parse(readFileSync(timesFile,'utf8'));}catch{}
@@ -171,9 +175,9 @@ const repo=resolve(args[0]||join(here,'..','..'));
 // and from what each file imports. app.js and index.html are the app itself, so they map to everything.
 const sel=(...f)=>f.map(x=>x+'.mjs');
 const covers=[
-  ['app.js','*'],['index.html','*'],['tests/browser/lib.mjs','*'],['tests/browser/run.mjs','*'],
+  ['app.js','*'],['index.html','*'],['tests/browser/lib.mjs','*'],['tests/browser/fakefirebase.mjs',sel('libsearch','libsearch-speed')],['tests/browser/run.mjs','*'],
   ['parse.js',sel('linkimport','kindle','paste','smoke','commonplace')],
-  ['store.js',sel('smoke','trash','shelves','commonplace','migrate','libsearch','bookplates','trashbin')],
+  ['store.js',sel('smoke','trash','shelves','commonplace','migrate','libsearch','libsearch-speed','bookplates','trashbin')],
   ['vocab.js',sel('words','wordcard','wordsheet','study','progress','sort','notesheet','join','undo')],
   ['sw.js',sel('smoke')],['manifest.webmanifest',sel('smoke')],
   ['config.js',sel('setup','signin','paste')],

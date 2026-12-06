@@ -1,0 +1,72 @@
+// The Firebase SDK, faked (shared by libsearch.mjs and libsearch-speed.mjs): signed in as a made-up account; Firestore in memory, with the server's documents and an
+// offline cache (the paths this device has read or written) both kept in localStorage, so a reload is a new session on
+// the same device and clearing the cache is a new device. window.__reads counts server reads as Firestore bills them:
+// one per document returned, one for an empty query. The cache, as the real one, answers getDocFromCache only for
+// paths it holds and getDocsFromCache with those it holds.
+export const FAKE={
+  app:'export const initializeApp=c=>({options:c});',
+  auth:`const user={uid:'u1',email:'reader@example.com',getIdToken:async()=>'test-token'};
+export const getAuth=()=>({currentUser:user});export class GoogleAuthProvider{setCustomParameters(){}}
+export const getRedirectResult=()=>Promise.resolve(null);
+export const onAuthStateChanged=(a,cb)=>{setTimeout(()=>cb(user));return()=>{};};
+export const signInWithPopup=()=>new Promise(()=>{});export const signInWithRedirect=signInWithPopup;export const signOut=()=>Promise.resolve();`,
+  firestore:`const LAT=Number(localStorage.getItem('__lat')||0),CLAT=Number(localStorage.getItem('__clat')||0),wait=ms=>ms?new Promise(r=>setTimeout(r,ms)):0;
+const load=k=>JSON.parse(localStorage.getItem(k)||'null');
+const docs=new Map(Object.entries(load('__fs')||{})),cache=new Set(load('__fc')||[]),subs=[];window.__reads=0;
+const SYN=Number(localStorage.getItem('__synth')||0);
+const save=()=>{if(!SYN) localStorage.setItem('__fs',JSON.stringify(Object.fromEntries(docs)));localStorage.setItem('__fc',JSON.stringify([...cache]));};
+
+// A made-up library of __synth books (the server's documents are built here, not stored: too big for localStorage):
+// most are novel chapters of 2,500 to 4,500 words in one chunk, one in thirty a long book of 150,000 words in two
+// chunks, one in ten has a highlight with a note, one in five holds "ritual" a few times, two have it in the title.
+{
+  let s=1;const rnd=()=>{s=(s*1664525+1013904223)>>>0;return s/4294967296;},pick=a=>a[Math.floor(rnd()*a.length)];
+  const syl=['ka','lo','mi','ren','tu','sa','vel','dor','an','pe','ri','shu','mor','ta','be','ul','fen','gi','nor','ha'];
+  const word=()=>{let w='';for(let i=0,n=1+Math.floor(rnd()*3);i<n;i++) w+=pick(syl);return w;};
+  const para=(n,ritual)=>{const w=[];for(let i=0;i<n;i++) w.push(word());if(ritual) w[Math.floor(rnd()*n)]='ritual';w[0]=w[0][0].toUpperCase()+w[0].slice(1);return w.join(' ')+'.';};
+  for(let i=0;i<SYN;i++){
+    const id='syn'+i,long=i%30===7,words=long?150000:2500+Math.floor(rnd()*2000),nb=Math.ceil(words/80),rit=i%5===1;
+    const blocks=[];for(let j=0;j<nb;j++) blocks.push({id:'p'+j,t:'p',text:para(80,rit&&j%Math.ceil(nb/3)===1),sec:0});
+    const per=long?Math.ceil(nb/2):nb,n=Math.ceil(nb/per),title=i===3||i===90?'The Ritual of '+word():'Book '+word()+' '+i,author=word()+' '+word();
+    docs.set('users/u1/books/'+id,{id,title,author,added:1700000000000+i*1000,words,sections:[{title:'One'}],nChunks:n});
+    for(let c=0;c<n;c++) docs.set('users/u1/books/'+id+'/chunks/'+c,{i:c,blocks:blocks.slice(c*per,(c+1)*per)});
+    const hl=i%10===4;
+    if(hl) docs.set('users/u1/state/'+id,{hl:[{id:'h1',color:'sun',note:'a note on '+word()+(i%20===4?' ritual':''),segs:[{pid:'p0',s:0,e:3}],at:1700000000000}],pos:0,maxP:0,done:[]});
+    docs.set('users/u1/meta/'+id,{id,title,author,written:'',writtenSort:'',source:'',added:1700000000000+i*1000,shelf:'',words,secs:1,opened:0,progress:0,finished:false,hl:hl?1:0});
+  }
+}
+const snap=p=>({id:p.split('/').pop(),ref:{path:p},exists:()=>docs.has(p),data:()=>docs.has(p)?structuredClone(docs.get(p)):undefined});
+const under=p=>[...docs.keys()].filter(k=>k.startsWith(p+'/')&&!k.slice(p.length+1).includes('/'));
+const query=keys=>{const d=keys.map(snap);return {empty:!d.length,docs:d,metadata:{fromCache:false}};};
+const notify=()=>setTimeout(()=>subs.forEach(s=>s.cb(query(under(s.path)))));
+export const initializeFirestore=()=>({}),getFirestore=()=>({}),persistentLocalCache=()=>({}),persistentMultipleTabManager=()=>({});
+export const doc=(db,...p)=>({path:p.join('/')}),collection=(db,...p)=>({path:p.join('/')});
+export async function setDoc(r,v){docs.set(r.path,structuredClone(v));cache.add(r.path);save();notify();}
+export async function deleteDoc(r){docs.delete(r.path);cache.delete(r.path);save();notify();}
+export async function getDoc(r){window.__reads++;await wait(LAT);if(docs.has(r.path)){cache.add(r.path);save();}return snap(r.path);}
+export async function getDocFromCache(r){await wait(CLAT);if(!cache.has(r.path)) throw Object.assign(new Error('Failed to get document from cache.'),{code:'unavailable'});return snap(r.path);}
+export async function getDocs(c){await wait(LAT);const k=under(c.path);window.__reads+=Math.max(1,k.length);k.forEach(p=>cache.add(p));save();return query(k);}
+export async function getDocsFromCache(c){await wait(CLAT);return query(under(c.path).filter(p=>cache.has(p)));}
+export function onSnapshot(c,cb){const s={path:c.path,cb};subs.push(s);setTimeout(()=>cb(query(under(c.path))));return()=>{const i=subs.indexOf(s);if(i>=0)subs.splice(i,1);};}`
+};
+
+export const SDK=/^https:\/\/www\.gstatic\.com\/firebasejs\/[\d.]+\/firebase-(app|auth|firestore)\.js$/;
+// A new page signed in to the fake. how: 'new' (nothing stored), 'device' (same server, empty cache: a new device),
+// 'session' (same server and cache: the next session on this device). o: {synth: books in the made-up library,
+// lat, clat: ms a server read and a cache read take, cpu: CPU throttle rate, dropIx: a session without the search's device copy}. The library search's own index (an
+// IndexedDB database) goes with a new device, as the Firestore cache does.
+export async function cloud(t,how,o={}){
+  await t.page.close();
+  const p=t.page=await t.newPage();
+  await p.setBypassServiceWorker(true);await p.setRequestInterception(true);
+  p.on('request',r=>{const m=r.url().match(SDK);if(m) return r.respond({status:200,contentType:'text/javascript',headers:{'Access-Control-Allow-Origin':'*'},body:FAKE[m[1]]});r.continue();});
+  await p.goto(t.base+'manifest.webmanifest');
+  await p.evaluate(async(how,o)=>{
+    if(how==='new') localStorage.clear();if(how==='device') localStorage.removeItem('__fc');
+    if(how!=='session'||o.dropIx) await new Promise(r=>{const q=indexedDB.deleteDatabase('own-shelf-libix');q.onsuccess=q.onerror=q.onblocked=()=>r();});
+    for(const [k,v] of [['__synth',o.synth],['__lat',o.lat],['__clat',o.clat]]) v?localStorage.setItem(k,v):localStorage.removeItem(k);
+  },how,o);
+  if(o.cpu) await p.emulateCPUThrottling(o.cpu);
+  await p.goto(t.base,{waitUntil:'networkidle0'});await p.waitForSelector('#shelf:not(.hidden)');
+  return p;
+}
