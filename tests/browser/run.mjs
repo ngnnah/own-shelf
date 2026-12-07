@@ -22,8 +22,8 @@
 //                   Details, new, rename, move and delete, search, the List view's Shelf column, a backup round trip;
 //                   collapsing shelves (one, all, kept per device, dropping on a collapsed one); dragging a shelf by its name
 //   grid.mjs        the Grid view (kept per device): Unsorted's tray over a tile per shelf, covers dragged onto tiles by
-//                   mouse and finger (one write each to the shelf entry and the state), a tile's shelf in the tray and
-//                   back, a tap opening a book, search as in the Shelves view, an empty Unsorted, 320 to 1280 px
+//                   mouse and finger (one write each to the shelf entry and the state), a tile opening its shelf's page
+//                   and Back, a tap opening a book, search as in the Shelves view, an empty Unsorted, 320 to 1280 px
 //   kindle.mjs      Kindle notebook exports: review step, highlights and notes, merging, several files at once, the notebook cover
 //   words.mjs       vocabulary: Word in the toolbar, the word card and its looked-up meaning (dictionaries mocked), the
 //                   underline in the text, the Notebook's Words tab (search, book filter, open at the word), the Trash

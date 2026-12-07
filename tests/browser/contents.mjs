@@ -90,8 +90,8 @@ await t.run(async()=>{
   ok('Shelves: each shelf in reading order, two novels each kept together at its first book\'s place',(await ids('#shelfBody .shelf-row[data-shelf="fantasy"] .cover'))===FANT&&(await ids('#shelfBody .shelf-row[data-shelf="history"] .cover'))===HIST);
   ok('Shelves: a shelf with no series stays newest added first, and Unsorted too',(await ids('#shelfBody .shelf-row[data-shelf="travel"] .cover'))==='t2|t1'&&(await ids('#shelfBody .shelf-row[data-shelf=""] .cover'))==='u1');
   await setPrefs({view:'grid'});await visit('');
-  await page.click('#shelfBody .g-tile[data-tile="fantasy"]');await until(()=>document.querySelector('#shelfBody .g-tray').dataset.pick==='fantasy');
-  ok('Grid: the tray shows a shelf in reading order',(await ids('#shelfBody .g-tray .cover'))===FANT);
+  await page.click('#shelfBody .g-tile[data-tile="fantasy"]');await until(()=>location.search==='?shelf=fantasy'&&!!document.querySelector('#shelfBody .so-top'));
+  ok('Grid: a tile opens its shelf’s page, on Contents (it has a series)',(await hero())==='Fantasy'&&(await mode())==='contents');
   await setPrefs({view:'list',sort:'shelf',dir:1});await visit('');
   ok('List, by shelf: each shelf\'s rows in reading order',(await page.$$eval('#shelfBody tr[data-open]',r=>r.map(x=>x.dataset.open).filter(id=>/^(il|l\d+|af|p\d|a\d)$/.test(id)).join('|')))===HIST+'|'+FANT);
   await setPrefs({view:'shelves',sort:'added',dir:-1,shelfPage:'covers'});
