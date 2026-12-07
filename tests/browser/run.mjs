@@ -111,6 +111,11 @@
 //                   a selection across a picture; the drawer, the Notebook, To sort, Copy all, the export (md, html,
 //                   txt), the Trash, a backup round trip, reload; screenshots (Leather & vellum, Classic, 390 and 1280
 //                   px, day and night)
+//   pages.mjs       Pages mode: a book of pictures only (drawn on a canvas) reads as pages, edge to edge at 390 px with no gaps or captions,
+//                   centred at a reading width on a wide screen; a tap opens no toolbar or viewer, pinch zoom not blocked, bookmarks on a
+//                   page, the reading place after a reload, the end-of-chapter links; a book with text unchanged. Settings → On this device:
+//                   absent in local mode; signed in (Firebase faked) the cache has no size limit, the clear button refuses offline and
+//                   with unsynced writes, tells to close other tabs, and clears the cache and search index, then reloads
 //   bookplates.mjs  Settings → Bookplates and the shelf's footer: add (shrunk to 700 px), the 6-plate and per-plate 700 KB limits, one record per plate, reorder,
 //                   remove with Undo and the Trash, the footer's plate changing each day (date faked), none without plates,
 //                   not in the reader, Settings Save and Study's daily save keeping the plates, a backup round trip
@@ -158,7 +163,7 @@ import {fileURLToPath} from 'node:url';
 import {launch,quit} from './lib.mjs';
 
 const here=dirname(fileURLToPath(import.meta.url));
-const files=['smoke.mjs','notebook.mjs','search.mjs','notefilter.mjs','join.mjs','deletes.mjs','trash.mjs','undo.mjs','length.mjs','finish.mjs','shelf.mjs','shelves.mjs','grid.mjs','kindle.mjs','words.mjs','wordbox.mjs','notesheet.mjs','wordsheet.mjs','fastscroll.mjs','wordcard.mjs','study.mjs','progress.mjs','sort.mjs','migrate.mjs','linkimport.mjs','paste.mjs','setup.mjs','colours.mjs','signin.mjs','dialogs.mjs','overflow.mjs','listen.mjs','looks.mjs','looks-personal.mjs','commonplace.mjs','links.mjs','libsearch.mjs','libsearch-speed.mjs','pictures.mjs','bookplates.mjs','series.mjs','swipe.mjs','trashbin.mjs','export-pick.mjs','contents.mjs','bookmarks.mjs','searchexit.mjs'];
+const files=['smoke.mjs','notebook.mjs','search.mjs','notefilter.mjs','join.mjs','deletes.mjs','trash.mjs','undo.mjs','length.mjs','finish.mjs','shelf.mjs','shelves.mjs','grid.mjs','kindle.mjs','words.mjs','wordbox.mjs','notesheet.mjs','wordsheet.mjs','fastscroll.mjs','wordcard.mjs','study.mjs','progress.mjs','sort.mjs','migrate.mjs','linkimport.mjs','paste.mjs','setup.mjs','colours.mjs','signin.mjs','dialogs.mjs','overflow.mjs','listen.mjs','looks.mjs','looks-personal.mjs','commonplace.mjs','links.mjs','libsearch.mjs','libsearch-speed.mjs','pictures.mjs','pages.mjs','bookplates.mjs','series.mjs','swipe.mjs','trashbin.mjs','export-pick.mjs','contents.mjs','bookmarks.mjs','searchexit.mjs'];
 const jobs=Math.max(1,Math.floor(Number(process.env.TEST_JOBS))||4),live=jobs===1;
 const timesFile=join(here,'times.json'); // committed, so GitHub's shards balance too
 let last={};try{last=JSON.parse(readFileSync(timesFile,'utf8'));}catch{}
@@ -175,15 +180,15 @@ const repo=resolve(args[0]||join(here,'..','..'));
 // and from what each file imports. app.js and index.html are the app itself, so they map to everything.
 const sel=(...f)=>f.map(x=>x+'.mjs');
 const covers=[
-  ['app.js','*'],['index.html','*'],['tests/browser/lib.mjs','*'],['tests/browser/fakefirebase.mjs',sel('libsearch','libsearch-speed')],['tests/browser/run.mjs','*'],
-  ['parse.js',sel('linkimport','kindle','paste','smoke','commonplace')],
-  ['store.js',sel('smoke','trash','shelves','commonplace','migrate','libsearch','libsearch-speed','bookplates','trashbin')],
+  ['app.js','*'],['index.html','*'],['tests/browser/lib.mjs','*'],['tests/browser/fakefirebase.mjs',sel('libsearch','libsearch-speed','pages')],['tests/browser/run.mjs','*'],
+  ['parse.js',sel('linkimport','kindle','paste','smoke','commonplace','pages')],
+  ['store.js',sel('pages','smoke','trash','shelves','commonplace','migrate','libsearch','libsearch-speed','bookplates','trashbin')],
   ['vocab.js',sel('words','wordcard','wordsheet','study','progress','sort','notesheet','join','undo')],
   ['sw.js',sel('smoke')],['manifest.webmanifest',sel('smoke')],
   ['config.js',sel('setup','signin','paste')],
   ['textures/',sel('looks')],
   ['art/',sel('looks-personal')],
-  ['styles.css',sel('searchexit','contents','overflow','looks','looks-personal','wordbox','notesheet','wordsheet','fastscroll','grid','shelves','colours','length','progress','libsearch','pictures','bookplates','trashbin')],
+  ['styles.css',sel('pages','searchexit','contents','overflow','looks','looks-personal','wordbox','notesheet','wordsheet','fastscroll','grid','shelves','colours','length','progress','libsearch','pictures','bookplates','trashbin')],
   ['legacy/app-artifact.html',sel('migrate')],
   ['legacy/test-fixture-rich-paste.html',sel('smoke','notebook','join','undo','words','wordcard','wordbox','notesheet','wordsheet','sort','paste','signin','setup','study')],
   ['tests/fixtures/kindle-notebook.html',sel('kindle','grid','colours','overflow','shelves','shelf')],

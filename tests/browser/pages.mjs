@@ -1,0 +1,195 @@
+// Pages mode and clearing the device's downloaded books. A book whose blocks are all pictures (a manga chapter made of
+// screenshots; drawn here on a canvas) reads as pages: each at the phone's full width, edge to edge, no gaps, no caption,
+// no toolbar or viewer on a tap, pinch zoom not blocked (viewport meta, touch-action), centred at a reading width on a wide
+// screen; the title, page count, bookmarks (placed on a page, jumped to, listed), the reading place after a reload and
+// the end-of-chapter ← → links all work. A book with some text keeps its figures, captions, toolbar and viewer.
+// Settings → On this device: not offered in local mode; signed in (Firebase faked, fakefirebase.mjs) the cache starts with no
+// size limit, shows what the device holds, refuses offline, refuses while writes are unsynced (nothing terminated), tells
+// to close other tabs (the page then offers a reload), and on success clears the cache and the search index and reloads.
+// Usage: node tests/browser/pages.mjs [repo dir]
+// Screenshots: out/pages-*.png.
+import {writeFileSync} from 'node:fs';
+import {join} from 'node:path';
+import {start,sleep,enterLocalMode} from './lib.mjs';
+import {cloud as cloudIn} from './fakefirebase.mjs';
+
+const t=await start('pages',8199);
+const {ok,must,vis,text,until}=t;
+
+// Pages drawn on a canvas, 780 × 1170 and 780 × 900, each with its number; never a real picture
+const draw=(n,h)=>t.page.evaluate((n,h)=>{const c=document.createElement('canvas');c.width=780;c.height=h;const g=c.getContext('2d'),gr=g.createLinearGradient(0,0,780,h);
+  gr.addColorStop(0,['#3E7CC9','#2FBF8A','#F2668A','#F28C28','#7A4E2D','#4E8FF0','#6C5CE7','#00A8A8'][n%8]);gr.addColorStop(1,'#F5F0E6');g.fillStyle=gr;g.fillRect(0,0,780,h);
+  g.fillStyle='rgba(255,255,255,.85)';g.fillRect(40,40,700,h-80);g.fillStyle='#222';g.font='bold 300px sans-serif';g.textAlign='center';g.fillText(String(n+1),390,h/2+100);
+  g.strokeStyle='#222';g.lineWidth=8;g.strokeRect(40,40,700,h-80);return c.toDataURL('image/jpeg',.7);},n,h);
+const doc=(id,title,blocks)=>({id,title,author:'',written:'',source:'',words:blocks.reduce((a,b)=>a+(b.text?b.text.split(/\s+/).length:0),0),
+  sections:[{i:0,heading:null,subs:[],words:0,title:'Chapter',auto:false}],secLevel:1,notes:[],thanks:'',blocks:blocks.map((b,i)=>({id:'b'+i,sec:0,...b}))});
+const imgs=await Promise.all([0,1,2,3,4,5].map(n=>draw(n,n%2?900:1170)));
+const book=(id,title,n)=>({doc:doc(id,title,imgs.slice(0,n).map(src=>({t:'img',src}))),state:{hl:[],pos:0,maxP:0,done:[]}});
+const mixed={doc:doc('mix1','Pictures at Sea',[{t:'p',text:'First paragraph of a book with words. '.repeat(8),marks:[],fns:[]},{t:'img',src:imgs[0],alt:'A blue harbour',caption:'The harbour at dawn'},
+  {t:'p',text:'Second paragraph after the picture. '.repeat(8),marks:[],fns:[]},{t:'img',src:imgs[1],alt:'A green hill'}]),state:{hl:[],pos:0,maxP:0,done:[]}};
+const backup={app:'upwind',version:1,exported:new Date().toISOString(),shelves:[{id:'s1',name:'Manga'}],
+  books:[{meta:{id:'ch1',shelf:'s1'},...book('ch1','Test Manga · 1. One',6)},{meta:{id:'ch2',shelf:'s1'},...book('ch2','Test Manga · 2. Two',3)},{meta:{id:'mix1'},...mixed}]};
+writeFileSync(join(t.tmp,'pages.json'),JSON.stringify(backup));
+
+const page0=t.page;
+const metaOf=p=>p.$eval('meta[name=viewport]',m=>m.content);
+const figs=p=>p.$$eval('#col figure.fig',fs=>fs.map(f=>{const r=f.getBoundingClientRect();return {x:r.x,w:r.width,top:r.top+scrollY,bottom:r.bottom+scrollY,id:f.dataset.pid};}));
+const stateOf=(p,id)=>p.evaluate(id=>new Promise((res,rej)=>{const r=indexedDB.open('upwind',1);r.onerror=()=>rej(r.error);
+  r.onsuccess=()=>{const g=r.result.transaction('kv').objectStore('kv').get('state:'+id);g.onsuccess=()=>{r.result.close();res(g.result);};};}),id);
+const openBook=async title=>{await t.page.click(`.cover[aria-label^="${title}"]`);await t.reader();await sleep(400);};
+const home=async()=>{await t.page.click('#bHome');await t.page.waitForSelector('#shelf:not(.hidden)');};
+const settle=()=>t.page.evaluate(()=>Promise.all([...document.querySelectorAll('#col img')].map(i=>i.decode().catch(()=>{}))));
+const shots=process.env.SHOTS_DIR; // where the screenshots for review go (optional)
+const shot=async(label)=>{await t.shot(label);if(shots) await t.page.screenshot({path:join(shots,`manga-pages-${label}.png`)});};
+
+await t.run(async()=>{
+  await enterLocalMode(t,must);
+  ok('the page allows pinch zoom: no maximum-scale or user-scalable=no',!/maximum-scale|user-scalable\s*=\s*(no|0)/.test(await metaOf(t.page)));
+
+  // local mode: the library is this device's IndexedDB, so no clearing offered
+  await t.page.click('#setBtn');await t.page.waitForSelector('#setM:not(.hidden)');
+  ok('local mode: Settings has no "On this device" section',!(await vis('#sDevice')));
+  await t.page.click('#setM [data-cancel]');await t.page.waitForSelector('#setM',{hidden:true});
+
+  await t.page.click('#setBtn');await t.page.waitForSelector('#setM:not(.hidden)');
+  await (await t.page.$('#restoreFile')).uploadFile(join(t.tmp,'pages.json'));
+  await until(()=>/Restored|Added/i.test(document.querySelector('#toast').textContent));
+  await t.page.waitForSelector('.cover[aria-label^="Test Manga · 1"]');
+
+  // ---- a pictures-only book reads as pages
+  await openBook('Test Manga · 1');
+  ok('pictures only: the column is in pages mode',await t.page.$eval('#col',c=>c.classList.contains('paged')));
+  let f=await figs(t.page);
+  ok('six pages, no captions, no viewer buttons, no text blocks',f.length===6&&!(await t.page.$('#col figcaption'))&&!(await t.page.$('#col .zoom'))&&!(await t.page.$('#col .hp')));
+  ok('each page is the screen wide, edge to edge (390 px)',f.every(x=>Math.abs(x.x)<.5&&Math.abs(x.w-390)<.5));
+  ok('no gap between pages',f.slice(1).every((x,i)=>Math.abs(x.top-f[i].bottom)<1));
+  ok('a page keeps its picture\'s proportions (780 × 1170 → 585 px tall)',Math.abs((f[0].bottom-f[0].top)-585)<2);
+  ok('the title, the page count and the reading bar',(await text('.hero h1')).includes('Test Manga')&&(await text('.hero .log')).includes('6 pages')&&(await text('#barTitle small'))==='6 pages');
+  ok('no "select text to highlight" line, no words or minutes',!(await t.page.$('.hero .howto'))&&!/words|min/.test(await text('.hero .log')));
+  ok('page 1 has an alt text for a screen reader',await t.page.$eval('#col figure.fig img',i=>i.alt==='Page 1'));
+  ok('the page does not scroll sideways',await t.page.evaluate(()=>{const s=document.createElement('style');s.textContent='html,body{overflow-x:visible!important}';document.head.append(s);const w=document.documentElement.scrollWidth<=document.documentElement.clientWidth;s.remove();return w;}));
+  ok('nothing blocks pinch zoom on the pages (touch-action auto)',await t.page.$eval('#col figure.fig img',i=>{for(let e=i;e;e=e.parentElement) if(!['auto','manipulation'].includes(getComputedStyle(e).touchAction)) return false;return true;}));
+  await shot('pages-390-light');
+
+  // a tap does nothing: no toolbar, no viewer, nothing picked
+  await t.page.$$eval('#col figure.fig',fs=>fs[3].scrollIntoView({block:'center'}));await sleep(300);
+  const mid=await t.page.evaluate(()=>({x:innerWidth/2,y:innerHeight/2}));
+  await t.page.mouse.click(mid.x,mid.y);await sleep(450);
+  ok('a tap on a page opens no toolbar and no viewer, and picks nothing',!(await vis('#tool'))&&!(await vis('#lightbox'))&&!(await t.page.$('#col figure.sel')));
+  await t.page.keyboard.press('1');await sleep(200);
+  ok('key 1 highlights nothing',(await text('#hlCount'))==='0');
+  ok('no page takes focus from the keyboard',await t.page.$$eval('#col figure.fig',fs=>fs.every(f=>f.tabIndex===-1)));
+
+  // bookmarks: the bar's button marks the page at the top; the Contents drawer lists it and jumps to it
+  await t.page.evaluate(()=>scrollTo(0,0));await sleep(200);
+  const y3=f[2].top-90;await t.page.evaluate(y=>scrollTo(0,y),y3);await sleep(500);
+  await t.page.click('#bmAdd');await until(()=>/Bookmarked/.test(document.querySelector('#toast').textContent));
+  let st=await stateOf(t.page,'ch1');
+  ok('a bookmark is placed on a page: its block id is that page\'s',st&&st.bm&&st.bm.length===1&&st.bm[0].pid===f[2].id);
+  ok('the bookmarked page shows a ribbon',await t.page.$eval(`#col figure.fig[data-pid="${f[2].id}"]`,e=>e.classList.contains('bmk')&&getComputedStyle(e,'::after').content!=='none'));
+  await t.page.evaluate(()=>scrollTo(0,0));await sleep(300);
+  await t.page.click('#bToc');await t.page.waitForSelector('#toc.open');
+  ok('Contents lists the bookmark as "Page 3"',(await text('#tocList .bmg')).includes('Page 3'));
+  await t.page.click('#tocList .bmgo');await sleep(700);
+  const top=await t.page.$eval(`#col figure.fig[data-pid="${f[2].id}"]`,e=>e.getBoundingClientRect().top);
+  ok('a tap on it jumps to that page',top>-2&&top<200);
+  await t.page.click('#bHl');await t.page.waitForSelector('#drawer.open');
+  ok('the Highlights drawer lists it as a bookmark, "Page 3"',(await text('#drList')).includes('Page 3'));
+  await t.closeDrawer();
+
+  // the reading place survives a reload
+  const y=Math.round(f[4].top-100);await t.page.evaluate(y=>scrollTo(0,y),y);await sleep(900);
+  await t.page.reload({waitUntil:'networkidle0'});await t.reader();await settle();await sleep(900);
+  const y2=await t.page.evaluate(()=>scrollY);
+  ok(`after a reload the reader is back at its place (${y} → ${y2})`,Math.abs(y2-y)<6);
+
+  // the end of the chapter: ← → links to the neighbours on the shelf
+  await t.page.evaluate(()=>document.querySelector('#land').scrollIntoView());await sleep(400);
+  ok('the end shows the chapter links, → to chapter 2 and none back',await t.page.$eval('#land',l=>!!l.querySelector('a.next')&&!l.querySelector('a.prev')));
+  ok('"Copy all highlights" and Export are not offered, the message is the chapter\'s',await t.page.$eval('#land',l=>l.querySelector('#landCopy').classList.contains('hidden')&&l.querySelector('#landExp').classList.contains('hidden'))&&(await text('#landMsg')).includes('end of the chapter'));
+  await t.page.click('#land a.next');await t.reader();await sleep(500);
+  ok('→ opens chapter 2, also pages (3 of them)',(await text('.hero h1')).includes('Two')&&(await figs(t.page)).length===3&&(await text('#barTitle small'))==='3 pages');
+  ok('chapter 2 has a ← back to chapter 1',!!(await t.page.$('#land a.prev')));
+
+  // dark, at 390
+  await t.page.emulateMediaFeatures([{name:'prefers-color-scheme',value:'dark'}]);await sleep(300);
+  await t.page.evaluate(()=>scrollTo(0,0));await sleep(300);await shot('pages-390-dark');
+  await t.page.emulateMediaFeatures([{name:'prefers-color-scheme',value:'light'}]);
+
+  // a wide screen: a reading width, centred
+  await home();await openBook('Test Manga · 1');
+  await t.page.setViewport({width:1280,height:900,deviceScaleFactor:1});await sleep(500);
+  f=await figs(t.page);
+  ok('wide screen: pages are a comfortable width (≤ 704 px) and centred, still no gaps',f.every(x=>x.w>=600&&x.w<=705&&Math.abs(x.x+x.w/2-640)<2)&&f.slice(1).every((x,i)=>Math.abs(x.top-f[i].bottom)<1));
+  await t.page.evaluate(()=>scrollTo(0,0));await sleep(300);await shot('pages-desktop');
+  await t.page.setViewport({width:390,height:844,deviceScaleFactor:2});await sleep(300);
+
+  // a book with some text keeps its figures as before
+  await home();await openBook('Pictures at Sea');
+  ok('a mixed book is not in pages mode, keeps its captions and viewer buttons',!(await t.page.$eval('#col',c=>c.classList.contains('paged')))&&(await t.page.$$('#col figcaption')).length===1&&(await t.page.$$('#col .zoom')).length===2);
+  ok('its title line still says words and minutes, and the highlight how-to',/words/.test(await text('.hero .log'))&&!!(await t.page.$('.hero .howto'))&&(await text('#barTitle small')).endsWith('min'));
+  await t.page.$eval('#col figure.fig',e=>e.scrollIntoView({block:'center'}));await t.page.click('#col figure.fig img');
+  ok('a tap on its picture still gives the toolbar',await until(()=>!document.querySelector('#tool').classList.contains('hidden')));
+  ok('and a figure is narrower than the screen, in a frame, as before',(await figs(t.page))[0].w<390&&await t.page.$eval('#col figure.fig img',i=>getComputedStyle(i).borderRadius==='14px'));
+  await t.page.keyboard.press('Escape');
+
+  // ---- signed in (Firebase faked)
+  const p=await cloudIn(t,'new');
+  ok('the offline cache starts with no size limit (CACHE_SIZE_UNLIMITED)',await p.evaluate(()=>window.__cacheOpts&&window.__cacheOpts.cacheSizeBytes===-1));
+  await p.click('#setBtn');await p.waitForSelector('#setM:not(.hidden)');
+  ok('signed in: Settings has "On this device" with the clear button',await vis('#sDevice',p)&&(await text('#devClear',p))==='Remove downloaded books');
+  await p.waitForFunction(()=>document.querySelector('#sDevInfo').textContent.includes('This device holds about'),{timeout:5000}).catch(()=>{});
+  ok('it says how much this device holds',/This device holds about \d/.test(await text('#sDevInfo',p)));
+  await p.evaluate(()=>document.querySelector('#sDevice').scrollIntoView({block:'center'}));await sleep(200);
+  await p.screenshot({path:join(t.repo,'tests/browser/out','pages-settings-390.png')});
+  const shotTo=async(name)=>{if(shots) await p.screenshot({path:join(shots,`manga-pages-${name}.png`)});};
+  await shotTo('settings-390-light');
+
+  const clickClear=async()=>{await p.evaluate(()=>{localStorage.removeItem('__fslog');});await p.click('#devClear');};
+  const confirmUp=()=>p.waitForFunction(()=>!document.querySelector('#confirmM').classList.contains('hidden'),{timeout:3000}).then(()=>true,()=>false);
+  const err=()=>p.$eval('#setErr',e=>e.classList.contains('hidden')?'':e.textContent);
+  const log=()=>p.evaluate(()=>localStorage.getItem('__fslog')||'');
+
+  // offline: refused before anything
+  await p.setOfflineMode(true);
+  await clickClear();await sleep(300);
+  ok('offline: a plain message, no dialog, nothing touched',/offline/i.test(await err())&&!(await vis('#confirmM',p))&&(await log())==='');
+  await p.setOfflineMode(false);
+  await sleep(300);
+
+  // unsynced writes: the dialog, then a refusal when Firestore doesn't confirm, with the instance left running
+  await p.evaluate(()=>{localStorage.setItem('__pending','1');});
+  await clickClear();
+  ok('the confirm dialog asks in the app\'s words',await confirmUp()&&(await text('#cfH',p))==='Remove downloaded books from this device?'&&(await text('#cfBody',p)).includes('They stay in your account and download again when you open them.'));
+  await shotTo('settings-confirm-390-light');
+  await p.click('#cfGo');
+  const refused=await p.waitForFunction(()=>/haven’t synced/.test(document.querySelector('#setErr').textContent),{timeout:25000}).then(()=>true,()=>false);
+  ok('writes not synced within the wait: refused with a plain message',refused);
+  ok('and nothing was terminated or cleared',(await log())==='wait'&&(await text('#devClear',p))==='Remove downloaded books');
+
+  // Cancel in the dialog: nothing happens
+  await p.evaluate(()=>{localStorage.removeItem('__pending');});
+  await clickClear();await confirmUp();await p.click('#confirmM [data-cancel]');await sleep(300);
+  ok('Cancel in the dialog touches nothing',(await log())==='');
+
+  // another tab holds the cache
+  await p.evaluate(()=>{localStorage.setItem('__othertab','1');});
+  await clickClear();await confirmUp();await p.click('#cfGo');
+  await p.waitForFunction(()=>/Another own-shelf tab/.test(document.querySelector('#setErr').textContent),{timeout:8000}).catch(()=>{});
+  ok('another tab open: told to close the other tabs',/Close the others/.test(await err()));
+  ok('the instance was shut down for the attempt, so the button now says Reload',(await log())==='wait,terminate'&&(await text('#devClear',p))==='Reload');
+
+  // success: the cache and the search index go, the page reloads
+  await p.evaluate(()=>{localStorage.removeItem('__othertab');});
+  await p.evaluate(()=>new Promise(r=>{const q=indexedDB.open('own-shelf-libix',1);q.onupgradeneeded=()=>q.result.createObjectStore('ix');q.onsuccess=()=>{q.result.transaction('ix','readwrite').objectStore('ix').put({id:'zz'},'zz|marker').transaction.oncomplete=()=>{q.result.close();r();};};}));
+  await p.reload({waitUntil:'networkidle0'});await p.waitForSelector('#shelf:not(.hidden)');
+  await p.click('#setBtn');await p.waitForSelector('#setM:not(.hidden)');
+  await p.evaluate(()=>{localStorage.removeItem('__fslog');window.__stay=1;});
+  await p.click('#devClear');await confirmUp();await p.click('#cfGo');
+  const reloaded=await p.waitForFunction(()=>!window.__stay,{timeout:8000}).then(()=>true,()=>false);
+  await p.waitForSelector('#shelf:not(.hidden)');
+  ok('success: the page reloads',reloaded);
+  ok('in order: writes confirmed, terminated, cache cleared',(await log())==='wait,terminate,clear');
+  ok('the search index kept on the device is gone too',await p.evaluate(()=>new Promise(r=>{const q=indexedDB.open('own-shelf-libix',1);q.onupgradeneeded=()=>q.result.createObjectStore('ix');
+    q.onsuccess=()=>{const g=q.result.transaction('ix').objectStore('ix').get('zz|marker');g.onsuccess=()=>{q.result.close();r(g.result===undefined);};};})));
+});

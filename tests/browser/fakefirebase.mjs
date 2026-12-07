@@ -39,7 +39,18 @@ const snap=p=>({id:p.split('/').pop(),ref:{path:p},exists:()=>docs.has(p),data:(
 const under=p=>[...docs.keys()].filter(k=>k.startsWith(p+'/')&&!k.slice(p.length+1).includes('/'));
 const query=keys=>{const d=keys.map(snap);return {empty:!d.length,docs:d,metadata:{fromCache:false}};};
 const notify=()=>setTimeout(()=>subs.forEach(s=>s.cb(query(under(s.path)))));
-export const initializeFirestore=()=>({}),getFirestore=()=>({}),persistentLocalCache=()=>({}),persistentMultipleTabManager=()=>({});
+export const initializeFirestore=()=>({}),getFirestore=()=>({}),persistentLocalCache=o=>{window.__cacheOpts=o;return {};},persistentMultipleTabManager=()=>({});
+// What the app's "Remove downloaded books" needs (pages.mjs): the options it started the cache with (window.__cacheOpts),
+// writes that never confirm while localStorage.__pending is set, a cache another tab holds (failed-precondition) while
+// localStorage.__othertab is set, and localStorage.__fslog listing the calls in order.
+export const CACHE_SIZE_UNLIMITED=-1;
+const note=n=>localStorage.setItem('__fslog',(localStorage.getItem('__fslog')||'')+(localStorage.getItem('__fslog')?',':'')+n);
+export const waitForPendingWrites=async()=>{note('wait');if(localStorage.getItem('__pending')) await new Promise(()=>{});};
+export const terminate=async()=>{note('terminate');};
+export async function clearIndexedDbPersistence(){
+  if(localStorage.getItem('__othertab')) throw Object.assign(new Error('Failed to clear persistence: another tab has it open'),{code:'failed-precondition'});
+  note('clear');cache.clear();save();
+}
 export const doc=(db,...p)=>({path:p.join('/')}),collection=(db,...p)=>({path:p.join('/')});
 export async function setDoc(r,v){docs.set(r.path,structuredClone(v));cache.add(r.path);save();notify();}
 export async function deleteDoc(r){docs.delete(r.path);cache.delete(r.path);save();notify();}
