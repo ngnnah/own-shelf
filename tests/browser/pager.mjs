@@ -14,10 +14,9 @@ const t=await start('pager',8201);
 const {ok,must,vis,text,until}=t;
 const page=t.page;
 
-const draw=(n,w,h)=>page.evaluate((n,w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;const g=c.getContext('2d'),gr=g.createLinearGradient(0,0,w,h);
-  gr.addColorStop(0,['#3E7CC9','#2FBF8A','#F2668A','#F28C28','#7A4E2D','#4E8FF0','#6C5CE7','#00A8A8'][n%8]);gr.addColorStop(1,'#F5F0E6');g.fillStyle=gr;g.fillRect(0,0,w,h);
-  g.fillStyle='rgba(255,255,255,.85)';g.fillRect(30,30,w-60,h-60);g.fillStyle='#222';g.font=`bold ${Math.min(w,h)*.4}px sans-serif`;g.textAlign='center';g.fillText(String(n+1),w/2,h/2+Math.min(w,h)*.14);
-  g.strokeStyle='#222';g.lineWidth=8;g.strokeRect(30,30,w-60,h-60);return c.toDataURL('image/jpeg',.7);},n,w,h);
+const draw=(n,w,h)=>page.evaluate((n,w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,w,h);const col=['#3E7CC9','#2FBF8A','#F2668A','#F28C28','#7A4E2D','#4E8FF0','#6C5CE7','#00A8A8'][n%8];
+  g.fillStyle=col;g.fillRect(w*.08,h*.06,w*.84,h*.34);g.fillStyle='#ddd';g.fillRect(w*.08,h*.44,w*.4,h*.24);g.fillRect(w*.52,h*.44,w*.4,h*.24);g.fillStyle='#222';g.font=`bold ${Math.min(w,h)*.35}px sans-serif`;g.textAlign='center';g.fillText(String(n+1),w/2,h*.9);
+  g.strokeStyle='#ff00aa';g.lineWidth=6;g.strokeRect(3,3,w-6,h-6);return c.toDataURL('image/png');},n,w,h);
 const doc=(id,title,blocks)=>({id,title,author:'',written:'',source:'',words:blocks.reduce((a,b)=>a+(b.text?b.text.split(/\s+/).length:0),0),
   sections:[{i:0,heading:null,subs:[],words:0,title:'Chapter',auto:false}],secLevel:1,notes:[],thanks:'',blocks:blocks.map((b,i)=>({id:'b'+i,sec:0,...b}))});
 const P=(n)=>draw(n,780,1170),S=(n)=>draw(n,1400,900); // a page and a spread
@@ -58,6 +57,7 @@ await t.run(async()=>{
   ok('page 1 of 4, the bars hidden',(await where())==='1 / 4'&&!(await barsOn()));
   let r=await page.$eval('#pager .pgs[data-i="0"] img',i=>{const b=i.getBoundingClientRect();return {x:b.x,y:b.y,w:b.width,h:b.height,iw:innerWidth,ih:innerHeight,fit:getComputedStyle(i).objectFit};});
   ok('the page fills the screen, fitted whole (contain), no margins',r.x===0&&r.y===0&&r.w===r.iw&&r.h===r.ih&&r.fit==='contain');
+  ok('the picture itself touches both sides: its drawn width is the screen width (portrait phone), and the app adds no padding, border, radius or shadow',await page.$eval('#pager .pgs[data-i="0"] img',i=>{const cs=getComputedStyle(i),k=Math.min(innerWidth/i.naturalWidth,innerHeight/i.naturalHeight);return Math.abs(i.naturalWidth*k-innerWidth)<.5&&['paddingLeft','paddingRight','borderLeftWidth','borderRightWidth','borderRadius'].every(x=>parseFloat(cs[x])===0)&&cs.boxShadow==='none';}));
   ok('only the pages near this one hold their picture',await page.$$eval('#pager .pgs[data-i] img',a=>a.length)===3);
   await shot('page-bars-hidden-414-light');
 

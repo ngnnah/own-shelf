@@ -17,10 +17,9 @@ const t=await start('pages',8199);
 const {ok,must,vis,text,until}=t;
 
 // Pages drawn on a canvas, 780 × 1170 and 780 × 900, each with its number; never a real picture
-const draw=(n,h)=>t.page.evaluate((n,h)=>{const c=document.createElement('canvas');c.width=780;c.height=h;const g=c.getContext('2d'),gr=g.createLinearGradient(0,0,780,h);
-  gr.addColorStop(0,['#3E7CC9','#2FBF8A','#F2668A','#F28C28','#7A4E2D','#4E8FF0','#6C5CE7','#00A8A8'][n%8]);gr.addColorStop(1,'#F5F0E6');g.fillStyle=gr;g.fillRect(0,0,780,h);
-  g.fillStyle='rgba(255,255,255,.85)';g.fillRect(40,40,700,h-80);g.fillStyle='#222';g.font='bold 300px sans-serif';g.textAlign='center';g.fillText(String(n+1),390,h/2+100);
-  g.strokeStyle='#222';g.lineWidth=8;g.strokeRect(40,40,700,h-80);return c.toDataURL('image/jpeg',.7);},n,h);
+const draw=(n,h)=>t.page.evaluate((n,h)=>{const c=document.createElement('canvas');c.width=780;c.height=h;const g=c.getContext('2d'),w=780;g.fillStyle='#fff';g.fillRect(0,0,w,h);const col=['#3E7CC9','#2FBF8A','#F2668A','#F28C28','#7A4E2D','#4E8FF0','#6C5CE7','#00A8A8'][n%8];
+  g.fillStyle=col;g.fillRect(w*.08,h*.06,w*.84,h*.34);g.fillStyle='#ddd';g.fillRect(w*.08,h*.44,w*.4,h*.24);g.fillRect(w*.52,h*.44,w*.4,h*.24);g.fillStyle='#222';g.font=`bold ${Math.min(w,h)*.35}px sans-serif`;g.textAlign='center';g.fillText(String(n+1),w/2,h*.9);
+  g.strokeStyle='#ff00aa';g.lineWidth=6;g.strokeRect(3,3,w-6,h-6);return c.toDataURL('image/jpeg',.8);},n,h);
 const doc=(id,title,blocks)=>({id,title,author:'',written:'',source:'',words:blocks.reduce((a,b)=>a+(b.text?b.text.split(/\s+/).length:0),0),
   sections:[{i:0,heading:null,subs:[],words:0,title:'Chapter',auto:false}],secLevel:1,notes:[],thanks:'',blocks:blocks.map((b,i)=>({id:'b'+i,sec:0,...b}))});
 const imgs=await Promise.all([0,1,2,3,4,5].map(n=>draw(n,n%2?900:1170)));
@@ -63,6 +62,7 @@ await t.run(async()=>{
   ok('pictures only: the column is in pages mode',await t.page.$eval('#col',c=>c.classList.contains('paged')));
   let f=await figs(t.page);
   ok('six pages, no captions, no viewer buttons, no text blocks',f.length===6&&!(await t.page.$('#col figcaption'))&&!(await t.page.$('#col .zoom'))&&!(await t.page.$('#col .hp')));
+  ok('no padding, border, radius or shadow on a page or its picture',await t.page.$$eval('#col figure.fig, #col figure.fig img',es=>es.every(e=>{const c=getComputedStyle(e);return ['paddingLeft','paddingRight','borderLeftWidth','borderRightWidth','borderRadius'].every(x=>parseFloat(c[x])===0)&&c.boxShadow==='none';})));
   ok('each page is the screen wide, edge to edge (390 px)',f.every(x=>Math.abs(x.x)<.5&&Math.abs(x.w-390)<.5));
   ok('no gap between pages',f.slice(1).every((x,i)=>Math.abs(x.top-f[i].bottom)<1));
   ok('a page keeps its picture\'s proportions (780 × 1170 → 585 px tall)',Math.abs((f[0].bottom-f[0].top)-585)<2);
