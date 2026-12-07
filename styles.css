@@ -473,7 +473,12 @@ body.pgon:not(.pgbars) #bar{transform:translateY(-100%);visibility:hidden;transi
 #pgMini button{border:0;background:transparent;color:inherit;width:32px;height:32px;padding:0;border-radius:50%;display:inline-flex;align-items:center;justify-content:center}
 #pgMini button svg{width:17px;height:17px}
 #pgMini button:focus-visible{outline:2px solid var(--sea);outline-offset:1px}
-#pgMini #pmNum{padding:0 .3rem;white-space:nowrap}
+#pgMini #pmNum{padding:0 .3rem;white-space:nowrap;cursor:pointer;border-radius:999px}
+#pgMini #pmNum:focus-visible{outline:2px solid var(--sea);outline-offset:1px}
+#pmAsk{display:inline-flex;align-items:center;gap:.25rem;padding:0 .3rem;white-space:nowrap}
+/* 16px keeps iOS from zooming in on the box */
+#pmAsk input{font:600 16px var(--display);font-variant-numeric:tabular-nums lining-nums;text-align:center;padding:.05rem .15rem;border:1px solid var(--rule);border-radius:6px;background:var(--sheet);color:var(--ink);user-select:text;-webkit-user-select:text}
+#pmAsk input:focus{outline:2px solid var(--sea);outline-offset:0}
 body.pgbars #pgMini{display:none}
 #pager .pgs.bmk::after{top:calc(env(safe-area-inset-top,0px) + 46px)} /* the ribbon sits under the mini bar */
 @media (max-height:500px){#pgMini{top:calc(env(safe-area-inset-top,0px) + 3px);right:calc(env(safe-area-inset-right,0px) + 4px);padding:0 .15rem;font-size:.7rem}#pgMini button{width:26px;height:26px}#pgMini button svg{width:14px;height:14px}#pager .pgs.bmk::after{top:calc(env(safe-area-inset-top,0px) + 34px)}}

@@ -22,9 +22,11 @@ const doc=(id,title,blocks)=>({id,title,author:'',written:'',source:'',words:blo
 const P=(n)=>draw(n,780,1170),S=(n)=>draw(n,1400,900); // a page and a spread
 const ch2=[await P(0),await S(1),await P(2),await P(3)],ch1=[await P(4),await P(5)],ch3=[await P(6),await P(7)];
 const book=(id,title,imgs)=>({meta:{id,shelf:'s1'},doc:doc(id,title,imgs.map(src=>({t:'img',src}))),state:{hl:[],pos:0,maxP:0,done:[],shelf:'s1'}});
+const long=book('long','Long Pages',[...ch2,...ch1,...ch3,ch2[0],ch2[2],ch1[1],ch3[0]]); // 12 pages, on a shelf of its own (not in the series)
+long.meta.shelf=long.state.shelf='s2';
 const mixed={meta:{id:'mix1'},doc:doc('mix1','Pictures at Sea',[{t:'p',text:'First paragraph of a book with words. '.repeat(8),marks:[],fns:[]},{t:'img',src:ch1[0],alt:'A blue harbour'},{t:'p',text:'Second paragraph. '.repeat(8),marks:[],fns:[]}]),state:{hl:[],pos:0,maxP:0,done:[]}};
-writeFileSync(join(t.tmp,'pager.json'),JSON.stringify({app:'upwind',version:1,exported:new Date().toISOString(),shelves:[{id:'s1',name:'Manga'}],
-  books:[book('c1','Test Manga · 1. One',ch1),book('c2','Test Manga · 2. Two',ch2),book('c3','Test Manga · 3. Three',ch3),mixed]}));
+writeFileSync(join(t.tmp,'pager.json'),JSON.stringify({app:'upwind',version:1,exported:new Date().toISOString(),shelves:[{id:'s1',name:'Manga'},{id:'s2',name:'Other'}],
+  books:[book('c1','Test Manga · 1. One',ch1),book('c2','Test Manga · 2. Two',ch2),book('c3','Test Manga · 3. Three',ch3),long,mixed]}));
 
 const stateOf=(p,id)=>p.evaluate(id=>new Promise((res,rej)=>{const r=indexedDB.open('upwind',1);r.onerror=()=>rej(r.error);
   r.onsuccess=()=>{const g=r.result.transaction('kv').objectStore('kv').get('state:'+id);g.onsuccess=()=>{r.result.close();res(g.result);};};}),id);
@@ -78,7 +80,8 @@ await t.run(async()=>{
   ok('it sits top right, a small pill',await page.$eval('#pgMini',m=>{const b=m.getBoundingClientRect();return b.top>=0&&Math.abs(b.right-(innerWidth-8))<2&&b.height<44;}));
   await shot('minibar-414-light');
   await tapEl('#pmNum');
-  ok('a tap on the mini bar neither turns the page nor shows the full bar',(await where())==='1 / 4'&&!(await barsOn())&&(await miniOn()));
+  ok('a tap on the mini bar\'s number neither turns the page nor shows the full bar',(await where())==='1 / 4'&&!(await barsOn())&&(await miniOn()));
+  await page.keyboard.press('Escape');await sleep(100);
   await tapAt(.5);
   ok('when the full bar shows, the mini bar hides',(await barsOn())&&!(await miniOn()));
   await tapAt(.5);
@@ -228,11 +231,49 @@ await t.run(async()=>{
   await home();await openBook('Pictures at Sea');
   ok('a book with text: no pager, no mode button, its figures and caption-less pictures as before',!(await vis('#pager'))&&!(await vis('#bPgMode'))&&!(await vis('#bPgDir'))&&await vis('#reader')&&(await vis('#bFind')));
 
+  // ---- the page number: a tap opens a box for digits; the page opens as soon as no more digits could follow
+  await home();await openBook('Test Manga · 2');if(await barsOn()) await tapAt(.5);
+  const asked=()=>page.evaluate(()=>{const f=document.querySelector('#pmAsk input');return !!f&&document.activeElement===f;});
+  const closed=()=>until(()=>!document.querySelector('#pmAsk')&&!document.querySelector('#pmNum').hidden);
+  const from=await where();
+  await tapEl('#pmNum');
+  ok(`a tap on the page number opens a box, focused, the page shown (${from}) as its hint, for digits`,await asked()&&await page.$eval('#pmAsk input',(f,p)=>f.placeholder===p&&f.value===''&&f.inputMode==='numeric'&&getComputedStyle(f).fontSize==='16px',from.split(' ')[0])&&(await where())===from&&!(await barsOn()));
+  ok('the mini bar stays one small row with the box open',await page.$eval('#pgMini',m=>m.getBoundingClientRect().height<44));
+  await page.keyboard.type('1');
+  ok('4 pages: a "1" can\'t grow, so page 1 opens at once and the box closes',(await at('1 / 4'))&&await closed()&&(await text('#pmNum'))==='1 / 4');
+  await tapEl('#pmNum');await page.keyboard.type('9');
+  ok('a number past the last page opens the last page, not the end page',(await at('4 / 4'))&&await closed());
+  await tapEl('#pmNum');await page.keyboard.type('0');
+  ok('a 0 opens the first page',(await at('1 / 4'))&&await closed());
+  await tapEl('#pmNum');await page.keyboard.type('x.');
+  ok('anything but digits stays out of the box',await asked()&&(await page.$eval('#pmAsk input',f=>f.value))==='');
+  await page.keyboard.press('Escape');
+  ok('Escape closes it and keeps the page',await closed()&&(await where())==='1 / 4');
+  await tapEl('#pmNum');await tapAt(.5);
+  ok('a tap on the page with the box empty closes it, keeps the page, and doesn\'t show the bars',await closed()&&(await where())==='1 / 4'&&!(await barsOn()));
+  await home();await openBook('Long Pages');if(await barsOn()) await tapAt(.5);
+  await tapEl('#pmNum');await page.keyboard.type('7');
+  ok('12 pages: a "7" opens page 7 at once',(await at('7 / 12'))&&await closed());
+  await tapEl('#pmNum');await page.keyboard.type('12');
+  ok('"12" opens page 12 once its second digit is in',(await at('12 / 12'))&&await closed());
+  await tapEl('#pmNum');await page.keyboard.type('1');await sleep(500);
+  ok('a "1" could be 10, 11 or 12, so it waits',await asked()&&(await where())==='12 / 12');
+  ok('…then after a pause opens page 1',(await at('1 / 12'))&&await closed());
+  await tapEl('#pmNum');await page.keyboard.type('5');await at('5 / 12');
+  await tapEl('#pmNum');await page.keyboard.type('1');await page.keyboard.press('Enter');
+  ok('Enter opens it straight away',(await until(()=>document.querySelector('#barTitle small').textContent==='1 / 12',null))&&await closed());
+  await tapEl('#pmNum');await page.keyboard.type('00');
+  ok('"00" opens the first page too',(await where())==='1 / 12'&&await closed());
+  await shot('pagebox-414-light');
+
   // ---- screenshots of the mini bar (only when SHOTS_DIR is set): dark, and a landscape phone
   if(shots){
     await home();await openBook('Test Manga · 2');if(await barsOn()) await tapAt(.5);
     const sh=n=>page.screenshot({path:join(shots,n)});
     await sh('pager-minibar-414-light.png');
+    await home();await openBook('Long Pages');if(await barsOn()) await tapAt(.5);
+    await tapEl('#pmNum');await sh('pager-jump-open-414-light.png');await page.keyboard.type('1');await sh('pager-jump-typed-414-light.png');
+    await page.keyboard.press('Escape');await home();await openBook('Test Manga · 2');if(await barsOn()) await tapAt(.5);
     await page.emulateMediaFeatures([{name:'prefers-color-scheme',value:'dark'}]);await sleep(300);await sh('pager-minibar-414-dark.png');
     await page.emulateMediaFeatures([{name:'prefers-color-scheme',value:'light'}]);
     await saved('c2',s=>s.pg>=0);await page.setViewport({width:896,height:414,deviceScaleFactor:2,isMobile:true,hasTouch:true});await sleep(900);

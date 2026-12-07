@@ -1583,16 +1583,36 @@ function pgSync(){ // after buildReader: the pager follows PGON
     +(sr&&sr.next?`<div class="pgs side" data-side="next"><span>${esc(seqTitle(sr.pre,sr.next.title))} ›</span></div>`:'');
   $('#pgShelf').onclick=goShelf;
   // the mini bar. A fixed element doesn't hand its scroll to the strip, so a swipe that starts on it is read here and turns the page
-  pg.insertAdjacentHTML('beforeend',`<div id="pgMini" role="toolbar" aria-label="Reading controls"><button type="button" id="pmShelf" title="Back to your shelf" aria-label="Back to your shelf">${ICO_SHELF}</button><span id="pmNum"></span><button type="button" id="pmMode" aria-label="Scroll view: all pages in a column" title="Scroll view: all pages in a column">${ICO_SCROLL}</button></div>`);
+  pg.insertAdjacentHTML('beforeend',`<div id="pgMini" role="toolbar" aria-label="Reading controls"><button type="button" id="pmShelf" title="Back to your shelf" aria-label="Back to your shelf">${ICO_SHELF}</button><span id="pmNum" role="button" tabindex="0" title="Go to a page"></span><button type="button" id="pmMode" aria-label="Scroll view: all pages in a column" title="Scroll view: all pages in a column">${ICO_SCROLL}</button></div>`);
   {let sx=0,sy=0;const m=$('#pgMini');
    m.addEventListener('touchstart',e=>{sx=e.touches[0].clientX;sy=e.touches[0].clientY;},{passive:true});
    m.addEventListener('touchend',e=>{const t=e.changedTouches[0],dx=t.clientX-sx,dy=t.clientY-sy;
      if(Math.abs(dx)>40&&Math.abs(dx)>Math.abs(dy)*1.5&&!$('#pager').classList.contains('zoomed')){pgGo(PGI+(dx>0===pgRtl()?1:-1));}});}
   $('#pmShelf').onclick=()=>$('#bHome').click();
   $('#pmMode').onclick=()=>$('#bPgMode').click();
+  $('#pmNum').onclick=pgAsk;$('#pmNum').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();pgAsk();}};
   pgFill();pgAlign();pgSeen(false);
 }
 const pgSlide=i=>$('#pager').children[i+pgOff];
+// a tap on the mini bar's page number opens a box for digits (Nhat: "i just need to enter digits to jump"). The page opens as soon as
+// no more digits could follow (a 4-page chapter: at once), after a pause, on Enter, or on leaving the box; a number past either end
+// opens the first or last page. Escape, or leaving the box empty, keeps the page
+let pgAskT=0;
+function pgAsk(){
+  const pn=$('#pmNum'),d=DOC;if(!pn||!d||$('#pmAsk')) return;
+  const N=d.blocks.length,len=String(N).length;
+  pn.insertAdjacentHTML('afterend',`<span id="pmAsk"><input type="text" inputmode="numeric" pattern="[0-9]*" enterkeyhint="go" autocomplete="off" maxlength="${len}" style="width:${len+1.6}ch" placeholder="${Math.min(PGI+1,N)}" aria-label="Go to page, 1 to ${N}"> / ${N}</span>`);
+  pn.hidden=true;
+  const f=$('#pmAsk input');let t=0,done=false;
+  const end=go=>{if(done) return;done=true;clearTimeout(t);
+    const v=parseInt(f.value,10),a=$('#pmAsk');if(a) a.remove();pn.hidden=false;
+    if(go&&v>=0&&DOC===d&&PGON){const i=Math.min(N,Math.max(1,v))-1;if(i!==PGI) pgGo(i);}};
+  f.oninput=()=>{f.value=f.value.replace(/\D/g,'');clearTimeout(t);const v=parseInt(f.value,10);if(!(v>=0)) return;
+    if(v*10>N||f.value.length>=len) end(true);else t=setTimeout(()=>end(true),1200);};
+  f.onkeydown=e=>{e.stopPropagation();if(e.key==='Enter'){e.preventDefault();end(true);}else if(e.key==='Escape'){e.preventDefault();end(false);}};
+  f.onblur=()=>{if(!done) pgAskT=Date.now();end(true);}; // a tap on the page that closed the box doesn't also turn it
+  f.focus();
+}
 function pgFill(){ // the pages near the current one hold their picture
   $('#pager').querySelectorAll('.pgs[data-i]').forEach(s=>{
     const i=+s.dataset.i,near=Math.abs(i-PGI)<=2,im=s.firstElementChild;
@@ -1643,6 +1663,7 @@ if('ResizeObserver' in window) new ResizeObserver(()=>{if(PGON&&DOC&&$('#pager')
 if(window.visualViewport) visualViewport.addEventListener('resize',()=>{if(PGON) $('#pager').classList.toggle('zoomed',visualViewport.scale>1.02);});
 // a tap: the left third and right third turn (to the next page on the side the book reads toward), the middle shows or hides the bars
 $('#pager').addEventListener('click',e=>{
+  if(Date.now()-pgAskT<500){pgAskT=0;return;} // the tap that closed the page box: that one only
   if(!PGON||e.target.closest('a,button,#pgMini')||$('#pager').classList.contains('zoomed')) return;
   const r=$('#pager').getBoundingClientRect(),x=(e.clientX-r.left)/r.width;
   if(x>1/3&&x<2/3){pgBars(!document.body.classList.contains('pgbars'));return;}
