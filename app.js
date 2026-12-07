@@ -375,34 +375,44 @@ function renderShelf(){
   const inner=m=>prefs.group==='added'?-m.added:prefs.group==='written'?-(+(m.writtenSort||'0').replace(/-/g,'')):-(+(m.writtenSort||'0').replace(/-/g,''));
   body.innerHTML=ord.map(([label,g])=>`<section class="shelf-row"><h3 class="shelf-label">${esc(label)}<small>${g.items.length}</small></h3><div class="books">${g.items.sort(prefs.group==='title'?(a,b)=>sortTitle(a).localeCompare(sortTitle(b)):(a,b)=>inner(a)-inner(b)).map(bookHTML).join('')}</div><div class="plank"></div></section>`).join('');
 }
-// A shelf link (?shelf=): that shelf alone, with a way back to all shelves and a Contents | Covers switch (Contents: the
-// shelf's books in reading order, see contentsHTML; Covers: its books as covers, in the Shelves layout whatever the
-// view; nothing drags here). The switch is this device's (prefs.shelfPage); until it is set a shelf holding a series
-// opens on Contents and any other on Covers. Its name opens the shelf dialog (rename, Contents, Copy link).
-const shelfPageMode=sh=>prefs.shelfPage==='contents'||prefs.shelfPage==='covers'?prefs.shelfPage:shelfParts(sh).some(p=>p.series)?'contents':'covers';
+// A shelf link (?shelf=): that shelf alone, with a way back to all shelves and a Contents | Grid | Covers switch
+// (Contents: the shelf's books in reading order, see contentsHTML; Grid: a numbered tile per book, see cgHTML; Covers:
+// its books as covers, in the Shelves layout whatever the view; nothing drags here). The switch is this device's
+// (prefs.shelfPage); until it is set a shelf holding a series opens on Contents and any other on Covers. Its name opens
+// the shelf dialog (rename, Contents, Copy link).
+const SHELF_PAGES=[['contents','Contents'],['grid','Grid'],['covers','Covers']];
+const shelfPageMode=sh=>SHELF_PAGES.some(([k])=>k===prefs.shelfPage)?prefs.shelfPage:shelfParts(sh).some(p=>p.series)?'contents':'covers';
 function shelfOnlyHTML(list){
   const s=shelves().find(x=>x.id===shelfOnly),q=$('#q').value.trim(),mode=shelfPageMode(s.id);
   const top=`<div class="so-top"><button class="btn ghost so-back" data-all-shelves>← All shelves</button><div class="seg so-seg" role="group" aria-label="Show this shelf as">`+
-    [['contents','Contents'],['covers','Covers']].map(([k,l])=>`<button data-so="${k}" aria-pressed="${k===mode}">${l}</button>`).join('')+`</div></div>`;
+    SHELF_PAGES.map(([k,l])=>`<button data-so="${k}" aria-pressed="${k===mode}">${l}</button>`).join('')+`</div></div>`;
   if(mode==='contents') return `<div class="ct-col">${top}${contentsHTML(s)}</div>`;
+  if(mode==='grid') return `<div class="ct-col">${top}${cgHTML(s)}</div>`;
   const l=shelfBooks(shelfOnly,list);
   return top+`<section class="shelf-row so" data-shelf="${esc(s.id)}"><h3 class="shelf-label">`+
     `<button class="sl-name" data-shelf-edit="${esc(s.id)}" aria-label="${esc(s.name)}: rename, copy link or delete">${esc(s.name)}</button>${l.length?`<small>${l.length}</small>`:''}</h3>`+
     `<div class="books">${l.length?l.map(bookHTML).join(''):`<p class="sl-hint">${q?`Nothing on this shelf matches “${esc(q)}”.`:'No books on this shelf yet.'}</p>`}</div><div class="plank"></div></section>`;
 }
-// A shelf's Contents (its name and "N books · M finished" are the page's hero): Continue (the book last opened on the shelf if unfinished, else
-// the next unfinished one after it in reading order, else the first), then each series as a heading ("k of N read")
-// over its books in reading order, titles shortened as Next and Previous shorten them (they keep their chapter number);
-// books in no series stay in their place with no heading. A row: title, reading time, ✓ or a percentage; the book last
-// opened is marked. One list of plain buttons, so a hundred chapters cost nothing.
-function contentsHTML(s){
+// What a shelf's Contents and Grid share: its parts in reading order, the book last opened on it, Continue's book (the
+// book last opened if unfinished, else the next unfinished one after it in reading order, else the first) and titles
+// shortened as Next and Previous shorten them (they keep their chapter number).
+function shelfState(s){
   const parts=shelfParts(s.id),books=parts.flatMap(p=>p.books),fin=books.filter(m=>m.finished).length;
   const last=books.reduce((a,m)=>m.opened>(a?a.opened:0)?m:a,null);
   const pre=new Map();parts.forEach(p=>p.books.forEach(m=>pre.set(m.id,p.series?p.pre:'')));
   const short=m=>pre.get(m.id)?seqTitle(pre.get(m.id),m.title):m.title;
   let next=last&&!last.finished?last:null;
   if(!next&&fin<books.length) next=books.slice(books.indexOf(last)+1).find(m=>!m.finished)||books.find(m=>!m.finished);
-  const pc=m=>Math.round(m.progress*100);
+  return {parts,books,fin,last,next,short};
+}
+const pcOf=m=>Math.round(m.progress*100);
+const shelfGoHTML=({next,short})=>next?`<button class="btn ct-go" data-open="${esc(next.id)}" aria-label="Continue: ${esc(short(next))}"><b>Continue</b><span>${esc(short(next))}${next.progress>=.01&&!next.finished?` · ${pcOf(next)}%`:''}</span></button>`:'';
+// A shelf's Contents (its name and "N books · M finished" are the page's hero): Continue, then each series as a heading
+// ("k of N read") over its books in reading order; books in no series stay in their place with no heading. A row:
+// title, reading time, ✓ or a percentage; the book last opened is marked. One list of plain buttons, so a hundred
+// chapters cost nothing.
+function contentsHTML(s){
+  const ss=shelfState(s),{parts,books,last,short}=ss,pc=pcOf;
   const row=m=>{
     const st=m.finished?'finished':m.progress>=.01?pc(m)+'% read':'unread',mins=minsOf(m.words||0);
     return `<li><button class="ct-row${m===last?' last':''}${m.finished?' done':''}" data-open="${esc(m.id)}"${m===last?' aria-current="true"':''} aria-label="${esc(short(m))}, ${mins} min, ${st}${m===last?', last read':''}">`+
@@ -411,9 +421,44 @@ function contentsHTML(s){
   };
   const withSeries=parts.some(p=>p.series);
   return `<section class="ct" data-shelf="${esc(s.id)}">`+
-    (books.length?'':`<p class="ct-sum">No books on this shelf yet.</p>`)+
-    (next?`<button class="btn ct-go" data-open="${esc(next.id)}" aria-label="Continue: ${esc(short(next))}"><b>Continue</b><span>${esc(short(next))}${next.progress>=.01&&!next.finished?` · ${pc(next)}%`:''}</span></button>`:'')+
+    (books.length?'':`<p class="ct-sum">No books on this shelf yet.</p>`)+shelfGoHTML(ss)+
     parts.map(p=>`<div class="ct-part${p.series?'':withSeries?' plain':''}">${p.series?`<h4 class="ct-h">${esc(p.series)}<small>${p.books.filter(m=>m.finished).length} of ${p.books.length} read</small></h4>`:''}<ol class="ct-list">${p.books.map(row).join('')}</ol></div>`).join('')+`</section>`;
+}
+// A shelf's Grid, from Juice's design for a long series (Nhat, 2026-12-08: "a grid/cleaner view of all chapters in
+// large/long shelf"): Continue as on Contents; "Chapters" ("Books" on a shelf with no series) with All N, Unread (hides
+// the finished ones) and Last read (scrolls to that tile); a key of the three colours; then a tile per book in reading
+// order: a series book by its chapter number, any other by its title, ✓ when finished, a percentage once started, – when
+// unread, the book last opened outlined (its percentage over a small bar). On a shelf of several parts each series keeps
+// its heading. The tiles are plain buttons with data-open, like Contents' rows, so a tap, Back's scroll and select mode
+// work the same. The Unread chip holds until the app reloads (cgUnread).
+let cgUnread=false;
+function cgHTML(s){
+  const st=shelfState(s),{parts,books,fin,last,short}=st;
+  if(!books.length) return `<section class="cg" data-shelf="${esc(s.id)}"><p class="ct-sum">No books on this shelf yet.</p></section>`;
+  const noun=parts.some(p=>p.series)?['Chapters','chapter']:['Books','book'];
+  const tile=(m,num)=>{
+    const begun=!m.finished&&m.progress>=.01,isLast=m===last,label=num&&chapNum(m.title)?String(chapNum(m.title).n):short(m);
+    const state=m.finished?'finished':begun?pcOf(m)+'% read':'unread';
+    return `<li${m.finished?' class="d"':''}><button class="cg-t ${isLast?'last':m.finished?'done':'new'}${begun&&!isLast?' begun':''}${label===short(m)?' word':''}" data-open="${esc(m.id)}"${isLast?' aria-current="true"':''} aria-label="${esc(short(m))}, ${state}${isLast?', last read':''}">`+
+      `<span class="cg-n">${esc(label)}</span><span class="cg-s">${m.finished?'✓':begun?pcOf(m)+'%':'–'}</span>`+
+      (isLast&&begun?`<span class="cg-bar"><i style="width:${pcOf(m)}%"></i></span>`:'')+`</button></li>`;
+  };
+  return `<section class="cg${cgUnread?' unread':''}" data-shelf="${esc(s.id)}">`+shelfGoHTML(st)+
+    `<div class="cg-top"><h4 class="cg-title">${noun[0]}</h4><div class="cg-chips" role="group" aria-label="Show">`+
+    `<button class="cg-chip" data-cg="all" aria-pressed="${!cgUnread}">All ${books.length}</button><button class="cg-chip" data-cg="unread" aria-pressed="${cgUnread}">Unread</button>`+
+    (last?`<button class="cg-chip" data-cg-last>Last read</button>`:'')+`</div></div>`+
+    `<p class="cg-key" aria-hidden="true"><span><i class="done"></i>Finished</span>${last?'<span><i class="last"></i>Last read</span>':''}<span><i class="new"></i>Unread</span></p>`+
+    parts.map(p=>`<div class="cg-part">${parts.length>1&&p.series?`<h4 class="ct-h">${esc(p.series)}<small>${p.books.filter(m=>m.finished).length} of ${p.books.length} read</small></h4>`:''}<ol class="cg-grid">${p.books.map(m=>tile(m,!!p.series)).join('')}</ol></div>`).join('')+
+    (fin===books.length?`<p class="cg-none">Every ${noun[1]} here is finished.</p>`:'')+`</section>`;
+}
+// the Unread chip, and Last read: All again, then the tile last read scrolled to the middle and focused
+function cgShow(unread){
+  cgUnread=unread;const g=$('#shelfBody .cg');if(!g) return;
+  g.classList.toggle('unread',unread);g.querySelectorAll('[data-cg]').forEach(b=>b.setAttribute('aria-pressed',String((b.dataset.cg==='unread')===unread)));
+}
+function cgToLast(){
+  cgShow(false);const t=$('#shelfBody .cg-t.last');if(!t) return;
+  t.scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});t.focus({preventScroll:true});
 }
 // Open a shelf's page from the reader's top line or the shelf dialog: a new history entry, so Back returns
 async function openContents(id){
@@ -480,6 +525,8 @@ $('#shelf').addEventListener('click',e=>{
   const o=e.target.closest('[data-open]'); if(o){openBook(o.dataset.open);return;}
   const ed=e.target.closest('[data-edit]'); if(ed){openDetails(ed.dataset.edit);return;}
   if(e.target.closest('[data-add]')){resumeImport();return;}
+  const cg=e.target.closest('[data-cg]'); if(cg){cgShow(cg.dataset.cg==='unread');return;}
+  if(e.target.closest('[data-cg-last]')){cgToLast();return;}
   const so=e.target.closest('[data-so]'); if(so){prefs.shelfPage=so.dataset.so;savePrefs();renderShelf();const b=document.querySelector(`#shelfBody [data-so="${so.dataset.so}"]`);if(b) b.focus({preventScroll:true});return;}
   if(e.target.closest('[data-all-shelves]')){shelfOnly=null;history.pushState({},'',appUrl());renderShelf();window.scrollTo(0,0);return;}
   const ti=e.target.closest('[data-tile]'); if(ti){pickTile(ti.dataset.tile);return;}
