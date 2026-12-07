@@ -33,6 +33,7 @@ function fakeFirestore(){
       else {const n={};deep(n,v);docs.set(r.path,n);}
       notify();},
     async deleteDoc(r){docs.delete(r.path);notify();},
+    async runTransaction(db,fn){const sets=[];await fn({get:async r=>snap(r.path),set:(r,v,o)=>sets.push([r,v,o])});for(const [r,v,o] of sets) await fs.setDoc(r,v,o);},
     getDoc:async r=>snap(r.path),getDocFromCache:async r=>snap(r.path),
     getDocs:async c=>query(c.path),getDocsFromCache:async c=>query(c.path),
     onSnapshot(c,cb){const s={path:c.path,cb};subs.push(s);cb(isDoc(c.path)?snap(c.path):query(c.path));return()=>subs.splice(subs.indexOf(s),1);}
@@ -44,7 +45,7 @@ const errs=[];
 
 // cloud: book content is chunked and reassembled
 {
-  const F=fakeFirestore();const C=makeCloud(F.fs,{},'u1',{onError:e=>errs.push(e)});
+  const F=fakeFirestore();const C=makeCloud(F.fs,{},'u1',{onError:e=>errs.push(e),marks:2});
   const blocks=Array.from({length:300},(_,i)=>({t:'p',id:'b'+i,text:'x'.repeat(5000),marks:[],fns:[],sec:0}));
   await C.put('doc:a',{id:'a',title:'T',blocks,sections:[{i:0,subs:[]}],notes:[],extra:undefined});await tick();
   const n=[...F.docs.keys()].filter(k=>k.startsWith('users/u1/books/a/chunks/')).length;
@@ -60,19 +61,77 @@ const errs=[];
 
 // cloud: reading position and highlights are coalesced
 {
-  const F=fakeFirestore();const C=makeCloud(F.fs,{},'u1',{onError:e=>errs.push(e),delay:10000});
+  const F=fakeFirestore();const C=makeCloud(F.fs,{},'u1',{onError:e=>errs.push(e),delay:10000,marks:2});
   for(let i=0;i<50;i++) await C.putFields('a',{pos:i});
   ok('cloud: no writes before flush',F.writes()===0);
   ok('cloud: get sees the queued value',(await C.get('state:a')).pos===49);
   await C.flush();
-  ok('cloud: flush writes once with the latest value',F.writes()===1&&F.docs.get('users/u1/state/a').pos===49);
+  ok('cloud: flush writes the latest value once (plus one fold write from the read)',F.writes()<=2&&F.docs.get('users/u1/marks/a').pos===49);
   await C.put('settings:app',{workerUrl:'https://w.example'});
   ok('cloud: settings write straight away',F.docs.get('users/u1/settings/app').workerUrl==='https://w.example');
 }
 
+// cloud: a book's marks live in marks/{id}, read as an overlay on the older state/{id}, which is never written
+{
+  const mk=()=>{const F=fakeFirestore();const written=[];const sd=F.fs.setDoc,dd=F.fs.deleteDoc;F.fs.setDoc=async(r,v,o)=>{written.push(r.path);return sd(r,v,o);};F.fs.deleteDoc=async r=>{written.push(r.path);return dd(r);};
+    return {F,written,C:makeCloud(F.fs,{},'u1',{onError:e=>errs.push(e),delay:10000,marks:2})};};
+  const old={hl:[{id:'h1',color:'sky',at:1},{id:'h2',color:'sun',at:2}],bm:[{id:'b1',pid:'p1',at:3}],pos:5,maxP:.4,done:[1]};
+  // reading an older record: the arrays, then a fold into marks/{id} in a transaction; the older document untouched
+  {
+    const {F,C,written}=mk();F.docs.set('users/u1/state/b',structuredClone(old));
+    const st=await C.get('state:b');await tick();
+    ok('overlay: an older record reads as its arrays and fields',st.hl.length===2&&st.bm.length===1&&st.pos===5&&st.done[0]===1);
+    const m=F.docs.get('users/u1/marks/b');
+    ok('overlay: the first online read folds the marks and fields into marks/{id} with base: true',m&&m.base===true&&Object.keys(m.hlm).join()==='h1,h2'&&Object.keys(m.bmm).join()==='b1'&&m.pos===5);
+    ok('overlay: the older document is never written',!written.some(p=>p.includes('/state/'))&&JSON.stringify(F.docs.get('users/u1/state/b'))===JSON.stringify(old));
+    await C.markDel('b','hl','h1');
+    ok('overlay: once base, a removal deletes the entry (no tombstone left)',!('h1' in F.docs.get('users/u1/marks/b').hlm)&&(await C.get('state:b')).hl.map(h=>h.id).join()==='h2');
+  }
+  // removing a mark that only exists in the older array: a null tombstone hides it, and a fold doesn't bring it back
+  {
+    const {F,C}=mk();F.docs.set('users/u1/state/c',structuredClone(old));
+    await C.markDel('c','hl','h1');
+    ok('overlay: removing an older-only mark writes null',F.docs.get('users/u1/marks/c').hlm.h1===null);
+    const st=await C.get('state:c');await tick();
+    ok('overlay: the tombstone hides it, the fold copies the rest and leaves h1 null',st.hl.map(h=>h.id).join()==='h2'&&F.docs.get('users/u1/marks/c').hlm.h1===null&&F.docs.get('users/u1/marks/c').hlm.h2.id==='h2'&&F.docs.get('users/u1/marks/c').base===true);
+    await C.markSet('c','hl',{id:'h3',color:'coral',at:9});
+    ok('overlay: a map entry wins over the older array on the same id',(await C.get('state:c')).hl.length===2);
+    await C.markSet('c','hl',{id:'h2',color:'mint',at:2});
+    ok('overlay: a changed mark replaces its entry',(await C.get('state:c')).hl.find(h=>h.id==='h2').color==='mint');
+  }
+  // one write for a sync's marks; writes nothing for a mark without an id
+  {
+    const {F,C}=mk();let n=0;const sd=F.fs.setDoc;F.fs.setDoc=async(r,v,o)=>{n++;return sd(r,v,o);};
+    await C.markBatch('d',[{kind:'hl',set:{id:'a',color:'sun'}},{kind:'hl',set:{id:'b',color:'sky'}},{kind:'bm',set:{id:'c',pid:'p',at:1}},{kind:'hl',del:'a'},{kind:'bm',set:{id:5}},{kind:'hl',set:{}}]);
+    const m=F.docs.get('users/u1/marks/d');
+    ok('markBatch: a whole sync is one write (a set then a removal of the same id: the removal)',n===1&&Object.keys(m.hlm).join()==='a,b'&&m.hlm.a===null&&m.hlm.b.color==='sky'&&Object.keys(m.bmm).join()==='c');
+  }
+  // put adds a whole state as base; an out-of-date app is refused
+  {
+    const {F,C}=mk();await C.put('state:e',{hl:[{id:'x',color:'sun'}],bm:[],pos:1,done:[]});
+    ok('put: a whole state lands in marks/{id} as base',F.docs.get('users/u1/marks/e').base===true&&F.docs.get('users/u1/marks/e').hlm.x.color==='sun'&&!F.docs.has('users/u1/state/e'));
+    const F2=fakeFirestore(),e2=[];const S=makeCloud(F2.fs,{},'u1',{onError:e=>e2.push(e)});
+    await S.markSet('z','hl',{id:'q'});await S.putFields('z',{pos:3});await S.put('meta:z',{id:'z'});await S.del('state:z');await S.flush();
+    ok('stale: an app that doesn\'t pass marks:2 writes nothing and gets one reload message',F2.writes()===0&&e2.length===1&&e2[0].stale===true&&/Reload: a newer version/.test(e2[0].message));
+    const e3=[];const SL=makeLocal({onError:e=>e3.push(e)});await SL.open();await SL.markSet('z','hl',{id:'q'});await SL.put('meta:z',{id:'z'});
+    ok('stale: local mode refuses the same way',e3.length===1&&!(await SL.get('state:z'))&&!(await SL.get('meta:z')));
+  }
+  // openState: the first snapshot is the state, later ones go to the callback; a closed older watch doesn't remove a newer one
+  {
+    const {F,C}=mk();F.docs.set('users/u1/marks/f',{base:true,hlm:{a:{id:'a',color:'sun'}},pos:2});
+    const seen=[];const w1=await C.openState('f',s=>seen.push(['1',s.hl.length]));
+    ok('openState: resolves with the state from the first snapshot',w1.state.hl.length===1&&w1.state.pos===2);
+    const w2=await C.openState('f',s=>seen.push(['2',s.hl.length]));
+    w1.close();
+    await C.markSet('f','hl',{id:'b',color:'sky'});await tick();
+    ok('openState: closing an older watch leaves the newer one running (and get() reading from it)',seen.some(x=>x[0]==='2'&&x[1]===2)&&!seen.some(x=>x[0]==='1'));
+    w2.close();
+  }
+}
+
 // cloud: the live shelf includes queued shelf entries
 {
-  const F=fakeFirestore();const C=makeCloud(F.fs,{},'u1',{delay:10000});
+  const F=fakeFirestore();const C=makeCloud(F.fs,{},'u1',{delay:10000,marks:2});
   await F.fs.setDoc({path:'users/u1/meta/a'},{id:'a',title:'Old'});
   await C.put('meta:a',{id:'a',title:'New'});await C.put('meta:b',{id:'b',title:'B'});
   let seen=null;C.watchMeta(l=>{seen=l;});
@@ -82,7 +141,7 @@ const errs=[];
 
 // local adapter without IndexedDB (memory fallback, as in Node)
 {
-  const L=makeLocal();await L.open();
+  const L=makeLocal({marks:2});await L.open();
   await L.put('meta:a',{id:'a'});await L.put('meta:b',{id:'b'});await L.put('doc:a',{id:'a'});
   let seen=null;L.watchMeta(l=>{seen=l;});await tick();
   ok('local: all() filters by prefix',(await L.all('meta:')).length===2);
@@ -92,19 +151,19 @@ const errs=[];
 // backup and restore
 {
   const metaFor=(d,s)=>({id:d.id,title:d.title,hl:(s.hl||[]).length});
-  const A=makeLocal();await A.open();
+  const A=makeLocal({marks:2});await A.open();
   const book=(id,hl)=>({doc:{id,title:'Book '+id,blocks:[{t:'p',id:'b0',text:'hi'}],sections:[]},state:{hl,pos:0,maxP:0,done:[]}});
   for(const [id,hl] of [['x',[{id:'h1'},{id:'h2'}]],['y',[]]]){const b=book(id,hl);await A.put('doc:'+id,b.doc);await A.put('state:'+id,b.state);await A.put('meta:'+id,metaFor(b.doc,b.state));}
   const backup=JSON.parse(JSON.stringify(await exportShelf(A)));
   ok('backup: format',backup.app==='upwind'&&backup.version===1&&backup.books.length===2&&backup.books[0].meta&&backup.books[0].doc&&backup.books[0].state);
 
-  const B=makeLocal();await B.open();
+  const B=makeLocal({marks:2});await B.open();
   const r1=await importShelf(B,backup,[],metaFor);
   ok('restore: adds every book',r1.added===2&&(await B.get('doc:x')).title==='Book x'&&(await B.get('state:x')).hl.length===2);
   const r2=await importShelf(B,backup,await B.all('meta:'),metaFor);
   ok('restore: twice adds nothing',r2.added===0&&r2.merged===0);
 
-  const Cb=makeLocal();await Cb.open();const own=book('x',[{id:'h1',note:'mine'},{id:'h9'}]);
+  const Cb=makeLocal({marks:2});await Cb.open();const own=book('x',[{id:'h1',note:'mine'},{id:'h9'}]);
   await Cb.put('doc:x',own.doc);await Cb.put('state:x',own.state);await Cb.put('meta:x',metaFor(own.doc,own.state));
   const r3=await importShelf(Cb,backup,await Cb.all('meta:'),metaFor);const st=await Cb.get('state:x');
   ok('restore: merges missing highlights by id',r3.merged===1&&r3.highlights===1&&st.hl.length===3&&st.hl.find(h=>h.id==='h1').note==='mine');
@@ -112,19 +171,19 @@ const errs=[];
 
   // bookmarks ride in the book's state: restored with a new book, merged by id and place into one already there
   const bm=(id,pid)=>({id,pid,at:1});
-  const A2=makeLocal();await A2.open();const bk=book('z',[]);bk.state.bm=[bm('m1','b0'),bm('m2','b5'),{id:'bad'}];
+  const A2=makeLocal({marks:2});await A2.open();const bk=book('z',[]);bk.state.bm=[bm('m1','b0'),bm('m2','b5'),{id:'bad'}];
   await A2.put('doc:z',bk.doc);await A2.put('state:z',bk.state);await A2.put('meta:z',metaFor(bk.doc,bk.state));
   const bm1=JSON.parse(JSON.stringify(await exportShelf(A2)));
-  const B2=makeLocal();await B2.open();
+  const B2=makeLocal({marks:2});await B2.open();
   const q1=await importShelf(B2,bm1,[],metaFor);
   ok('restore: a new book brings its bookmarks',q1.added===1&&(await B2.get('state:z')).bm.length===2);
-  const C2=makeLocal();await C2.open();const mine=book('z',[]);mine.state.bm=[bm('m9','b0')];
+  const C2=makeLocal({marks:2});await C2.open();const mine=book('z',[]);mine.state.bm=[bm('m9','b0')];
   await C2.put('doc:z',mine.doc);await C2.put('state:z',mine.state);await C2.put('meta:z',metaFor(mine.doc,mine.state));
   const q2=await importShelf(C2,bm1,await C2.all('meta:'),metaFor);const s2=await C2.get('state:z');
   ok('restore: merges missing bookmarks by id and place, skipping malformed ones',q2.bookmarks===1&&s2.bm.map(x=>x.id).join()==='m9,m2');
   const q3=await importShelf(C2,bm1,await C2.all('meta:'),metaFor);
   ok('restore: bookmarks twice add nothing',q3.bookmarks===0&&(await C2.get('state:z')).bm.length===2);
-  const D2=makeLocal();await D2.open();
+  const D2=makeLocal({marks:2});await D2.open();
   const q4=await importShelf(D2,backup,[],metaFor);
   ok('restore: an old backup without bookmarks still restores',q4.added===2&&q4.bookmarks===0&&(await D2.get('state:x')).bm===undefined);
 
@@ -135,7 +194,7 @@ const errs=[];
 
 // cloud: the trash (deleted books, highlights, notes and shelves)
 {
-  const F=fakeFirestore();const C=makeCloud(F.fs,{},'u1',{onError:e=>errs.push(e),delay:10000});
+  const F=fakeFirestore();const C=makeCloud(F.fs,{},'u1',{onError:e=>errs.push(e),delay:10000,marks:2});
   await C.put('trash:t1',{id:'t1',kind:'highlights',bookId:'a',deletedAt:1,items:[{id:'h1',segs:[{pid:'b0',s:0,e:4}],note:undefined}]});
   ok('cloud: trash entries are written straight away',F.writes()===1&&F.docs.get('users/u1/trash/t1').items[0].id==='h1');
   await C.put('trash:t2',{id:'t2',kind:'book',bookId:'b',deletedAt:2});
@@ -154,14 +213,14 @@ const errs=[];
 }
 // local: the trash uses the same keys
 {
-  const L=makeLocal();await L.open();
+  const L=makeLocal({marks:2});await L.open();
   await L.put('trash:t1',{id:'t1'});await L.put('meta:a',{id:'a'});
   ok('local: all("trash:") lists only the trash',(await L.all('trash:')).length===1);
 }
 
 // words (vocabulary): stored under users/{uid}/words, coalesced like reading state, in backups
 {
-  const F=fakeFirestore();const C=makeCloud(F.fs,{},'u1',{onError:e=>errs.push(e),delay:10000});
+  const F=fakeFirestore();const C=makeCloud(F.fs,{},'u1',{onError:e=>errs.push(e),delay:10000,marks:2});
   const w={id:'w1',term:'ephemeral',def:'',examples:[{text:'Its calm was ephemeral.',s:13,e:22,bookId:'a',pid:'b0',ws:13,we:22,title:'A',at:1}],added:1,srs:{due:1,interval:0,ease:2.5,reps:0,lapses:0}};
   for(let i=0;i<5;i++) await C.put('word:w1',{...w,srs:{...w.srs,reps:i}});
   ok('cloud: word updates are coalesced',F.writes()===0&&(await C.get('word:w1')).srs.reps===4);
@@ -172,13 +231,13 @@ const errs=[];
 }
 {
   const metaFor=(d,s)=>({id:d.id,title:d.title,hl:(s.hl||[]).length});
-  const A=makeLocal();await A.open();
+  const A=makeLocal({marks:2});await A.open();
   await A.put('doc:x',{id:'x',title:'X',blocks:[{t:'p',id:'b0',text:'hi'}],sections:[]});await A.put('state:x',{hl:[]});await A.put('meta:x',{id:'x',title:'X',hl:0});
   const ex=(pid,ws)=>({text:'s',s:0,e:1,bookId:'x',pid,ws,we:ws+1,title:'X',at:1});
   await A.put('word:w1',{id:'w1',term:'calm',def:'still',examples:[ex('b0',0)],added:1});
   const bk=JSON.parse(JSON.stringify(await exportShelf(A)));
   ok('backup: includes the words',Array.isArray(bk.words)&&bk.words.length===1&&bk.words[0].term==='calm');
-  const B=makeLocal();await B.open();
+  const B=makeLocal({marks:2});await B.open();
   await B.put('word:w1',{id:'w1',term:'calm',def:'',examples:[ex('b9',4)],added:2,srs:{reps:3}});
   const r=await importShelf(B,bk,[],metaFor),w=await B.get('word:w1');
   ok('restore: merges a known word\'s examples, keeps its schedule, fills a missing meaning',r.words===1&&w.examples.length===2&&w.srs.reps===3&&w.def==='still');
@@ -187,7 +246,7 @@ const errs=[];
   // fact cards live with the words: backed up, restored when missing, a newer copy kept
   const f={id:'fabc',kind:'fact',text:'Ink fades.',blank:{s:4,e:9},note:'',bookId:'x',hlId:'h1',pid:'b0',ws:0,we:10,title:'X',added:3};
   await A.put('word:fabc',f);
-  const bk2=JSON.parse(JSON.stringify(await exportShelf(A))),C=makeLocal();await C.open();
+  const bk2=JSON.parse(JSON.stringify(await exportShelf(A))),C=makeLocal({marks:2});await C.open();
   const r3=await importShelf(C,bk2,[],metaFor),fc=await C.get('word:fabc');
   ok('restore: a fact card comes back whole',r3.words===2&&fc&&fc.kind==='fact'&&fc.blank.e===9&&fc.text==='Ink fades.');
   await C.put('word:fabc',{...f,srs:{reps:2}});
@@ -201,7 +260,7 @@ const errs=[];
   await A.put('word:wnew',{id:'wnew',term:'gale',def:'a strong wind',examples:[ex('b0',0)],pics:[pic],added:4});
   const bk3=JSON.parse(JSON.stringify(await exportShelf(A)));
   ok('backup: includes synonyms, antonyms and examples',bk3.words.find(x=>x.id==='w1').syn.length===2&&bk3.words.find(x=>x.id==='w1').dex.length===1);
-  const D=makeLocal();await D.open();
+  const D=makeLocal({marks:2});await D.open();
   await D.put('word:w1',{id:'w1',term:'calm',def:'my own',examples:[ex('b0',0)],syn:['tranquil'],pics:[pic],tried:{muse:'calm'},srs:{reps:5}});
   await D.put('word:fabc',{...f,srs:{reps:1}});
   const r5=await importShelf(D,bk3,[],metaFor),dw=await D.get('word:w1'),df=await D.get('word:fabc'),dn=await D.get('word:wnew');
@@ -218,14 +277,14 @@ const errs=[];
   const metaFor=(d,s)=>({id:d.id,title:d.title,shelf:s.shelf||'',hl:(s.hl||[]).length});
   const DEF=[{id:'travel',name:'Travel'},{id:'history',name:'History'},{id:'finance',name:'Finance'}];
   const mine=[{id:'history',name:'Old times'},{id:'s1',name:'Poetry'}];
-  const A=makeLocal();await A.open();
+  const A=makeLocal({marks:2});await A.open();
   for(const [id,shelf] of [['x','s1'],['y','history'],['z','']]){const d={id,title:'Book '+id,blocks:[{t:'p',id:'b0',text:'hi'}],sections:[]},st={hl:[],shelf};await A.put('doc:'+id,d);await A.put('state:'+id,st);await A.put('meta:'+id,metaFor(d,st));}
   const bk=JSON.parse(JSON.stringify(await exportShelf(A,null,mine)));
   ok('backup: carries the shelf list and each book\'s shelf (in its state)',bk.version===1&&bk.shelves.length===2&&bk.shelves[1].name==='Poetry'&&bk.books.find(b=>b.doc.id==='x').state.shelf==='s1'&&!('shelf' in bk.books[0].doc));
   ok('backup: no list given, no shelves field',!('shelves' in JSON.parse(JSON.stringify(await exportShelf(A)))));
 
   // a shelf that was never arranged takes the backup's list, then those of its own shelves the backup lacks that hold books
-  const B=makeLocal();await B.open();await B.put('settings:app',{workerUrl:'https://w.example'});
+  const B=makeLocal({marks:2});await B.open();await B.put('settings:app',{workerUrl:'https://w.example'});
   const w={id:'w',title:'Book w',blocks:[{t:'p',id:'b0',text:'hi'}],sections:[]};await B.put('doc:w',w);await B.put('state:w',{hl:[],shelf:'finance'});await B.put('meta:w',metaFor(w,{shelf:'finance'}));
   const r1=await importShelf(B,bk,await B.all('meta:'),metaFor,DEF),sb=await B.get('settings:app');
   ok('restore: an unarranged shelf takes the backup\'s names and order, plus its own shelves that hold books',r1.shelves.map(s=>s.name).join()==='Old times,Poetry,Finance'&&sb.shelves.map(s=>s.id).join()==='history,s1,finance');
@@ -235,7 +294,7 @@ const errs=[];
   ok('restore: twice changes no shelves',!r2.shelves&&(await B.get('settings:app')).shelves.length===3);
 
   // an arranged shelf keeps its own names and order; the backup's new shelves join at the end
-  const C=makeLocal();await C.open();const own=[{id:'s9',name:'Cooking'},{id:'history',name:'History'}];
+  const C=makeLocal({marks:2});await C.open();const own=[{id:'s9',name:'Cooking'},{id:'history',name:'History'}];
   await C.put('settings:app',{shelves:own});
   const d0={id:'y',title:'Book y',blocks:[{t:'p',id:'b0',text:'hi'}],sections:[]};await C.put('doc:y',d0);await C.put('state:y',{hl:[],shelf:'s9'});await C.put('meta:y',metaFor(d0,{shelf:'s9'}));
   const r3=await importShelf(C,bk,await C.all('meta:'),metaFor,own);
@@ -248,12 +307,12 @@ const errs=[];
 
   // old backups (no list) still restore, and leave the shelves alone
   const old=JSON.parse(JSON.stringify(bk));delete old.shelves;old.books.forEach(b=>delete b.state.shelf);
-  const D=makeLocal();await D.open();
+  const D=makeLocal({marks:2});await D.open();
   const r4=await importShelf(D,old,[],metaFor,DEF);
   ok('restore: an old backup adds its books unsorted and writes no shelves',r4.added===3&&!r4.shelves&&!(await D.get('settings:app'))&&(await D.get('meta:x')).shelf==='');
   // a broken list entry is skipped
   const bad=JSON.parse(JSON.stringify(bk));bad.shelves.push(null,{id:'',name:'x'},{name:'No id'});
-  const E=makeLocal();await E.open();
+  const E=makeLocal({marks:2});await E.open();
   ok('restore: skips shelves without an id or name',(await importShelf(E,bad,[],metaFor,[])).shelves.length===2);
 }
 // a shelf deleted with its books (the shelf off the list; each book's shelf entry gone, its content and state kept, as
@@ -261,7 +320,7 @@ const errs=[];
 // written again
 {
   const metaFor=(d,s)=>({id:d.id,title:d.title,added:d.added,shelf:s.shelf||'',hl:(s.hl||[]).length});
-  const A=makeLocal();await A.open();const list=[{id:'travel',name:'Travel'},{id:'love',name:'Love Unseen'}];await A.put('settings:app',{shelves:list});
+  const A=makeLocal({marks:2});await A.open();const list=[{id:'travel',name:'Travel'},{id:'love',name:'Love Unseen'}];await A.put('settings:app',{shelves:list});
   const ids=Array.from({length:15},(_,i)=>'L'+String(i).padStart(2,'0'));
   for(const [i,id] of ids.entries()){const d={id,title:'Letter '+i,added:1e12+i,blocks:[{t:'p',id:'b0',text:'hi'}],sections:[]},st={hl:i===0?[{id:'h1'}]:[],shelf:'love'};await A.put('doc:'+id,d);await A.put('state:'+id,st);await A.put('meta:'+id,metaFor(d,st));}
   const bk=JSON.parse(JSON.stringify(await exportShelf(A,null,list)));
@@ -285,35 +344,35 @@ const errs=[];
 }
 // cloud: a backup's shelves restore into settings/app, which Firestore takes (no arrays in arrays)
 {
-  const F=fakeFirestore();const C=makeCloud(F.fs,{},'u1',{onError:e=>errs.push(e),delay:10000});
+  const F=fakeFirestore();const C=makeCloud(F.fs,{},'u1',{onError:e=>errs.push(e),delay:10000,marks:2});
   const metaFor=(d,s)=>({id:d.id,title:d.title,shelf:s.shelf||'',hl:(s.hl||[]).length});
   const bk={app:'upwind',version:1,books:[{meta:{id:'x'},doc:{id:'x',title:'X',blocks:[{t:'p',id:'b0',text:'hi'}],sections:[]},state:{hl:[],shelf:'s1'}}],shelves:[{id:'s1',name:'Poetry'}]};
   const r=await importShelf(C,bk,[],metaFor,[{id:'travel',name:'Travel'}]);await C.flush();
-  ok('cloud: restored shelves land in settings/app, a book\'s shelf in its state',r.shelves.length===1&&F.docs.get('users/u1/settings/app').shelves[0].name==='Poetry'&&F.docs.get('users/u1/state/x').shelf==='s1'&&F.docs.get('users/u1/meta/x').shelf==='s1');
+  ok('cloud: restored shelves land in settings/app, a book\'s shelf in its state',r.shelves.length===1&&F.docs.get('users/u1/settings/app').shelves[0].name==='Poetry'&&F.docs.get('users/u1/marks/x').shelf==='s1'&&F.docs.get('users/u1/meta/x').shelf==='s1');
 }
 
 // the study log (settings:app's studyLog, Study's reviews by day): in backups, merged on restore with the other settings kept
 {
   const metaFor=(d,s)=>({id:d.id,title:d.title,shelf:s.shelf||'',hl:(s.hl||[]).length});
   const LOG={'2026-10-24':{reviews:12,new:3},'2026-10-25':{reviews:4,new:0}};
-  const A=makeLocal();await A.open();
+  const A=makeLocal({marks:2});await A.open();
   const d={id:'x',title:'X',blocks:[{t:'p',id:'b0',text:'hi'}],sections:[]};await A.put('doc:x',d);await A.put('state:x',{hl:[]});await A.put('meta:x',metaFor(d,{}));
   const bk=JSON.parse(JSON.stringify(await exportShelf(A,null,null,LOG)));
   ok('backup: carries the study log',JSON.stringify(bk.studyLog)===JSON.stringify(LOG)&&!('studyLog' in JSON.parse(JSON.stringify(await exportShelf(A)))));
-  const B=makeLocal();await B.open();
+  const B=makeLocal({marks:2});await B.open();
   const r1=await importShelf(B,bk,[],metaFor,[]);
   ok('restore: the log comes back into settings:app',JSON.stringify(r1.studyLog)===JSON.stringify(LOG)&&JSON.stringify((await B.get('settings:app')).studyLog)===JSON.stringify(LOG)&&!r1.shelves);
-  const C=makeLocal();await C.open();
+  const C=makeLocal({marks:2});await C.open();
   await C.put('settings:app',{workerUrl:'https://w.example',shelves:[{id:'s1',name:'Poetry'}],studyLog:{'2026-10-25':{reviews:9,new:1},'2026-10-26':{reviews:2,new:2}}});
   const r2=await importShelf(C,{...bk,shelves:[{id:'s2',name:'Maps'}]},[],metaFor,[]),sc=await C.get('settings:app');
   ok('restore: days merge (the larger counts), the other settings stay, shelves and log in one write',JSON.stringify(sc.studyLog)==='{"2026-10-25":{"reviews":9,"new":1},"2026-10-26":{"reviews":2,"new":2},"2026-10-24":{"reviews":12,"new":3}}'
     &&sc.workerUrl==='https://w.example'&&sc.shelves.map(s=>s.name).join()==='Poetry,Maps'&&r2.studyLog&&r2.shelves);
   const r3=await importShelf(C,bk,await C.all('meta:'),metaFor,[]);
   ok('restore: the same log again changes nothing',!r3.studyLog&&!r3.shelves&&(await C.get('settings:app')).studyLog['2026-10-24'].reviews===12);
-  const D=makeLocal();await D.open();const plain={...bk};delete plain.studyLog;
+  const D=makeLocal({marks:2});await D.open();const plain={...bk};delete plain.studyLog;
   ok('restore: a backup without a log writes no settings',!(await importShelf(D,plain,[],metaFor,[])).studyLog&&!(await D.get('settings:app')));
   // cloud: it lands in settings/app, which Firestore takes (a map of maps)
-  const F=fakeFirestore();const CL=makeCloud(F.fs,{},'u1',{onError:e=>errs.push(e),delay:10000});
+  const F=fakeFirestore();const CL=makeCloud(F.fs,{},'u1',{onError:e=>errs.push(e),delay:10000,marks:2});
   await CL.put('settings:app',{workerUrl:'https://w.example'});
   await importShelf(CL,bk,[],metaFor,[]);await CL.flush();
   ok('cloud: a restored log lands in settings/app beside the other settings',F.docs.get('users/u1/settings/app').studyLog['2026-10-24'].new===3&&F.docs.get('users/u1/settings/app').workerUrl==='https://w.example');
@@ -329,11 +388,11 @@ const errs=[];
   ok('limits: 6 plates, each at most 700 KB',BOOKPLATE_MAX===6&&PLATE_BYTES===700*1024);
   ok('validPlates keeps only image data URLs with a usable id, and only the three fields',validPlates([...six.slice(0,1),{id:'x',src:'http://evil/x.png'},{src:'data:image/png;base64,AA'},{id:'a/b',src:'data:image/png;base64,AA'},null,{id:'y',src:'data:image/png;base64,AA',added:5,extra:1}]).map(p=>p.id).join()==='p0,y'&&!('extra' in validPlates([{id:'y',src:'data:image/png;base64,AA',extra:1}])[0]));
   ok('plateRefs keeps id and added only',JSON.stringify(plateRefs([{id:'a',added:2,src:'x'},{id:'',added:1},null,{id:'b/c'},{id:'d'}]))==='[{"id":"a","added":2},{"id":"d","added":0}]');
-  const A=makeLocal();await A.open();
+  const A=makeLocal({marks:2});await A.open();
   const bk=JSON.parse(JSON.stringify(await exportShelf(A,null,null,null,six)));
   ok('backup: the same file format as before (id, src, added), and none when there are none',bk.bookplates.length===6&&Object.keys(bk.bookplates[0]).sort().join()==='added,id,src'&&!('bookplates' in JSON.parse(JSON.stringify(await exportShelf(A,null,null,null,[])))));
   // restore into a store whose settings still hold plates inline (an older version): they move, the backup's join the end
-  const B=makeLocal();await B.open();
+  const B=makeLocal({marks:2});await B.open();
   await B.put('settings:app',{workerUrl:'https://w.example',bookplates:[six[3],plate('mine',10)]});
   const r=await importShelf(B,bk,[],metaFor,[]),set=await B.get('settings:app');
   ok('restore: the missing plates join the end by id (none doubled), the other settings stay, the list holds no pictures',set.bookplates.map(p=>p.id).join()==='p3,mine,p0,p1,p2,p4'&&set.bookplates.every(p=>Object.keys(p).sort().join()==='added,id')&&set.workerUrl==='https://w.example');
@@ -343,19 +402,19 @@ const errs=[];
   ok('restore: the same backup again changes nothing',!r2.bookplates);
   // the new format round trip: export from the records' plates, restore into an empty store
   const out=JSON.parse(JSON.stringify(await exportShelf(B,null,null,null,await Promise.all(set.bookplates.map(async p=>({...p,src:(await B.get('plate:'+p.id)).src}))))));
-  const N=makeLocal();await N.open();const rn=await importShelf(N,out,[],metaFor,[]);
+  const N=makeLocal({marks:2});await N.open();const rn=await importShelf(N,out,[],metaFor,[]);
   ok('round trip: a new export restores into an empty store with the same plates in the same order',rn.bookplates.map(p=>p.id).join()==='p3,mine,p0,p1,p2,p4'&&(await N.get('settings:app')).bookplates.map(p=>p.id).join()===rn.bookplates.map(p=>p.id).join());
   // limits
-  const C=makeLocal();await C.open();await C.put('settings:app',{bookplates:[ref(plate('big',650))]});await C.put('plate:big',{id:'big',src:plate('big',650).src});
+  const C=makeLocal({marks:2});await C.open();await C.put('settings:app',{bookplates:[ref(plate('big',650))]});await C.put('plate:big',{id:'big',src:plate('big',650).src});
   const over={...bk,bookplates:[plate('huge',701),plate('fits',700)]},r3=await importShelf(C,over,[],metaFor,[]);
   ok('restore: a plate over 700 KB is skipped, one of 700 KB is added, with no total limit',r3.bookplates.map(p=>p.id).join()==='big,fits'&&!(await C.get('plate:huge'))&&!!(await C.get('plate:fits')));
-  const D=makeLocal();await D.open();await D.put('settings:app',{bookplates:Array.from({length:6},(_,i)=>({id:'z'+i,added:i}))});
+  const D=makeLocal({marks:2});await D.open();await D.put('settings:app',{bookplates:Array.from({length:6},(_,i)=>({id:'z'+i,added:i}))});
   const r4=await importShelf(D,bk,[],metaFor,[]);
   ok('restore: stops at six plates and writes no record for the ones left out',!r4.bookplates&&!(await D.get('plate:p0')));
-  const E=makeLocal();await E.open();const old={...bk};delete old.bookplates;
+  const E=makeLocal({marks:2});await E.open();const old={...bk};delete old.bookplates;
   ok('restore: a backup without plates writes no settings',!(await importShelf(E,old,[],metaFor,[])).bookplates&&!(await E.get('settings:app')));
   // the move from inline storage
-  const M=makeLocal();await M.open();
+  const M=makeLocal({marks:2});await M.open();
   const inline={workerUrl:'w',studyLog:{'2026-12-01':{reviews:1,new:0}},bookplates:[plate('a',50),{id:'bad',src:'nope'},plate('b',50)]};
   const moved=await movePlates(M,inline);
   ok('move: records first, then the list without pictures; a bad entry is dropped; other settings kept',moved.bookplates.map(p=>p.id).join()==='a,b'&&moved.workerUrl==='w'&&moved.studyLog&&(await M.get('settings:app')).bookplates.every(p=>!('src' in p))&&(await M.get('plate:a')).src===plate('a',50).src);
@@ -363,7 +422,7 @@ const errs=[];
   const recs=await plateRecords(M,[plate('a',50),{id:'c',added:3}]);
   ok('move: run again with the record there is harmless, and a plain entry passes through',recs.refs.map(p=>p.id).join()==='a,c'&&recs.moved===1);
   // cloud: one record per plate under the user; settings/app stays small
-  const F=fakeFirestore();const CL=makeCloud(F.fs,{},'u1',{onError:e=>errs.push(e),delay:10000});
+  const F=fakeFirestore();const CL=makeCloud(F.fs,{},'u1',{onError:e=>errs.push(e),delay:10000,marks:2});
   const big=plate('x',700);
   await CL.put('plate:x',{id:'x',src:big.src});
   ok('cloud: a plate at the limit is written under users/{uid}/plates/{id} (so under the existing rule), one record, under 1 MiB',F.docs.has('users/u1/plates/x')&&JSON.stringify(F.docs.get('users/u1/plates/x')).length<1048576-200*1024&&F.writes()===1);
@@ -371,15 +430,15 @@ const errs=[];
   await CL.del('plate:x');ok('cloud: del removes the record',!F.docs.has('users/u1/plates/x')&&(await CL.get('plate:x'))===undefined);
   // reads are cache-first, like chunks: the cache answers without asking the server
   const F2=fakeFirestore();let server=0;const fs2={...F2.fs,getDoc:async r=>{server++;return F2.fs.getDoc(r);}};
-  const C2=makeCloud(fs2,{},'u1',{onError:e=>errs.push(e),delay:10000});await C2.put('plate:y',{id:'y',src:'data:image/png;base64,AA'});
+  const C2=makeCloud(fs2,{},'u1',{onError:e=>errs.push(e),delay:10000,marks:2});await C2.put('plate:y',{id:'y',src:'data:image/png;base64,AA'});
   ok('cloud: a plate in the cache is read without the server',(await C2.get('plate:y')).id==='y'&&server===0);
   // the move on the cloud: records are in the store before the list that names them
-  const F3=fakeFirestore();const C3=makeCloud(F3.fs,{},'u1',{onError:e=>errs.push(e),delay:10000});
+  const F3=fakeFirestore();const C3=makeCloud(F3.fs,{},'u1',{onError:e=>errs.push(e),delay:10000,marks:2});
   await movePlates(C3,{bookplates:six.slice(0,3)});
   const order=[...F3.docs.keys()];
   ok('cloud: the move writes the three plate records, then settings/app',order.slice(0,3).every(k=>k.startsWith('users/u1/plates/'))&&order[3]==='users/u1/settings/app'&&F3.docs.get('users/u1/settings/app').bookplates.length===3);
   // a restore on the cloud: six plates of 285 KB, records then the list
-  const F4=fakeFirestore();const C4=makeCloud(F4.fs,{},'u1',{onError:e=>errs.push(e),delay:10000});
+  const F4=fakeFirestore();const C4=makeCloud(F4.fs,{},'u1',{onError:e=>errs.push(e),delay:10000,marks:2});
   await importShelf(C4,bk,[],metaFor,[]);
   const k4=[...F4.docs.keys()];
   ok('cloud: a restore writes six plate records and then the list, with no 1 MiB error',k4.filter(k=>k.startsWith('users/u1/plates/')).length===6&&k4.at(-1)==='users/u1/settings/app'&&errs.length===0);
@@ -394,7 +453,7 @@ const errs=[];
 
 // entries (the commonplace book): users/{uid}/entries, coalesced like words, in backups
 {
-  const F=fakeFirestore();const C=makeCloud(F.fs,{},'u1',{onError:e=>errs.push(e),delay:10000});
+  const F=fakeFirestore();const C=makeCloud(F.fs,{},'u1',{onError:e=>errs.push(e),delay:10000,marks:2});
   const e={id:'e1',text:'First line\nA #lesson',date:'2026-11-05',added:1,up:1};
   await C.put('entry:e1',e);await C.put('entry:e1',{...e,up:2});
   ok('cloud: entry writes are coalesced and all("entry:") includes them',F.writes()===0&&(await C.all('entry:')).length===1&&(await C.all('entry:'))[0].up===2&&(await C.get('entry:e1')).up===2);
@@ -403,30 +462,30 @@ const errs=[];
   await C.put('entry:e2',{id:'e2',text:'two',date:'2026-11-04',added:2,up:2});
   ok('cloud: all("entry:") lists the saved ones and the queued',(await C.all('entry:')).length===2);
   await C.del('entry:e1');ok('cloud: del removes an entry',!F.docs.has('users/u1/entries/e1'));
-  const L=makeLocal();await L.open();await L.put('entry:e3',{id:'e3',text:'x'});await L.put('word:w',{id:'w',term:'t'});
+  const L=makeLocal({marks:2});await L.open();await L.put('entry:e3',{id:'e3',text:'x'});await L.put('word:w',{id:'w',term:'t'});
   ok('local: all("entry:") lists only entries',(await L.all('entry:')).length===1);
 }
 {
   const metaFor=(d,s)=>({id:d.id,title:d.title,hl:(s.hl||[]).length});
-  const A=makeLocal();await A.open();
+  const A=makeLocal({marks:2});await A.open();
   await A.put('entry:e1',{id:'e1',text:'Old copy #a',date:'2026-10-01',added:1,up:10});
   await A.put('entry:e2',{id:'e2',text:'Only here',date:'2026-10-02',added:2,up:20});
   const bk=JSON.parse(JSON.stringify(await exportShelf(A)));
   ok('backup: includes the entries',Array.isArray(bk.entries)&&bk.entries.length===2&&bk.entries.some(x=>x.id==='e2'&&x.text==='Only here'));
-  const B=makeLocal();await B.open();
+  const B=makeLocal({marks:2});await B.open();
   await B.put('entry:e1',{id:'e1',text:'Newer edit',date:'2026-10-01',added:1,up:30});
   const r=await importShelf(B,bk,[],metaFor);
   ok('restore: adds the missing entry and keeps the newer copy of one on both sides',r.entries===1&&(await B.get('entry:e2')).text==='Only here'&&(await B.get('entry:e1')).text==='Newer edit');
-  const C=makeLocal();await C.open();await C.put('entry:e1',{id:'e1',text:'Older here',date:'2026-10-01',added:1,up:5});
+  const C=makeLocal({marks:2});await C.open();await C.put('entry:e1',{id:'e1',text:'Older here',date:'2026-10-01',added:1,up:5});
   const r2=await importShelf(C,bk,[],metaFor);
   ok('restore: a newer entry in the backup replaces the older one here',r2.entries===2&&(await C.get('entry:e1')).text==='Old copy #a');
   const r3=await importShelf(C,bk,[],metaFor);
   ok('restore: the same backup again changes nothing',r3.entries===0);
-  const D=makeLocal();await D.open();
+  const D=makeLocal({marks:2});await D.open();
   const bad={app:'upwind',version:1,books:[],entries:[null,{},{id:'x'},{id:'y',text:7},{id:'z',text:'  '},{id:'ok',text:'fine',date:'2026-01-01',added:1,up:1}]};
   const r4=await importShelf(D,bad,[],metaFor);
   ok('restore: skips malformed entries',r4.entries===1&&(await D.all('entry:')).length===1);
-  const G=makeLocal();await G.open();
+  const G=makeLocal({marks:2});await G.open();
   const g=(o)=>({id:'g',text:'t',date:'2026-01-01',added:1,up:1,...o});
   const rg=await importShelf(G,{app:'upwind',version:1,books:[],entries:[g({id:'a/b'}),g({id:''}),g({id:5}),g({text:5}),g({date:5}),g({date:'2026-1-1'}),g({date:'2026-01-01T00'}),g({date:undefined}),g({added:'1'}),g({added:undefined})]},[],metaFor);
   ok('restore: skips a slash id, non-string id, text or date, a bad date, a non-number added',rg.entries===0&&(await G.all('entry:')).length===0);

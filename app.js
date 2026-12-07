@@ -1,5 +1,5 @@
 // own-shelf app (formerly Upwind). Ported from legacy/app-script.js; all data goes through the store.js adapters.
-import {makeLocal,makeCloud,exportShelf,importShelf,BOOKPLATE_MAX,PLATE_BYTES,validPlates,plateRefs,movePlates} from './store.js';
+import {MARKS_VERSION,makeLocal,makeCloud,exportShelf,importShelf,BOOKPLATE_MAX,PLATE_BYTES,validPlates,plateRefs,movePlates} from './store.js';
 import {firebaseConfig,WORKER_URL} from './config.js';
 import {wordId,normTerm,termKey,sentenceAround,isDue,schedule,nextLabel,dayStart,progress,dueByDay,LOG_DAYS,logReview,newOn,pruneLog,reviewsByDay,streak,cloze,datamuseUrl,parseDatamuse,wiktionaryUrl,parseWiktionary,baseForms,isFact,factId,factCloze,wordsIn,snapWords,
   datamuseRelUrl,parseDatamuseWords,wikitextUrl,parseWikitext,cleanText,parseList,parseExamples,mergeExtras} from './vocab.js';
@@ -122,53 +122,70 @@ function bmCounts(){
 const hasMarks=m=>m.hl>0||m.bm>0;
 async function saveMeta(){ if(!DOC) return; const m=metaFor(DOC,{...ST,hl:HL}); META=META.filter(x=>x.id!==m.id).concat(m); await DB.put('meta:'+m.id,m); }
 
-/* A book's marks (highlights ST.hl, bookmarks ST.bm) are stored one entry each (store.js, markSet and markDel): a save
-   never writes a list, so one device's save can't erase another device's marks, and no write reads first. The open book
-   keeps MARKED, each list as it last went to (or came from) the store, id → JSON; syncMarks sends the difference between
-   that and HL / ST.bm, entry by entry, then updates MARKED. Every change to the open book's marks goes through saveState
-   (commit and the bookmark functions call it), which runs syncMarks at once, never debounced. The store's own snapshots
-   (onRemoteState) bring in other devices' marks; they are the truth, so there is nothing to merge. */
+/* A book's marks (highlights ST.hl, bookmarks ST.bm) are stored one entry each (store.js, markBatch): a save never writes
+   a list, so one device's save can't erase another device's marks, and no write reads first. The open book keeps MARKED,
+   each list as it last went to (or came from) the store, id → JSON; syncMarks sends the difference between that and
+   HL / ST.bm, entry by entry in one write, then updates MARKED. Every change to the open book's marks goes through
+   saveState (commit and the bookmark functions call it), which runs syncMarks at once, never debounced. The store's own
+   snapshots (onRemoteState) bring in other devices' marks; they are the truth, so there is nothing to merge. */
 const markMap=l=>new Map((l||[]).map(m=>[m.id,JSON.stringify(m)]));
 let MARKED={hl:new Map(),bm:new Map()};
-// the store calls for the difference between a list and the ids and JSON it was read as → [setCalls, delCalls]
+let sendSeq=0;           // counts the syncs that sent something: a remote state read before a later send is stale
+const GONE=new Set();    // highlights removed on another device while open in the note box or toolbar: not written back
+// the store's calls for the difference between a list and the ids and JSON it was read as → {sets, dels}
 function markDiff(was,list){
   const sets=[],seen=new Set();
   for(const m of list||[]){seen.add(m.id);if(was.get(m.id)!==JSON.stringify(m)) sets.push(m);}
   return {sets,dels:[...was.keys()].filter(i=>!seen.has(i))};
 }
+const markOps=(kind,{sets,dels})=>[...sets.map(m=>({kind,set:m})),...dels.map(i=>({kind,del:i}))];
 function syncMarks(){
   if(!DOC||!ST||!DB) return;
-  const id=DOC.id;
-  for(const [kind,list] of [['hl',HL],['bm',ST.bm||[]]]){
-    const {sets,dels}=markDiff(MARKED[kind],list);
-    sets.forEach(m=>DB.markSet(id,kind,m));dels.forEach(i=>DB.markDel(id,kind,i));
-    if(sets.length||dels.length) MARKED[kind]=markMap(list);
+  const ops=[];
+  for(const [kind,all] of [['hl',HL],['bm',ST.bm||[]]]){
+    const list=kind==='hl'?all.filter(m=>!GONE.has(m.id)):all,d=markDiff(MARKED[kind],list);
+    if(d.sets.length||d.dels.length){ops.push(...markOps(kind,d));MARKED[kind]=markMap(list);}
   }
+  if(ops.length){sendSeq++;DB.markBatch(DOC.id,ops);}
 }
-// The same for a book that isn't open: its state was read as `before` (marksSnap), edited, and is now `st`.
+// The same for a book that isn't open: its state was read as `before` (marksSnap), edited, and is now `st`. One write.
 const marksSnap=st=>({hl:markMap(st.hl),bm:markMap(st.bm)});
 async function pushMarks(id,st,before){
-  for(const kind of ['hl','bm']){
-    const {sets,dels}=markDiff(before[kind],st[kind]);
-    for(const m of sets) await DB.markSet(id,kind,m);
-    for(const i of dels) await DB.markDel(id,kind,i);
-  }
+  const ops=[...markOps('hl',markDiff(before.hl,st.hl)),...markOps('bm',markDiff(before.bm,st.bm))];
+  if(ops.length) await DB.markBatch(id,ops);
 }
 // The plain fields the open book has changed since they were last sent (or read): only these go out, so a device that
 // only scrolled never writes over another's finished, and a device that didn't touch the furthest point never sends it.
 const PLAINF=['pos','maxP','readMs','done','finished','shelf','opened'];
 let SENT={};
+let serverSeen=true; // false from opening a book the cache didn't hold until a server snapshot arrives: nothing of the blank start is sent
 const fieldsOf=st=>Object.fromEntries(PLAINF.filter(k=>st[k]!==undefined).map(k=>[k,JSON.stringify(st[k])]));
 function changedFields(){
   const now=fieldsOf(ST),out={};
   for(const k of PLAINF) if(now[k]!==undefined&&now[k]!==SENT[k]){out[k]=JSON.parse(now[k]);SENT[k]=now[k];}
   return out;
 }
+// A snapshot's plain fields. A field this device hasn't changed (its value still is what it last sent or read) takes the
+// snapshot's, so a slow first read doesn't leave the place set back; one it has changed keeps its change, except that the
+// furthest point is the larger of the two, the reading time the snapshot's plus what this device added, and the checkpoints
+// the union. finished, shelf and opened changed here stay: the later write.
+function adoptFields(st){
+  for(const k of ['maxP','readMs','finished','done']){
+    if(st[k]===undefined) continue;
+    const rs=JSON.stringify(st[k]);
+    if(rs===SENT[k]) continue;
+    if(ST[k]===undefined||JSON.stringify(ST[k])===SENT[k]){ST[k]=JSON.parse(rs);SENT[k]=rs;}
+    else if(k==='maxP'){ST.maxP=Math.max(ST.maxP||0,st.maxP);SENT.maxP=rs;}
+    else if(k==='readMs'){ST.readMs=st.readMs+Math.max(0,(ST.readMs||0)-(JSON.parse(SENT.readMs||'0')));SENT.readMs=rs;}
+    else if(k==='done'){ST.done=[...new Set([...(ST.done||[]),...st.done])];SENT.done=rs;}
+  }
+}
 // Marks go out now; the plain fields, the book's own, after 500 ms (the store coalesces them again). Both, without a
 // meta write: for a book that is leaving.
 function saveFields(){
   if(!DOC||!ST||!DB) return;
   syncMarks();
+  if(!serverSeen) return;
   const f=changedFields();
   if(Object.keys(f).length) return DB.putFields(DOC.id,f);
 }
@@ -177,33 +194,59 @@ let stT;function saveState(now){
   const id=DOC&&DOC.id,f=()=>{if(!DOC||DOC.id!==id)return;const p=saveFields();return Promise.all([p,saveMeta()]);};
   if(now) return f(); stT=setTimeout(f,500);
 }
-// The open book's state document, watched: another device's marks arrive while the book is open. onRemoteState runs for each
+// The open book's state, watched: another device's marks arrive while the book is open. onRemoteState runs for each
 // snapshot after the first (openBook takes that one as the state it opens with).
 let stWatch=null,openTok=0;
-function closeStateWatch(){if(stWatch){stWatch.close();stWatch=null;}remotePending=null;}
-let remotePending=null;
+function closeStateWatch(){if(stWatch){stWatch.close();stWatch=null;}remotePending=null;GONE.clear();}
+let remotePending=null; // {id, st, info, seq}: a snapshot held back while a selection is being made
 function selecting(){
   if(!$('#tool').classList.contains('hidden')) return true;
   const sel=getSelection();return !!(sel&&!sel.isCollapsed&&sel.rangeCount&&$('#col').contains(sel.anchorNode));
 }
-function onRemoteState(id,st){
+// When the selection ends: the held snapshot, unless this device has sent something since it was read (then it is stale;
+// the cloud's next snapshot includes that send; local mode has no echo, so read the record again).
+function applyHeld(){
+  const p=remotePending;remotePending=null;if(!p||!DOC||DOC.id!==p.id) return;
+  if(p.seq===sendSeq) onRemoteState(p.id,p.st,p.info);
+  else if(DB.kind==='local'){const id=p.id;DB.get('state:'+id).then(s=>s&&onRemoteState(id,s)).catch(()=>{});}
+}
+// A highlight that was open in the note box or toolbar when another device removed it: dropped once that closes
+function dropGone(){
+  if(!GONE.size||!DOC) return;
+  const drop=HL.filter(h=>GONE.has(h.id)&&h!==noteTarget&&h!==editing);
+  if(!drop.length) return;
+  drop.forEach(h=>GONE.delete(h.id));
+  HL=HL.filter(h=>!drop.includes(h));ST.hl=HL;
+  rerender(drop.flatMap(h=>h.segs.map(g=>g.pid)));updateCount();bmRefresh();
+}
+function onRemoteState(id,st,info){
   if(!DOC||DOC.id!==id||!st) return;
+  if(info&&!info.fromCache) serverSeen=true;
   syncMarks(); // what this device changed and hasn't sent goes first; the snapshot after it includes it
-  if(selecting()){remotePending=st;return;} // a selection is being made: the page isn't redrawn under it; hideTool applies this
+  if(selecting()){remotePending={id,st,info,seq:sendSeq};return;} // a selection is being made: the page isn't redrawn under it
   remotePending=null;
+  adoptFields(st);
   const dirty=new Set();let changed=false,bmChanged=false;
   // highlights: keep this device's objects (the note box and the toolbar hold them), updated in place
   const remote=new Map((st.hl||[]).map(h=>[h.id,h])),next=[];
   for(const c of HL){
     const r=remote.get(c.id),busy=c===noteTarget||c===editing;
-    if(!r){if(busy){next.push(c);continue;}c.segs.forEach(g=>dirty.add(g.pid));MARKED.hl.delete(c.id);changed=true;continue;}
-    remote.delete(c.id);
-    if(!busy&&JSON.stringify(r)!==JSON.stringify(c)){
+    if(!r){
+      if(busy){ // removed elsewhere while being edited: kept on screen until it closes, never written back
+        if(!GONE.has(c.id)){GONE.add(c.id);MARKED.hl.delete(c.id);if(c===noteTarget) toast('That highlight was removed on another device. Your note stays open but won’t be saved.');}
+        next.push(c);continue;
+      }
+      c.segs.forEach(g=>dirty.add(g.pid));MARKED.hl.delete(c.id);changed=true;continue;
+    }
+    remote.delete(c.id);GONE.delete(c.id);
+    if(JSON.stringify(r)!==JSON.stringify(c)){
       c.segs.forEach(g=>dirty.add(g.pid));
+      const was=JSON.parse(MARKED.hl.get(c.id)||'{}'),note=c.note,mineNote=busy&&c.note!==was.note; // a note being written here is kept
       Object.keys(c).forEach(k=>delete c[k]);Object.assign(c,JSON.parse(JSON.stringify(r)));
+      if(mineNote) c.note=note;
       c.segs.forEach(g=>dirty.add(g.pid));changed=true;
     }
-    if(!busy) MARKED.hl.set(c.id,JSON.stringify(c));
+    MARKED.hl.set(c.id,JSON.stringify(r));
     next.push(c);
   }
   for(const r of remote.values()){const h=JSON.parse(JSON.stringify(r));next.push(h);MARKED.hl.set(h.id,JSON.stringify(h));h.segs.forEach(g=>dirty.add(g.pid));changed=true;}
@@ -898,10 +941,16 @@ async function addDoc(d,{kindle,quiet}={}){
     if(!quiet){toast(r?`Merged: ${plural(r.added,'new highlight')}${r.dropped?` · ${r.dropped} no longer in the notebook`:''}${Object.entries(r.recoloured).map(([c,n])=>` · ${n} moved to ${meaning(c)}`).join('')}`:kindle?'No new highlights — opening it':'Already on your shelf — opening it');openBook(d.id);}
     return r?'merged':'same';
   }
+  // The same text added again while its old copy is in the Trash: the old copy comes back, marks and all (the Trash keeps it 30 days)
+  const gone=(await DB.all('trash:')).find(e=>e.kind==='book'&&e.bookId===d.id);
+  if(gone&&!(await restoreEntry(gone))){
+    if(!quiet){toast('Restored from the Trash');openBook(d.id);}
+    return 'added';
+  }
   d.added=Date.now();
   const used=META.slice().sort((a,b)=>b.added-a.added).slice(0,3).map(m=>m.color);let c=META.length%COVERS.length;while(used.includes(c))c=(c+1)%COVERS.length;d.color=c;
   const st={hl,pos:0,maxP:0,done:[],opened:Date.now()};
-  await DB.put('doc:'+d.id,d);await DB.del('state:'+d.id);await DB.put('state:'+d.id,st);const m=metaFor(d,st);await DB.put('meta:'+d.id,m);META.push(m); // a fresh state: the same text added again after its old copy was removed starts clean
+  await DB.put('doc:'+d.id,d);await DB.put('state:'+d.id,st);const m=metaFor(d,st);await DB.put('meta:'+d.id,m);META.push(m);
   untrashBook(d.id); // the same text added again while its old copy is in the Trash
   if(!quiet) openBook(d.id);
   return 'added';
@@ -1035,12 +1084,12 @@ async function openBook(id,opts){
   closeStateWatch();const tok=++openTok;
   // read first: the save timers expect DOC and ST together. The read is the state's first snapshot; the ones after it
   // (other devices' marks) go to onRemoteState while this book is open.
-  const w=await DB.openState(id,s=>onRemoteState(id,s));
+  const w=await DB.openState(id,(s,info)=>onRemoteState(id,s,info));
   const st=w.state||{hl:[],pos:0,maxP:0,done:[]};
   if(tok!==openTok){w.close();return;} // another book was asked for meanwhile: that one wins
   const sm=META.find(x=>x.id===id);if(sm) st.shelf=sm.shelf||''; // a move just before opening may not be in the state yet
   stWatch=w;
-  DOC=d;ST=st;ST.done=ST.done||[];HL=ST.hl||[];if(!ST.bm) ST.bm=[];MARKED={hl:markMap(HL),bm:markMap(ST.bm)};SENT=fieldsOf(ST);ST.opened=Date.now();landSeen=false;lastTick=Date.now();
+  DOC=d;ST=st;ST.done=ST.done||[];HL=ST.hl||[];if(!ST.bm) ST.bm=[];MARKED={hl:markMap(HL),bm:markMap(ST.bm)};SENT=fieldsOf(ST);serverSeen=w.state!==undefined||!w.fromCache;ST.opened=Date.now();landSeen=false;lastTick=Date.now();
   show('reader');buildReader();$('#busy').classList.add('hidden');
   ls.set('last',id);
   if(nav!=='none'&&new URLSearchParams(location.search).get('book')!==id){
@@ -1549,7 +1598,7 @@ function showTool(rect,h,pic){
   let top=rect.top-hh-10;if(top<70)top=rect.bottom+10;
   tool.style.top=top+'px';tool.style.left=Math.max(10,Math.min(innerWidth-w-10,rect.left+rect.width/2-w/2))+'px';tool.style.transform='none';
 }
-function hideTool(){tool.classList.add('hidden');pendingSegs=null;editing=null;if(picPid){picPid=null;markPicked();}if(remotePending&&DOC) onRemoteState(DOC.id,remotePending);}
+function hideTool(){tool.classList.add('hidden');pendingSegs=null;editing=null;if(picPid){picPid=null;markPicked();}if(remotePending&&DOC) applyHeld();dropGone();}
 tool.addEventListener('mousedown',e=>e.preventDefault());
 tool.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;
@@ -1668,7 +1717,7 @@ function autosaveNote(){
   h.note=v;commit();rerender(h.segs.map(s=>s.pid));
 }
 NED.addEventListener('input',()=>{if(!NED.textContent&&NED.innerHTML) NED.innerHTML='';caretIntoView();fmtState();clearTimeout(noteTimer);noteTimer=setTimeout(autosaveNote,1000);});
-function closeNote(){clearTimeout(noteTimer);noteTimer=0;$('#noteBox').classList.add('hidden');noteTarget=null;}
+function closeNote(){clearTimeout(noteTimer);noteTimer=0;$('#noteBox').classList.add('hidden');noteTarget=null;dropGone();}
 // Done, a tap outside, the quote and Escape close the box and keep the note. Changed since opening: "Note saved · Undo"
 // (Undo puts the old note back); a cleared one goes to the Trash. Nothing changed: it just closes.
 function saveNote(){
@@ -3358,7 +3407,7 @@ async function sortRest(){
     makeFact(it,SORT.blank.get(it.key),at+i);it.h.study=v;SORT.blank.delete(it.key);
     if(!by.has(it.bookId)) by.set(it.bookId,new Set());by.get(it.bookId).add(it.h.id);
   });
-  by.forEach((ids,id)=>editState(id,hl=>hl.forEach(h=>{if(ids.has(h.id)) h.study=v;}))); // one write per book
+  by.forEach((ids,id)=>editState(id,hl=>hl.forEach(h=>{if(ids.has(h.id)) h.study=v;}))); // one write per book: all its changed highlights go in one markBatch
   toast(`Made ${plural(n,'fact card')}`);listSort();wdChips();
 }
 // A highlight's fact card (format: vocab.js). Made again, it keeps its schedule.
@@ -3850,7 +3899,7 @@ function setupError(e){
   if(/database \S+ does not exist|Cloud Firestore API has not been used/.test(e&&e.message||'')) return `${p} has no Firestore database yet. Create one under Firestore Database.`;
   return '';
 }
-function syncError(e){console.error(e);toast(setupError(e)||(e&&e.code==='permission-denied'?'Sync was refused. Check the Firestore rules.':'Couldn’t sync a change'+(e&&e.code?` (${e.code})`:'')));}
+function syncError(e){console.error(e);toast(e&&e.stale?'Reload: a newer version is out':setupError(e)||(e&&e.code==='permission-denied'?'Sync was refused. Check the Firestore rules.':'Couldn’t sync a change'+(e&&e.code?` (${e.code})`:'')));}
 async function loadFirebase(){
   const [app,A,F]=await Promise.all(['app','auth','firestore'].map(m=>import(FB+m+'.js')));
   const fa=app.initializeApp(firebaseConfig);
@@ -3876,11 +3925,11 @@ async function start(store){
   if(incoming){show('shelf');renderShelf();runIncoming();}
   else if(last&&META.find(m=>m.id===last)) openBook(last,{nav:'replace'}); else {show('shelf');renderShelf();}
 }
-const startLocal=()=>start(makeLocal({onError:()=>toast('Storage is full — some changes may not be saved')}));
+const startLocal=()=>start(makeLocal({marks:MARKS_VERSION,onError:e=>toast(e&&e.stale?'Reload: a newer version is out':'Storage is full — some changes may not be saved')}));
 function startCloud(user){
   if(DB&&DB.kind==='cloud'&&DB.uid===user.uid) return;
   ls.set('mode',null);siNote='';
-  start(makeCloud(fb.F,fb.db,user.uid,{onError:syncError}));
+  start(makeCloud(fb.F,fb.db,user.uid,{onError:syncError,marks:MARKS_VERSION}));
 }
 const siErr=m=>{$('#siErr').textContent=m||'';$('#siErr').classList.toggle('hidden',!m);};
 function showSignin(msg){
