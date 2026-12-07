@@ -279,6 +279,14 @@ await t.run(async()=>{
   await shot('pageslider-414-light');
   await until(()=>document.querySelector('#pmSlide').hidden); // it hides itself after the drag
 
+  // ---- the switch to Scroll, then straight out of the book: Scroll places the page once the pictures decode (up to 8 s
+  // later), and by then the book is closed. That must do nothing; it used to read the closed book's place and throw
+  {const errs=[],onErr=e=>errs.push(e.message);page.on('pageerror',onErr);
+   await page.evaluate(()=>{document.querySelector('#pmMode').click();document.querySelector('#bHome').click();});
+   await page.waitForSelector('#shelf:not(.hidden)');await sleep(600);page.off('pageerror',onErr);
+   ok(`the switch to Scroll and straight back to the shelf: no error when the pictures finish decoding${errs.length?` (${errs[0]})`:''}`,!errs.length);
+   await page.evaluate(()=>localStorage.setItem('upwind:pgmode',JSON.stringify('pages')));await openBook('Long Pages');}
+
   // ---- screenshots of the mini bar (only when SHOTS_DIR is set): dark, and a landscape phone
   if(shots){
     await home();await openBook('Test Manga · 2');if(await barsOn()) await tapAt(.5);
