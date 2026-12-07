@@ -287,7 +287,7 @@ async function goShelf(keepUrl){
   saveCards(); // an open note box or word card is saved, as by a tap outside
   if(DOC){keepPos();await saveState(true);}
   resetFind();
-  closeStateWatch();DOC=null;ST=null;HL=[];show('shelf');ls.set('last',null);renderShelf();
+  if(cpObs) cpObs.disconnect();closeStateWatch();DOC=null;ST=null;HL=[];show('shelf');ls.set('last',null);renderShelf();
   const sb=shelfBack;shelfBack=null;window.scrollTo(0,sb&&shelfOnly&&sb.id===shelfOnly?sb.y:0); // back from a book to a shelf page: where it was left
   if(keepUrl!==true) history.replaceState(null,'',shelfUrl());
 }
@@ -1394,6 +1394,7 @@ function observeCheckpoints(){
   if(cpObs) cpObs.disconnect();
   if(!('IntersectionObserver' in window)) return;
   cpObs=new IntersectionObserver(es=>es.forEach(en=>{
+    if(!ST) return; // the book was left meanwhile
     const el=en.target;
     if(el.id==='land'){ landSeen=en.isIntersecting; maybeFinish(); return; }
     if(!en.isIntersecting) return;

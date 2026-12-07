@@ -115,7 +115,7 @@ await t.run(async()=>{
   ok('zoomed out: turning again',await until(()=>!document.querySelector('#pager').classList.contains('zoomed')&&visualViewport.scale===1));
   await cdp.detach();await sleep(300);
   await swipe(250);
-  {const good=await at('3 / 4');if(!good) console.log('DIAG',page.url(),await page.evaluate(()=>[history.length,document.body.className,document.querySelector('#barTitle').textContent]).catch(e=>String(e)));ok('a swipe turns the page again',good);}
+  {const good=await at('3 / 4');if(!good) console.log('DIAG',page.url(),await page.evaluate(()=>[history.length,document.body.className,document.querySelector('#barTitle').textContent,document.querySelector('#pager').scrollLeft,document.querySelector('#pager').clientWidth,document.querySelector('#pager').className,visualViewport.scale,visualViewport.offsetLeft,visualViewport.offsetTop,scrollX,scrollY]).catch(e=>String(e)));ok('a swipe turns the page again',good);}
 
   // ---- progress, finishing, the end page
   ok('progress follows the page (page 3 of 4 → 2/3)',await saved('c2',s=>Math.abs(s.maxP-2/3)<.02&&s.pg===2));
