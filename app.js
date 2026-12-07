@@ -1615,7 +1615,7 @@ function pgSeen(user){ // the page shown counts: the place, the progress, the la
   const prog=N>1?p/(N-1):1;if(prog>(ST.maxP||0)+.004) ST.maxP=prog;
   if(p===N-1&&!ST.finished){ST.finished=true;ST.maxP=1;}
   const lbl=PGI>=N?`${N} pages`:`${PGI+1} / ${N}`;
-  $('#barTitle small').textContent=lbl;const pn=$('#pmNum');if(pn) pn.textContent=lbl;
+  $('#barTitle small').textContent=lbl;const pn=$('#pmNum');if(pn) pn.textContent=`${Math.min(PGI+1,N)} / ${N}`; // the end page reads as the last page (Nhat)
   if(user) saveState();
 }
 function pgBars(on){document.body.classList.toggle('pgbars',on);}

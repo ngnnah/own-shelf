@@ -142,6 +142,7 @@ await t.run(async()=>{
   ok('the last page counts as finished and progress is full',await saved('c2',s=>s.finished===true&&s.maxP===1&&s.pg===3));
   await swipe(250);
   ok('one swipe past the last page: the end page',(await until(()=>document.querySelector('#barTitle small').textContent==='4 pages'))&&await vis('#pager .endp'));
+  ok('on the end page the mini bar reads "4 / 4"',(await text('#pmNum'))==='4 / 4');
   ok('the end page has the series line ("2 of 3"), a link to chapter 3 and one back to chapter 1',await page.$eval('#pager .endp',e=>/2 of 3/.test(e.textContent)&&!!e.querySelector('a.next')&&!!e.querySelector('a.prev')));
   await shot('end-page-414-light');
   await swipe(250);
