@@ -1090,7 +1090,7 @@ async function openBook(id,opts){
   const sm=META.find(x=>x.id===id);if(sm) st.shelf=sm.shelf||''; // a move just before opening may not be in the state yet
   stWatch=w;
   DOC=d;ST=st;ST.done=ST.done||[];HL=ST.hl||[];if(!ST.bm) ST.bm=[];MARKED={hl:markMap(HL),bm:markMap(ST.bm)};SENT=fieldsOf(ST);serverSeen=w.state!==undefined||!w.fromCache;ST.opened=Date.now();landSeen=false;lastTick=Date.now();
-  show('reader');buildReader();$('#busy').classList.add('hidden');
+  show('reader');buildReader();holdPos=PAGES;$('#busy').classList.add('hidden');
   ls.set('last',id);
   if(nav!=='none'&&new URLSearchParams(location.search).get('book')!==id){
     if(nav==='replace') history.replaceState(null,'',appUrl('book',id));
@@ -1099,9 +1099,9 @@ async function openBook(id,opts){
   const h=opts&&opts.hl&&HL.find(x=>x.id===opts.hl);
   requestAnimationFrame(()=>{if(!DOC||DOC.id!==id) return; // Back before the first frame
     const bp=opts&&opts.pid&&bmEl(opts.pid);
-    const go=()=>{if(!DOC||DOC.id!==id) return;if(h)jumpTo(h);else if(bp)bp.scrollIntoView();else window.scrollTo(0,ST.pos||0);lastH=0;onScroll();};
-    // pages have no height until decoded: restore the place once they have (at most 2 s), so it isn't clamped short
-    if(PAGES) Promise.race([Promise.all([...document.querySelectorAll('#col figure.fig img')].map(im=>im.decode().catch(()=>{}))),new Promise(r=>setTimeout(r,2000))]).then(go);else go();});
+    const go=()=>{if(!DOC||DOC.id!==id) return;if(h)jumpTo(h);else if(bp)bp.scrollIntoView();else window.scrollTo(0,ST.pos||0);holdPos=false;lastH=0;onScroll();};
+    // pages have no height until decoded: restore the place once they have (at most 8 s), so it isn't clamped short; the place isn't saved meanwhile (holdPos), or a scroll clamped by the short page would overwrite it
+    if(PAGES) Promise.race([Promise.all([...document.querySelectorAll('#col figure.fig img')].map(im=>im.decode().catch(()=>{}))),new Promise(r=>setTimeout(r,8000))]).then(go);else go();});
   saveState();
 }
 function inlineHTML(b,plain){
@@ -1150,7 +1150,7 @@ const ZOOM='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-wi
 // keeps it out of every text block's marks. At most one per picture. The figure shows it (.pic, the colour, .noted).
 const picHl=pid=>HL.find(h=>h.img&&h.segs[0].pid===pid);
 const picCls=h=>h?` pic c-${h.color}${h.note?' noted':''}`:'';
-let PAGES=false; // the open book reads as pages (isPages in parse.js)
+let PAGES=false,holdPos=false; // the open book reads as pages (isPages in parse.js)
 function blockHTML(b,first,plain){
   const pid=`data-pid="${b.id}"`;
   // a page: no caption, no button, not focusable (a tap does nothing); the picture is already in memory, so not lazy
@@ -1426,7 +1426,7 @@ function onScroll(){
     document.querySelectorAll('#col .hp').forEach(el=>{const r=el.getBoundingClientRect();if(r.bottom<0||r.top>innerHeight)return;const dd=r.top<=mid&&r.bottom>=mid?0:Math.min(Math.abs(r.top-mid),Math.abs(r.bottom-mid));if(dd<bd){bd=dd;best=el;}});
     document.querySelectorAll('#col .hp.lit').forEach(el=>el!==best&&el.classList.remove('lit'));if(best)best.classList.add('lit');
   }
-  clearTimeout(onScroll.t);onScroll.t=setTimeout(()=>{if(DOC){ST.pos=scrollY;saveState();}},400);
+  clearTimeout(onScroll.t);onScroll.t=setTimeout(()=>{if(DOC&&!holdPos){ST.pos=scrollY;saveState();}},400);
 }
 addEventListener('scroll',()=>{if(!ticking){ticking=true;requestAnimationFrame(()=>{ticking=false;onScroll();});}},{passive:true});
 addEventListener('resize',()=>{lastH=0;onScroll();});

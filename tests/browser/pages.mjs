@@ -101,7 +101,9 @@ await t.run(async()=>{
 
   // the reading place survives a reload
   const y=Math.round(f[4].top-100);await t.page.evaluate(y=>scrollTo(0,y),y);await sleep(900);
+  await t.page.emulateCPUThrottling(8); // a slow phone: the pictures decode after the first frames
   await t.page.reload({waitUntil:'networkidle0'});await t.reader();await settle();await sleep(900);
+  await t.page.emulateCPUThrottling(1);
   const y2=await t.page.evaluate(()=>scrollY);
   ok(`after a reload the reader is back at its place (${y} → ${y2})`,Math.abs(y2-y)<6);
 
