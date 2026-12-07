@@ -2,8 +2,8 @@
 // first, scrolling sideways inside itself) over a tile per shelf (name, count, up to four small covers; two columns on
 // a phone, more on a wide screen). Covers dragged from the tray onto a tile with a mouse and with a finger (the tile
 // lights up; one write to the shelf entry and one to the state; the toast; no page scrolling needed on a phone); a tap
-// or click on a book still opens it; tapping a tile puts its shelf in the tray (marked, ← Unsorted or the tile again
-// goes back, ← Unsorted takes a dropped book); search shows the Shelves view's results; Arrange by in Grid; + New shelf;
+// or click on a book still opens it; a tap on a tile opens its shelf's page (?shelf=), from the keyboard too, and Back
+// or ← All shelves comes back to the Grid; search shows the Shelves view's results; Arrange by in Grid; + New shelf;
 // an empty Unsorted. Usage: node tests/browser/grid.mjs [repo dir].
 // Screenshots: tests/browser/out/grid/ (390 and 1280 px, light and dark).
 import {mkdirSync,readFileSync,writeFileSync} from 'node:fs';
@@ -30,11 +30,11 @@ const puts=()=>page.evaluate(()=>window.__puts);
 const cov=title=>`.cover[aria-label^="${title.replace(/"/g,'\\"')}"]`;
 const tileSel=id=>`#shelfBody .g-tile[data-shelf="${id}"]`;
 const idOf=title=>page.$eval(cov(title),c=>c.dataset.open);
-// the tray: the shelf it shows, its count, its titles, its hint, its ← Unsorted
+// the tray (Unsorted's books): its name, its count, its titles, its hint
 const tray=()=>page.$eval('#shelfBody .g-tray',tr=>({name:tr.querySelector('.shelf-label>span').textContent,count:(tr.querySelector('.shelf-label small')||{}).textContent||'',
-  books:[...tr.querySelectorAll('.c-t')].map(x=>x.textContent),hint:(tr.querySelector('.g-hint')||{}).textContent||'',back:!!tr.querySelector('.g-back')})).catch(()=>null);
+  books:[...tr.querySelectorAll('.c-t')].map(x=>x.textContent),hint:(tr.querySelector('.g-hint')||{}).textContent||''})).catch(()=>null);
 const tiles=()=>page.$$eval('#shelfBody .g-tile',ts=>ts.map(x=>({id:x.dataset.shelf,name:x.querySelector('.g-name').textContent,count:(x.querySelector('small')||{}).textContent||'',
-  minis:x.querySelectorAll('.g-mini').length,hint:!!x.querySelector('.sl-hint'),pressed:x.getAttribute('aria-pressed')==='true'})));
+  minis:x.querySelectorAll('.g-mini').length,hint:!!x.querySelector('.sl-hint')})));
 const tile=async id=>(await tiles()).find(x=>x.id===id);
 // a point inside an element; a cover in the tray is first brought into view inside the tray (the page stays put)
 const spot=sel=>page.$eval(sel,e=>{if(e.closest('.g-tray .books'))e.scrollIntoView({block:'nearest',inline:'center'});const r=e.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+Math.min(r.height/2,40)};});
@@ -94,8 +94,8 @@ await t.run(async()=>{
 
   // the tray: Unsorted, newest first; the tiles: empty, none marked
   let tr=await tray();
-  ok('the tray shows Unsorted\'s books, newest first, with the count',tr.name==='Unsorted'&&tr.count==='9'&&tr.books.join('|')===NEWEST.join('|')&&!tr.back);
-  ok('every tile is empty, with a hint to drag books there, none marked',(await tiles()).every(x=>x.hint&&!x.count&&!x.minis&&!x.pressed));
+  ok('the tray shows Unsorted\'s books, newest first, with the count',tr.name==='Unsorted'&&tr.count==='9'&&tr.books.join('|')===NEWEST.join('|'));
+  ok('every tile is empty, with a hint to drag books there',(await tiles()).every(x=>x.hint&&!x.count&&!x.minis));
   ok('+ New shelf shows in Grid; Collapse all doesn\'t',await vis('#shTools [data-shelf-new]')&&!(await vis('#foldAll')));
   ok('two columns of tiles at 390 px',(await columns())===2);
   ok('no sideways scroll on the page',await noSideways());
@@ -151,31 +151,26 @@ await t.run(async()=>{
   ok('Unsorted now holds the two books left',(await tray()).books.join('|')==='Quiet Harbours|Orchard Letters');
   await shoot('grid-390');
 
-  // tapping a tile puts its shelf in the tray; ← Unsorted, or the tile again, goes back
+  // a tap on a tile opens its shelf's page (Covers: History has no series), at its top; Back comes back to the Grid
+  const at=()=>page.evaluate(()=>location.search);
+  const soBooks=()=>page.$$eval('#shelfBody .so .c-t',x=>x.map(e=>e.textContent).join('|'));
   await page.touchscreen.tap(...Object.values(await spot(tileSel('history'))));
+  await until(()=>location.search==='?shelf=history'&&!!document.querySelector('#shelfBody .so-top'));
+  ok('a tap on a tile opens its shelf\'s page, its name on top, its books in reading order, no tray',(await text('#shH1'))==='History'
+    &&(await soBooks())==='Night Ferries|The Copper Road|A Ledger of Kings|Atlas of Winds'&&!(await tray()));
+  ok('… scrolled to its top',(await page.evaluate(()=>scrollY))===0);
+  await shoot('opened-390');
+  await page.goBack();await page.waitForSelector('#shelfBody .g-tray');
   tr=await tray();
-  ok('a tap on a tile puts its books in the tray, labelled with its name',tr.name==='History'&&tr.count==='4'&&tr.books.join('|')==='Night Ferries|The Copper Road|A Ledger of Kings|Atlas of Winds');
-  ok('… with ← Unsorted, and the tile marked',tr.back&&(await page.$eval('#shelfBody .g-back',b=>b.textContent))==='← Unsorted'&&(await tiles()).filter(x=>x.pressed).map(x=>x.id).join()==='history');
-  await trayTop();await shoot('picked-390');
-  // a book dragged from it onto ← Unsorted goes back to Unsorted
-  const t2=await touchDrag('Atlas of Winds','#shelfBody .g-back');
-  ok('touch: ← Unsorted lights up under the finger',t2.lifted&&t2.lit.length===1&&t2.lit[0]==='');
-  ok('… and takes the book back to Unsorted',await toastHas('Moved to Unsorted')&&!(await tray()).books.includes('Atlas of Winds')&&(await idb('meta:'+atlas)).shelf==='');
-  // a book dragged from it onto another tile
-  await touchDrag('A Ledger of Kings',tileSel('fantasy'));
-  ok('a book from the picked shelf onto another tile moves it; the tray stays on History',await toastHas('Moved to Fantasy')&&(await tray()).name==='History'&&(await tile('fantasy')).count==='1');
-  await page.touchscreen.tap(...Object.values(await spot('#shelfBody .g-back')));
-  tr=await tray();
-  ok('← Unsorted brings Unsorted back, no tile marked',tr.name==='Unsorted'&&!tr.back&&tr.books.includes('Atlas of Winds')&&!(await tiles()).some(x=>x.pressed));
-  await page.touchscreen.tap(...Object.values(await spot(tileSel('travel'))));
-  ok('another tile shows its shelf',(await tray()).name==='Travel'&&(await tile('travel')).pressed);
-  await page.touchscreen.tap(...Object.values(await spot(tileSel('travel'))));
-  ok('tapping the marked tile again goes back to Unsorted',(await tray()).name==='Unsorted'&&!(await tiles()).some(x=>x.pressed));
+  ok('Back comes back to the Grid: Unsorted in the tray, the tiles, the address without the shelf',(await at())===''&&tr.name==='Unsorted'
+    &&tr.books.join('|')==='Quiet Harbours|Orchard Letters'&&(await tiles()).length===6&&(await text('#shH1'))==='Your shelf');
+  ok('… no tile marked as picked',!(await page.$('#shelfBody .g-tile[aria-pressed]')));
+  // from the keyboard: Enter on an empty shelf's tile opens its page; ← All shelves comes back
   await page.focus(tileSel('finance'));await page.keyboard.press('Enter');
-  ok('from the keyboard, an empty shelf\'s tile shows it, and the focus stays on the tile',(await tray()).name==='Finance'&&(await tray()).hint.includes('No books')
-    &&await page.evaluate(()=>document.activeElement.matches('.g-tile[data-shelf="finance"]')));
-  await page.keyboard.press('Enter');
-  ok('… and Enter again goes back',(await tray()).name==='Unsorted');
+  await until(()=>location.search==='?shelf=finance'&&!!document.querySelector('#shelfBody .so-top'));
+  ok('from the keyboard, Enter on an empty shelf\'s tile opens its page',(await text('#shH1'))==='Finance'&&(await text('#shelfBody .so .sl-hint'))==='No books on this shelf yet.');
+  await page.click('#shelfBody [data-all-shelves]');await page.waitForSelector('#shelfBody .g-tray');
+  ok('… and ← All shelves comes back to the Grid',(await at())===''&&(await tray()).name==='Unsorted');
 
   // search: one list of results, as in the Shelves view (libsearch.mjs tests it)
   await page.setViewport(PHONE);await reload();
@@ -210,24 +205,25 @@ await t.run(async()=>{
   const poetry=(await tiles()).at(-1);
   ok('+ New shelf adds a tile at the end, empty',poetry.name==='Poetry'&&poetry.hint&&(await tiles()).length===7);
 
+  // a wide screen: more columns; a drag from the tray at desktop size
+  await page.setViewport(DESK);
+  ok('1280 px: five columns or more',(await columns())>=5&&await noSideways());
+  await trayTop();
+  await mouseDrag('Quiet Harbours',tileSel('adventure'),{drop:false});await sleep(250);await shoot('drag-1280');
+  await page.mouse.up();
+  ok('a drag at desktop size moves the book too',await toastHas('Moved to Adventure')&&(await tile('adventure')).count==='1');
+
   // an empty Unsorted
-  for(const title of (await tray()).books){await mouseDrag(title,tileSel(poetry.id));await toastHas('Moved to Poetry');}
+  const left=(await tray()).books;
+  for(const title of left){await trayTop();await mouseDrag(title,tileSel(poetry.id));await toastHas('Moved to Poetry');}
   tr=await tray();
-  ok('an empty Unsorted: the tray says every book is on a shelf',tr.name==='Unsorted'&&!tr.books.length&&!tr.count&&tr.hint.startsWith('Every book is on a shelf'));
-  ok('… the tiles still show, Poetry with its books',(await tiles()).length===7&&(await tile(poetry.id)).count==='3'&&(await tile(poetry.id)).minis===3);
+  ok('an empty Unsorted: the tray says every book is on a shelf',left.length>0&&tr.name==='Unsorted'&&!tr.books.length&&!tr.count&&tr.hint==='Every book is on a shelf. Tap one to open it.');
+  ok('… the tiles still show, Poetry with its books',(await tiles()).length===7&&(await tile(poetry.id)).count===String(left.length)&&(await tile(poetry.id)).minis===Math.min(4,left.length));
+  await page.setViewport(PHONE);
   ok('no sideways scroll with an empty Unsorted',await noSideways());
   await trayTop();await shoot('empty-390');
   // at 320 px, still two columns and no sideways scroll
   await page.setViewport({width:320,height:700,deviceScaleFactor:2});
   ok('320 px: two columns, no sideways scroll',(await columns())===2&&await noSideways());
-
-  // a wide screen: more columns; screenshots with books in the tray
-  await page.setViewport(DESK);
-  await page.click(tileSel(poetry.id));
-  ok('1280 px: five columns or more',(await columns())>=5&&await noSideways());
-  await trayTop();await shoot('picked-1280');
-  await mouseDrag('Atlas of Winds',tileSel('adventure'),{drop:false});await sleep(250);await shoot('drag-1280');
-  await page.mouse.up();
-  ok('a drag at desktop size moves the book too',await toastHas('Moved to Adventure')&&(await tile('adventure')).count==='1');
   await page.setViewport(PHONE);
 });

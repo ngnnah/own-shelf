@@ -5,7 +5,7 @@
 // none), Delete with one "yes" for those with highlights and one Undo for all, Cancel and Escape, search results, the
 // Grid tray, the shelf-alone view. A shelf deleted with its books (the shelf dialog), Undo and the Trash's Restore
 // bringing both back, and Nhat's round trip: a restored shelf of 15 books deleted, then the same backup restored.
-// A Grid tile's shelf dialog by its ⋯, a right-click and a long press (a tap still fills the tray): rename, delete, Undo.
+// A Grid tile's shelf dialog by its ⋯, a right-click and a long press (a tap opens its page): rename, delete, Undo.
 // Usage: node tests/browser/trashbin.mjs [repo dir]. Screenshots: tests/browser/out/trashbin/ (390 and 1280 px,
 // Leather & vellum and Classic, day and night).
 import {mkdirSync,writeFileSync} from 'node:fs';
@@ -301,34 +301,34 @@ await t.run(async()=>{
   await page.click('#shelfBody .g-tray .shelf-label>span');
   ok('Grid: the tray’s name picks all of its books',(await pickN())==='4 selected');
   await page.click('#shelfBody .g-tile[data-tile="love"]');
-  ok('Grid: a tile still shows its shelf in the tray, the picks kept',(await page.$eval('#shelfBody .g-tray',e=>e.dataset.pick))==='love'&&(await pickN())==='4 selected');
-  await page.click('#shelfBody .g-tray .shelf-label>span');
-  ok('Grid: … whose name then adds its books',(await pickN())==='19 selected');
-  await page.click('#pickCancel');await page.click('#shelfBody .g-tile[data-tile="love"]');
+  await until(()=>location.search==='?shelf=love'&&!!document.querySelector('#shelfBody .so-top'));
+  ok('Grid: a tile opens its shelf’s page in select mode too, the picks kept',(await text('#shH1'))==='Love Unseen'&&(await pickN())==='4 selected');
+  await shoot('grid-pick-opened-390');
+  await page.click('#pickCancel');await page.goBack();await page.waitForSelector('#shelfBody .g-tray');
 
-  // a Grid tile's own dialog (rename, link, move, delete): its ⋯, a right-click, a long press; a tap still fills the tray
+  // a Grid tile's own dialog (rename, link, move, delete): its ⋯, a right-click, a long press; a tap still opens its page
   const tileName=id=>page.$eval(`#shelfBody .g-tile[data-tile="${id}"] .g-name`,e=>e.textContent).catch(()=>null);
-  const pickNow=()=>page.$eval('#shelfBody .g-tray',e=>e.dataset.pick);
+  const onGrid=async()=>(await page.evaluate(()=>location.search))===''&&!!(await page.$('#shelfBody .g-tray'));
   const shelfOpen=async name=>{await page.waitForSelector('#shelfM:not(.hidden)',{timeout:3000}).catch(()=>{});return await vis('#shelfM')&&(await page.$eval('#shName',i=>i.value))===name;};
   const closeShelf=async()=>{await page.click('#shelfM [data-cancel]');await hidden('#shelfM');};
   ok('Grid: no menu for Unsorted (only shelves have tiles and ⋯)',(await page.$$('#shelfBody .g-more')).length===(await page.$$('#shelfBody .g-tile')).length&&!(await page.$('#shelfBody .g-more[data-shelf-edit=""]')));
   await page.click('#shelfBody .g-tile[data-tile="adventure"]+.g-more');
-  ok('Grid: a tile’s ⋯ opens its shelf’s dialog, the tray unchanged',await shelfOpen('Adventure')&&(await pickNow())===''&&await vis('#shDel')&&await vis('#shLink'));
+  ok('Grid: a tile’s ⋯ opens its shelf’s dialog, still on the Grid',await shelfOpen('Adventure')&&await onGrid()&&await vis('#shDel')&&await vis('#shLink'));
   await page.$eval('#shName',i=>{i.value='';});await page.type('#shName','Adventures');await page.click('#shSave');await hidden('#shelfM');
   ok('Grid: rename from the tile',(await tileName('adventure'))==='Adventures');
   await page.click('#shelfBody .g-tile[data-tile="history"]',{button:'right'});
-  ok('Grid: a right-click on a tile opens its dialog, the tray unchanged',await shelfOpen('History')&&(await pickNow())==='');
+  ok('Grid: a right-click on a tile opens its dialog, still on the Grid',await shelfOpen('History')&&await onGrid());
   await closeShelf();
   await view(TOUCH);await page.click('#segView [data-v="grid"]').catch(()=>{});await page.waitForSelector('#shelfBody .g-tray');
   const dot=await page.$eval('#shelfBody .g-tile[data-tile="travel"]+.g-more',e=>{const r=e.getBoundingClientRect();return {w:r.width,h:r.height,o:getComputedStyle(e).opacity,x:r.left+r.width/2,y:r.top+r.height/2};});
   ok('Grid, touch: every tile shows its ⋯, a 44 px target',dot.o==='1'&&dot.w>=44&&dot.h>=44);
   let tp=await page.$eval('#shelfBody .g-tile[data-tile="travel"]',e=>{e.scrollIntoView({block:'center'});const r=e.getBoundingClientRect();return {x:r.left+40,y:r.top+r.height/2};});
   await page.touchscreen.touchStart(tp.x,tp.y);await sleep(650);await page.touchscreen.touchEnd();await sleep(250);
-  ok('Grid, touch: a long press on a tile opens its dialog and leaves the tray alone',await shelfOpen('Travel')&&(await pickNow())==='');
+  ok('Grid, touch: a long press on a tile opens its dialog, still on the Grid',await shelfOpen('Travel')&&await onGrid());
   await closeShelf();
-  await page.touchscreen.tap(tp.x,tp.y);await sleep(200);
-  ok('Grid, touch: a tap on a tile still puts its shelf in the tray',(await pickNow())==='travel'&&!(await vis('#shelfM')));
-  await page.touchscreen.tap(tp.x,tp.y);await sleep(200);
+  await page.touchscreen.tap(tp.x,tp.y);await until(()=>location.search==='?shelf=travel');
+  ok('Grid, touch: a tap on a tile opens its shelf’s page',(await text('#shH1'))==='Travel'&&!(await vis('#shelfM')));
+  await page.goBack();await page.waitForSelector('#shelfBody .g-tray');
   await page.evaluate(()=>document.querySelector('#shelfBody .g-tiles').scrollIntoView({block:'start'}));await shoot('grid-tiles-390');
   const lv=await page.$eval('#shelfBody .g-tile[data-tile="love"]+.g-more',e=>{e.scrollIntoView({block:'center'});const r=e.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};});
   await page.touchscreen.tap(lv.x,lv.y);

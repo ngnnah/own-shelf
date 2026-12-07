@@ -360,9 +360,8 @@ function renderShelf(){
     return;
   }
   if(prefs.view==='grid'){
-    if(!shelves().some(s=>s.id===gridPick)) gridPick=''; // the shelf in the tray was deleted
-    // the tray keeps its sideways scroll while it shows the same shelf, so the next book is where the moved one was
-    const was=body.querySelector('.g-tray'),x=was&&was.dataset.pick===gridPick?was.querySelector('.books')?.scrollLeft:0;
+    // the tray keeps its sideways scroll, so the next book is where the moved one was
+    const x=body.querySelector('.g-tray .books')?.scrollLeft||0;
     body.innerHTML=gridHTML(list);const row=body.querySelector('.g-tray .books');if(row&&x) row.scrollLeft=x;return;
   }
   if(prefs.group==='shelf'){
@@ -476,25 +475,24 @@ function shelfRows(list){
       `${s.id?`<button class="sl-name" data-shelf-edit="${esc(s.id)}" aria-label="${esc(s.name)}: rename, move or delete">${esc(s.name)}</button>`:'<span>Unsorted</span>'}${l.length?`<small>${l.length}</small>`:''}${s.id&&parts.some(p=>p.series)?`<a class="sl-ct" href="${esc(appUrl('shelf',s.id))}" data-contents="${esc(s.id)}">${ICO_LIST}Contents</a>`:''}</h3>`+
       (fold?'':`<div class="books">${l.length?l.map(bookHTML).join(''):'<p class="sl-hint">Drag books here</p>'}</div>`)+'<div class="plank"></div></section>';}).join('');
 }
-// The Grid view, by shelf whatever Arrange by says: a tray of Unsorted's books, newest first, or of the shelf whose tile
-// was tapped, in its reading order (shelfBooks) (the tile stays marked; ← Unsorted or the tile again goes back), over a tile per shelf with its name, count
-// and first four covers. The tray's covers drag as on the shelves, onto a tile or ← Unsorted. Nothing collapses here.
-let gridPick=''; // the shelf in the tray ('' Unsorted); this page's only
+// The Grid view, by shelf whatever Arrange by says: a tray of Unsorted's books, newest first, over a tile per shelf with
+// its name, count and first four covers in its reading order (shelfBooks). A tap on a tile opens that shelf's page
+// (openContents: Contents, Grid or Covers), with Back to here (Nhat, 2026-12-08: "click a shelf should go to that shelf
+// content, not just showing it on top shelf"). The tray's covers drag as on the shelves, onto a tile. Nothing collapses here.
 function gridHTML(list){
   const by=new Map(['',...shelves().map(s=>s.id)].map(id=>[id,shelfBooks(id,list)]));
-  const l=by.get(gridPick),name=shelfName(gridPick);
+  const l=by.get(''),name=shelfName('');
   const mini=m=>`<i class="g-mini${isKindleId(m.id)?' nb':''}" style="height:${Math.round((186+parseInt(hash(m.id+'h'),36)%34)*.2)}px${isKindleId(m.id)?'':';background:'+coverOf(m)[0]}"></i>`;
-  return `<section class="g-tray" data-pick="${esc(gridPick)}" aria-label="${esc(name)}"><h3 class="shelf-label">`+
-    (gridPick?'<button class="g-back" data-tile="" data-shelf="">← Unsorted</button>':'')+`<span>${esc(name)}</span>${l.length?`<small>${l.length}</small>`:''}</h3>`+
-    (l.length?`<div class="books">${l.map(bookHTML).join('')}</div>`:`<p class="sl-hint g-hint">${gridPick?'No books on this shelf yet.':'Every book is on a shelf. Tap one to see its books here.'}</p>`)+
+  return `<section class="g-tray" data-pick="" aria-label="${esc(name)}"><h3 class="shelf-label"><span>${esc(name)}</span>${l.length?`<small>${l.length}</small>`:''}</h3>`+
+    (l.length?`<div class="books">${l.map(bookHTML).join('')}</div>`:`<p class="sl-hint g-hint">Every book is on a shelf. Tap one to open it.</p>`)+
     `<div class="plank"></div></section><div class="g-tiles">${shelves().map(s=>{const b=by.get(s.id);
-      return `<div class="g-cell"><button class="g-tile" data-tile="${esc(s.id)}" data-shelf="${esc(s.id)}" aria-pressed="${s.id===gridPick}" aria-label="${esc(s.name)}, ${b.length?plural(b.length,'book'):'empty'}"><span class="g-name">${esc(s.name)}</span>${b.length?`<small>${b.length}</small>`:''}`+
+      return `<div class="g-cell"><button class="g-tile" data-tile="${esc(s.id)}" data-shelf="${esc(s.id)}" aria-label="${esc(s.name)}, ${b.length?plural(b.length,'book'):'empty'}"><span class="g-name">${esc(s.name)}</span>${b.length?`<small>${b.length}</small>`:''}`+
         `<span class="g-minis">${b.length?b.slice(0,4).map(mini).join(''):'<span class="sl-hint">Drag books here</span>'}</span></button>`+
         `<button class="g-more" data-shelf-edit="${esc(s.id)}" aria-label="${esc(s.name)}: rename, move or delete" title="Rename, move or delete">⋯</button></div>`;}).join('')}</div>`;
 }
 // A tile's own dialog (#shelfM, as a shelf's name opens in the Shelves view): its ⋯ (a sibling laid over the tile's
 // corner: a button can't hold one), a right-click, or a ~500 ms touch hold, whose click is then swallowed. A tap still
-// puts the shelf in the tray, and only covers drag, so the hold doesn't fight a drag or a drop.
+// opens the shelf's page, and only covers drag, so the hold doesn't fight a drag or a drop.
 let tileHold=null,tileHeld=false;const tileBody=$('#shelfBody');
 tileBody.addEventListener('contextmenu',e=>{const ti=e.target.closest('.g-tile');if(!ti||DRAG) return;e.preventDefault();if(!tileHeld) openShelf(ti.dataset.tile);});
 tileBody.addEventListener('touchstart',e=>{
@@ -505,12 +503,6 @@ tileBody.addEventListener('touchstart',e=>{
 document.addEventListener('touchmove',e=>{const p=tileHold&&e.touches[0];if(p&&Math.hypot(p.clientX-tileHold.x,p.clientY-tileHold.y)>10){clearTimeout(tileHold.t);tileHold=null;}},{passive:true});
 ['touchend','touchcancel'].forEach(t=>document.addEventListener(t,e=>{if(!tileHold) return;clearTimeout(tileHold.t);tileHold=null;if(tileHeld&&e.cancelable) e.preventDefault();}));
 tileBody.addEventListener('click',e=>{if(tileHeld&&e.target.closest('.g-tile')){tileHeld=false;e.stopPropagation();e.preventDefault();}},true);
-// A tile shows its shelf in the tray, scrolled into view; the focus stays on it
-function pickTile(id){
-  const key=document.activeElement&&document.activeElement.matches('.g-tile');gridPick=id===gridPick?'':id;renderShelf();
-  const tr=$('#shelfBody .g-tray');if(tr&&tr.getBoundingClientRect().top<0) tr.scrollIntoView({block:'nearest',behavior:'smooth'});
-  const b=key&&document.querySelector(`#shelfBody .g-tile[data-tile="${CSS.escape(id)}"]`);if(b) b.focus({preventScroll:true});
-}
 // Collapsed shelves are this device's (prefs.shut: their ids, '' for Unsorted), never synced. A new shelf isn't in the
 // list, so it starts expanded. Collapse all takes the shelves on screen; Expand all clears the list.
 const shutSet=()=>new Set(Array.isArray(prefs.shut)?prefs.shut:[]);
@@ -529,7 +521,7 @@ $('#shelf').addEventListener('click',e=>{
   if(e.target.closest('[data-cg-last]')){cgToLast();return;}
   const so=e.target.closest('[data-so]'); if(so){prefs.shelfPage=so.dataset.so;savePrefs();renderShelf();const b=document.querySelector(`#shelfBody [data-so="${so.dataset.so}"]`);if(b) b.focus({preventScroll:true});return;}
   if(e.target.closest('[data-all-shelves]')){shelfOnly=null;history.pushState({},'',appUrl());renderShelf();window.scrollTo(0,0);return;}
-  const ti=e.target.closest('[data-tile]'); if(ti){pickTile(ti.dataset.tile);return;}
+  const ti=e.target.closest('[data-tile]'); if(ti){openContents(ti.dataset.tile);return;}
   const fo=e.target.closest('[data-fold]'); if(fo){foldShelf(fo.dataset.fold,fo);return;}
   const se=e.target.closest('[data-shelf-edit]'); if(se){openShelf(se.dataset.shelfEdit);return;}
   if(e.target.closest('[data-shelf-new]')){openShelf(null);return;}
@@ -679,7 +671,7 @@ function lift(){
 function placeGhost(){
   const d=DRAG;d.ghost.style.transform=`translate(${d.cx-d.dx}px,${d.cy-d.dy}px) rotate(${d.shelf?-1:-2}deg)${d.k?` scale(${d.k})`:''}`;
   if(d.shelf){placeMark();return;}
-  const el=document.elementFromPoint(d.cx,d.cy),row=el&&el.closest('#shelfBody :is(.shelf-row,.g-tile,.g-back),#bin'),to=row&&row.dataset.shelf!==d.from?row:null;
+  const el=document.elementFromPoint(d.cx,d.cy),row=el&&el.closest('#shelfBody :is(.shelf-row,.g-tile),#bin'),to=row&&row.dataset.shelf!==d.from?row:null;
   if(to!==d.over){if(d.over) d.over.classList.remove('drop');d.over=to;if(to) to.classList.add('drop');}
 }
 // A dragged shelf goes before the first named shelf whose middle is below the pointer, else last. d.order is the new
