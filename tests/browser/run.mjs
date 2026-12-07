@@ -180,6 +180,10 @@ import {launch,quit} from './lib.mjs';
 const here=dirname(fileURLToPath(import.meta.url));
 const files=['smoke.mjs','notebook.mjs','search.mjs','notefilter.mjs','join.mjs','deletes.mjs','trash.mjs','undo.mjs','length.mjs','finish.mjs','shelf.mjs','shelves.mjs','grid.mjs','kindle.mjs','words.mjs','wordbox.mjs','notesheet.mjs','wordsheet.mjs','fastscroll.mjs','wordcard.mjs','study.mjs','progress.mjs','sort.mjs','migrate.mjs','linkimport.mjs','paste.mjs','setup.mjs','colours.mjs','signin.mjs','dialogs.mjs','overflow.mjs','listen.mjs','looks.mjs','looks-personal.mjs','commonplace.mjs','links.mjs','libsearch.mjs','libsearch-speed.mjs','pictures.mjs','pages.mjs','pager.mjs','bookplates.mjs','series.mjs','swipe.mjs','trashbin.mjs','export-pick.mjs','contents.mjs','shelfgrid.mjs','bookmarks.mjs','searchexit.mjs','marksync.mjs'];
 const jobs=Math.max(1,Math.floor(Number(process.env.TEST_JOBS))||4),live=jobs===1;
+// Every file serves on its own port: two on one port fail when they run at once, as bookmarks and contents did in one
+// shard (2026-12-08). Checked before anything starts.
+{const at=new Map();for(const f of files){const p=/start\('[^']+',(\d+)\)/.exec(readFileSync(join(here,f),'utf8'))?.[1];
+  if(p&&at.has(p)){console.error(`${f} and ${at.get(p)} both use port ${p}; give one its own`);process.exit(1);}if(p) at.set(p,f);}}
 const timesFile=join(here,'times.json'); // committed, so GitHub's shards balance too
 let last={};try{last=JSON.parse(readFileSync(timesFile,'utf8'));}catch{}
 

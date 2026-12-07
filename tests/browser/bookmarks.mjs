@@ -9,7 +9,7 @@ import {mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {dirname,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
-const t=await start('bookmarks',8197);
+const t=await start('bookmarks',8204);
 const {page,ok,must,vis,text,until}=t;
 const shots=join(dirname(fileURLToPath(import.meta.url)),'out','bookmarks');mkdirSync(shots,{recursive:true});
 const view=(w,h=844)=>page.setViewport({width:w,height:h,deviceScaleFactor:2});
