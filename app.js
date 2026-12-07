@@ -352,8 +352,9 @@ function renderShelf(){
   if(prefs.view==='list'){
     const cols=[['title','Title'],['author','Author'],['shelf','Shelf'],['written','Written'],['words','Length'],['added','Added'],['progress','Progress'],['hl','Highlights']];
     const val=(m,c)=>c==='written'?(m.writtenSort||''):c==='title'?sortTitle(m):c==='author'?(m.author||'￿').toLowerCase():c==='words'?(m.words||0):c==='shelf'?shelfIdx(m):m[c];
-    // by shelf: in shelf order, Unsorted last, newest added first within a shelf
-    const rows=[...list].sort((a,b)=>{const A=val(a,prefs.sort),B=val(b,prefs.sort);return (A<B?-1:A>B?1:0)*prefs.dir||(prefs.sort==='shelf'?b.added-a.added:0);});
+    // by shelf: in shelf order, Unsorted last, each shelf in its reading order (shelfBooks)
+    const rank=prefs.sort==='shelf'?new Map(['',...shelves().map(s=>s.id)].flatMap(id=>shelfBooks(id,list).map((m,i)=>[m.id,i]))):null;
+    const rows=[...list].sort((a,b)=>{const A=val(a,prefs.sort),B=val(b,prefs.sort);return (A<B?-1:A>B?1:0)*prefs.dir||(rank?rank.get(a.id)-rank.get(b.id):0);});
     body.innerHTML=`<table class="tbl${prefs.sort==='shelf'?' by-shelf':''}"><thead><tr>${cols.map(([c,l])=>`<th class="c-${c}"><button data-sort="${c}" aria-sort="${prefs.sort===c?(prefs.dir>0?'ascending':'descending'):'none'}">${l}${prefs.sort===c?(prefs.dir>0?' ↑':' ↓'):''}</button></th>`).join('')}</tr></thead><tbody>${
       rows.map(m=>`<tr data-open="${m.id}" tabindex="0"><td><span class="tt">${isKindleId(m.id)?'<i class="nb"></i>':`<i style="background:${cover(m.id)[0]}"></i>`}${esc(m.title)}</span></td><td class="mut">${esc(m.author||'—')}</td><td class="mut c-shelf">${esc(shelfName(shelfOf(m)))}</td><td class="mut c-written">${esc(m.written||'—')}</td><td class="mut c-words">${fmtWords(m.words)||'—'}</td><td class="mut c-added">${fmtDay(m.added)}</td><td>${m.finished?'Finished':`<span class="pbar"><i style="width:${Math.round(m.progress*100)}%"></i></span>${Math.round(m.progress*100)}%`}</td><td class="mut c-hl">${m.hl}</td></tr>`).join('')}</tbody></table>`;
     return;
@@ -384,7 +385,7 @@ function shelfOnlyHTML(list){
   const top=`<div class="so-top"><button class="btn ghost so-back" data-all-shelves>← All shelves</button><div class="seg so-seg" role="group" aria-label="Show this shelf as">`+
     [['contents','Contents'],['covers','Covers']].map(([k,l])=>`<button data-so="${k}" aria-pressed="${k===mode}">${l}</button>`).join('')+`</div></div>`;
   if(mode==='contents') return `<div class="ct-col">${top}${contentsHTML(s)}</div>`;
-  const l=list.filter(m=>shelfOf(m)===shelfOnly).sort((a,b)=>b.added-a.added);
+  const l=shelfBooks(shelfOnly,list);
   return top+`<section class="shelf-row so" data-shelf="${esc(s.id)}"><h3 class="shelf-label">`+
     `<button class="sl-name" data-shelf-edit="${esc(s.id)}" aria-label="${esc(s.name)}: rename, copy link or delete">${esc(s.name)}</button>${l.length?`<small>${l.length}</small>`:''}</h3>`+
     `<div class="books">${l.length?l.map(bookHTML).join(''):`<p class="sl-hint">${q?`Nothing on this shelf matches “${esc(q)}”.`:'No books on this shelf yet.'}</p>`}</div><div class="plank"></div></section>`;
@@ -422,21 +423,20 @@ async function openContents(id){
 // A collapsed shelf is a slim strip, its name and count on a bare board, and still takes a dropped book. Searching
 // shows one list of results instead (libRender).
 function shelfRows(list){
-  const all=[{id:'',name:'Unsorted'},...shelves()],by=new Map(all.map(s=>[s.id,[]])),shut=shutSet();
-  list.forEach(m=>by.get(shelfOf(m)).push(m));
-  return all.map(s=>{const l=by.get(s.id).sort((a,b)=>b.added-a.added);if(!l.length&&!s.id) return '';
+  const all=[{id:'',name:'Unsorted'},...shelves()],shut=shutSet();
+  return all.map(s=>{const parts=shelfParts(s.id,list),l=parts.flatMap(p=>p.books);if(!l.length&&!s.id) return '';
     const fold=shut.has(s.id);
     return `<section class="shelf-row${fold?' shut':l.length?'':' bare'}" data-shelf="${esc(s.id)}"><h3 class="shelf-label">`+
       `<button class="sl-fold" data-fold="${esc(s.id)}" aria-label="${fold?'Expand':'Collapse'} ${esc(s.name)}" title="${fold?'Expand':'Collapse'}">${fold?'▸':'▾'}</button>`+
-      `${s.id?`<button class="sl-name" data-shelf-edit="${esc(s.id)}" aria-label="${esc(s.name)}: rename, move or delete">${esc(s.name)}</button>`:'<span>Unsorted</span>'}${l.length?`<small>${l.length}</small>`:''}${s.id&&shelfParts(s.id).some(p=>p.series)?`<a class="sl-ct" href="${esc(appUrl('shelf',s.id))}" data-contents="${esc(s.id)}">${ICO_LIST}Contents</a>`:''}</h3>`+
+      `${s.id?`<button class="sl-name" data-shelf-edit="${esc(s.id)}" aria-label="${esc(s.name)}: rename, move or delete">${esc(s.name)}</button>`:'<span>Unsorted</span>'}${l.length?`<small>${l.length}</small>`:''}${s.id&&parts.some(p=>p.series)?`<a class="sl-ct" href="${esc(appUrl('shelf',s.id))}" data-contents="${esc(s.id)}">${ICO_LIST}Contents</a>`:''}</h3>`+
       (fold?'':`<div class="books">${l.length?l.map(bookHTML).join(''):'<p class="sl-hint">Drag books here</p>'}</div>`)+'<div class="plank"></div></section>';}).join('');
 }
 // The Grid view, by shelf whatever Arrange by says: a tray of Unsorted's books, newest first, or of the shelf whose tile
-// was tapped (the tile stays marked; ← Unsorted or the tile again goes back), over a tile per shelf with its name, count
+// was tapped, in its reading order (shelfBooks) (the tile stays marked; ← Unsorted or the tile again goes back), over a tile per shelf with its name, count
 // and first four covers. The tray's covers drag as on the shelves, onto a tile or ← Unsorted. Nothing collapses here.
 let gridPick=''; // the shelf in the tray ('' Unsorted); this page's only
 function gridHTML(list){
-  const by=new Map([['',[]],...shelves().map(s=>[s.id,[]])]);list.forEach(m=>by.get(shelfOf(m)).push(m));by.forEach(l=>l.sort((a,b)=>b.added-a.added));
+  const by=new Map(['',...shelves().map(s=>s.id)].map(id=>[id,shelfBooks(id,list)]));
   const l=by.get(gridPick),name=shelfName(gridPick);
   const mini=m=>`<i class="g-mini${isKindleId(m.id)?' nb':''}" style="height:${Math.round((186+parseInt(hash(m.id+'h'),36)%34)*.2)}px${isKindleId(m.id)?'':';background:'+coverOf(m)[0]}"></i>`;
   return `<section class="g-tray" data-pick="${esc(gridPick)}" aria-label="${esc(name)}"><h3 class="shelf-label">`+
@@ -1174,7 +1174,8 @@ function listMark(b,depth){return b.list==='ol'?(b.num||1)+'.':(depth%2?'◦':'�
    the number make a series, and a numbered book reads in its own series (a shelf holding two novels keeps them apart).
    Books on the shelf without a number keep their place against the series as the shelf shows them (newest added
    first): before its first chapter there, or after its last (an "Illustrations" in front, an "Afterword" behind). A
-   shelf with no series keeps its own order, newest added first. Unsorted has none. */
+   shelf with no series keeps its own order, newest added first. Unsorted has none. Every view shows a shelf's books in
+   this order (shelfBooks), so chapters added later, in any order, fall into place (Nhat, 2026-12-08). */
 const chapNum=t=>{const m=/^(.*?)\b(\d{1,4})[.):]\s+\S/.exec(t||'');return m?{n:+m[2],pre:m[1].trim()}:null;};
 function seriesOf(id){
   const m=META.find(x=>x.id===id);if(!m) return null;
@@ -1197,8 +1198,8 @@ function seriesOf(id){
 // none ({series:'', books}). A shelf with two novels keeps each together, at its first book's place; Unsorted has no
 // series. Export's checklist and its files read in this order.
 const seriesName=pre=>(pre.replace(/[^·:|–—-]*$/,'').replace(/[\s·:|–—-]+$/,''))||pre.replace(/[\s·:|–—-]+$/,'');
-function shelfParts(sh){
-  const l=META.filter(x=>shelfOf(x)===sh).sort((a,b)=>b.added-a.added);
+function shelfParts(sh,src=META){
+  const l=src.filter(x=>shelfOf(x)===sh).sort((a,b)=>b.added-a.added);
   if(!sh) return l.length?[{series:'',books:l}]:[];
   const groups=new Map();l.forEach(x=>{const c=chapNum(x.title);if(c) groups.set(c.pre,[...(groups.get(c.pre)||[]),{x,n:c.n}]);});
   const of=new Map([...groups].filter(([,g])=>g.length>=2).flatMap(([pre,g])=>g.map(e=>[e.x.id,{pre,g}]))),done=new Set(),out=[];
@@ -1206,7 +1207,7 @@ function shelfParts(sh){
   l.forEach(x=>{const e=of.get(x.id);if(!e) plain(x);else if(!done.has(e.g)){done.add(e.g);out.push({series:seriesName(e.pre),pre:e.pre,books:e.g.slice().sort((a,b)=>a.n-b.n||b.x.added-a.x.added).map(y=>y.x)});}});
   return out;
 }
-const shelfBooks=sh=>shelfParts(sh).flatMap(p=>p.books);
+const shelfBooks=(sh,src)=>shelfParts(sh,src).flatMap(p=>p.books);
 // a book's title in a link, without the shared text before the number up to its last separator ("Love Unseen · "; for
 // "Pride · Chapter 2: …" only "Pride · ", so "Chapter 2: …" stays whole)
 const ICO_LIST='<svg class="ico" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>';

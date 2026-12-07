@@ -81,6 +81,20 @@ await t.run(async()=>{
   await page.click('#shelfBody [data-so="covers"]');
   ok('Covers has the shelf as its hero too',(await hero())==='Fantasy'&&/^7 books · \d+ finished$/.test(await sum()));
   ok('Covers shows the shelf as covers',(await mode())==='covers'&&(await pressed())==='Covers'&&(await page.$$('#shelfBody .book')).length===7);
+  // every view shows a shelf's books in reading order, the order Contents and Next use, whatever order they were added in
+  // (Nhat, 2026-12-08: "auto sort as i restore more chapters later too")
+  const ids=sel=>page.$$eval(sel,b=>b.map(x=>x.dataset.open).join('|'));
+  const FANT='il|l1|l2|l3|l10|l11|af',HIST='p1|p2|p3|a1|a2';
+  ok('Covers: the shelf in reading order (Illustrations, 1, 2, 3, 10, 11, Afterword)',(await ids('#shelfBody .book .cover'))===FANT);
+  await setPrefs({shelfPage:null});await visit('');
+  ok('Shelves: each shelf in reading order, two novels each kept together at its first book\'s place',(await ids('#shelfBody .shelf-row[data-shelf="fantasy"] .cover'))===FANT&&(await ids('#shelfBody .shelf-row[data-shelf="history"] .cover'))===HIST);
+  ok('Shelves: a shelf with no series stays newest added first, and Unsorted too',(await ids('#shelfBody .shelf-row[data-shelf="travel"] .cover'))==='t2|t1'&&(await ids('#shelfBody .shelf-row[data-shelf=""] .cover'))==='u1');
+  await setPrefs({view:'grid'});await visit('');
+  await page.click('#shelfBody .g-tile[data-tile="fantasy"]');await until(()=>document.querySelector('#shelfBody .g-tray').dataset.pick==='fantasy');
+  ok('Grid: the tray shows a shelf in reading order',(await ids('#shelfBody .g-tray .cover'))===FANT);
+  await setPrefs({view:'list',sort:'shelf',dir:1});await visit('');
+  ok('List, by shelf: each shelf\'s rows in reading order',(await page.$$eval('#shelfBody tr[data-open]',r=>r.map(x=>x.dataset.open).filter(id=>/^(il|l\d+|af|p\d|a\d)$/.test(id)).join('|')))===HIST+'|'+FANT);
+  await setPrefs({view:'shelves',sort:'added',dir:-1,shelfPage:'covers'});
   await visit('?shelf=saga');
   ok('the choice holds on every shelf and across a reload: Covers',(await mode())==='covers'&&(await page.evaluate(()=>JSON.parse(localStorage.getItem('upwind:prefs')).shelfPage))==='covers');
   await setPrefs({shelfPage:null});
