@@ -1517,6 +1517,46 @@ body.dragging .g-more{pointer-events:none}
 .ct-m,.ct-s{font:500 .78rem var(--ui);color:var(--muted);white-space:nowrap}
 .ct-s{text-align:right;font-variant-numeric:tabular-nums}
 .ct-row.done .ct-s{color:var(--sea);font-size:.95rem;font-weight:700}
+/* a shelf's Grid (gridHTML), from Juice's design: its three state colours (sage finished, pastel yellow last read, pastel
+   blue unread) on each Look's paper and fonts. At night the tiles are Juice's (a faint fill, a border, the colour as the
+   mark); by day the pastel is the fill and a darker shade of it the border and mark, which read at 4.5:1 on every paper */
+.cg{padding-bottom:5.5rem;--cgD:#9BBC98;--cgL:#EADF9E;--cgN:#8EB4D6;--cgDs:#3A6135;--cgLs:#6B5A08;--cgNs:#2E5679;--cgDf:30%;--cgDb:45%;--cgLf:55%;--cgNf:22%;--cgNb:35%}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .cg{--cgDs:var(--cgD);--cgLs:var(--cgL);--cgNs:var(--cgN);--cgDf:14%;--cgDb:34%;--cgLf:20%;--cgNf:10%;--cgNb:26%}}
+:root[data-theme="dark"] .cg{--cgDs:var(--cgD);--cgLs:var(--cgL);--cgNs:var(--cgN);--cgDf:14%;--cgDb:34%;--cgLf:20%;--cgNf:10%;--cgNb:26%}
+.cg-top{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.5rem;margin:0 0 .875rem}
+.cg-title{margin:0;font:700 .875rem var(--ui);letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.cg-chips{display:flex;align-items:center;gap:6px}
+.cg-chip{position:relative;padding:5px 11px;border:1px solid color-mix(in srgb,var(--muted) 45%,transparent);border-radius:40px;background:transparent;color:var(--muted);font:400 .75rem var(--ui);cursor:pointer;transition:border-color .15s ease,color .15s ease,background-color .15s ease}
+.cg-chip::after{content:"";position:absolute;inset:-8px -3px} /* a finger-sized target around the small pill */
+.cg-chip[aria-pressed="true"]{border-color:var(--sea);color:var(--ink);font-weight:700;background:color-mix(in srgb,var(--sea) 10%,transparent)}
+.cg-key{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem 14px;margin:0 0 .875rem;font:400 .75rem var(--ui);color:var(--muted)}
+.cg-key span{display:inline-flex;align-items:center;gap:5px}
+.cg-key i{width:8px;height:8px;border-radius:50%}
+.cg-key .done{background:var(--cgDs)} .cg-key .last{background:var(--cgLs)} .cg-key .new{background:var(--cgNs)}
+.cg-part+.cg-part{margin-top:1.2rem}
+.cg-part .ct-h{margin-bottom:.6rem}
+.cg-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(3.6rem,1fr));gap:8px;list-style:none;margin:0;padding:0}
+.cg-t{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;width:100%;aspect-ratio:1/1.18;padding:6px 4px;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--ink);cursor:pointer;transition:transform .14s ease,border-color .16s ease,background-color .16s ease}
+@media (hover:hover){.cg-t:hover{transform:translateY(-2px)}}
+.cg-t:active{transform:scale(.95)}
+.cg-n{font:400 1.125rem/1 var(--display)}
+.cg-s{margin-top:2px;font:700 .6875rem/1.2 var(--ui)}
+.cg-t.done{background:color-mix(in srgb,var(--cgD) var(--cgDf),transparent);border-color:color-mix(in srgb,var(--cgDs) var(--cgDb),transparent)}
+.cg-t.done .cg-s{color:var(--cgDs)}
+.cg-t.last{background:color-mix(in srgb,var(--cgL) var(--cgLf),transparent);border:2px solid var(--cgLs)}
+.cg-t.last .cg-n{color:var(--cgLs);font-weight:700}
+.cg-t.last .cg-s{margin-top:1px;color:var(--cgLs)}
+.cg-bar{width:72%;height:3px;margin-top:3px;border-radius:2px;background:color-mix(in srgb,var(--cgLs) 25%,transparent);overflow:hidden}
+.cg-bar i{display:block;height:100%;background:var(--cgLs)}
+.cg-t.new{background:color-mix(in srgb,var(--cgN) var(--cgNf),transparent);border-color:color-mix(in srgb,var(--cgNs) var(--cgNb),transparent)}
+.cg-t.new .cg-n{color:color-mix(in srgb,var(--ink) 88%,var(--paper))}
+.cg-t.new .cg-s{color:var(--cgNs);font-weight:400;opacity:.75}
+.cg-t.word .cg-n{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;font:500 .6875rem/1.2 var(--ui);text-align:center;overflow-wrap:break-word;hyphens:auto}
+.cg-t.new.begun .cg-s{font-weight:700;opacity:1}
+.cg.unread li.d{display:none}
+.cg-none{display:none;margin:.4rem 0 0;font:500 .9rem var(--ui);color:var(--muted)}
+.cg.unread .cg-none{display:block}
+body.picking #shelfBody .cg-t.picked{outline:3px solid var(--sea);outline-offset:2px}
 
 /* bookplates: the shelf's footer (one plate a day) and Settings' list */
 .bp-foot{margin:3.2rem 0 2.4rem;text-align:center}
