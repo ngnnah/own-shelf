@@ -478,7 +478,19 @@ body.pgon:not(.pgbars) #bar{transform:translateY(-100%);visibility:hidden;transi
 /* the page slider under the mini bar */
 #pmSlide{position:fixed;z-index:25;top:calc(env(safe-area-inset-top,0px) + 48px);left:calc(env(safe-area-inset-left,0px) + 12px);right:calc(env(safe-area-inset-right,0px) + 12px);padding:.2rem .9rem;border-radius:999px;background:color-mix(in srgb,var(--paper) 86%,transparent);border:1px solid var(--rule);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
 #pmSlide[hidden],body.pgbars #pmSlide{display:none}
-#pmSlide input{display:block;width:100%;height:34px;margin:0;background:transparent;accent-color:var(--sea);touch-action:none;cursor:pointer}
+/* drawn here, not the phone's own, so the page numbers under it line up with the handle: a 22 px handle on a 4 px line */
+#pmSlide input{-webkit-appearance:none;appearance:none;display:block;width:100%;height:30px;margin:0;background:transparent;touch-action:none;cursor:pointer;--p:0}
+#pmSlide input::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:linear-gradient(to right,var(--sea) calc(11px + var(--p) * (100% - 22px)),color-mix(in srgb,var(--ink) 18%,transparent) 0)}
+#pmSlide.rtl input::-webkit-slider-runnable-track{background:linear-gradient(to left,var(--sea) calc(11px + var(--p) * (100% - 22px)),color-mix(in srgb,var(--ink) 18%,transparent) 0)}
+#pmSlide input::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:22px;height:22px;margin-top:-9px;border-radius:50%;background:var(--sea);border:2px solid var(--paper);box-shadow:0 1px 3px rgba(40,20,5,.3)}
+#pmSlide input::-moz-range-track{height:4px;border-radius:2px;background:color-mix(in srgb,var(--ink) 18%,transparent)}
+#pmSlide input::-moz-range-progress{height:4px;border-radius:2px;background:var(--sea)}
+#pmSlide input::-moz-range-thumb{box-sizing:border-box;width:22px;height:22px;border-radius:50%;background:var(--sea);border:2px solid var(--paper);box-shadow:0 1px 3px rgba(40,20,5,.3)}
+#pmSlide input:focus{outline:none}
+#pmSlide input:focus-visible::-webkit-slider-thumb{outline:2px solid var(--ink);outline-offset:1px}
+.pm-ticks{position:relative;height:15px;margin-top:-3px;font:600 .68rem/1 var(--ui);font-variant-numeric:tabular-nums;color:var(--muted);pointer-events:none}
+.pm-ticks span{position:absolute;top:5px;transform:translateX(-50%);white-space:nowrap}
+.pm-ticks span::before{content:"";position:absolute;left:50%;top:-5px;width:1px;height:3px;background:currentColor}
 body.pgbars #pgMini{display:none}
 #pager .pgs.bmk::after{top:calc(env(safe-area-inset-top,0px) + 46px)} /* the ribbon sits under the mini bar */
 @media (max-height:500px){#pmSlide{top:calc(env(safe-area-inset-top,0px) + 36px);padding:0 .8rem}#pmSlide input{height:28px}#pgMini{top:calc(env(safe-area-inset-top,0px) + 3px);right:calc(env(safe-area-inset-right,0px) + 4px);padding:0 .15rem;font-size:.7rem}#pgMini button{width:26px;height:26px}#pgMini button svg{width:14px;height:14px}#pager .pgs.bmk::after{top:calc(env(safe-area-inset-top,0px) + 34px)}}

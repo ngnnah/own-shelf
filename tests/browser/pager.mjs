@@ -236,15 +236,17 @@ await t.run(async()=>{
   const slid=()=>page.evaluate(()=>{const w=document.querySelector('#pmSlide');return !!w&&!w.hidden&&getComputedStyle(w).display!=='none';});
   const sval=()=>page.$eval('#pmSlide input',r=>+r.value);
   // a drag on the slider's thumb from its value to fraction f of the track (0 = the left end), by finger
-  const drag=async f=>{const g=await page.$eval('#pmSlide input',r=>{const b=r.getBoundingClientRect(),n=+r.max-+r.min,k=(+r.value-+r.min)/(n||1),rtl=getComputedStyle(r).direction==='rtl',tw=16;
+  const drag=async f=>{const g=await page.$eval('#pmSlide input',r=>{const b=r.getBoundingClientRect(),n=+r.max-+r.min,k=(+r.value-+r.min)/(n||1),rtl=getComputedStyle(r).direction==='rtl',tw=22;
       return {y:b.y+b.height/2,x0:b.x+tw/2+(rtl?1-k:k)*(b.width-tw),l:b.x+tw/2,w:b.width-tw};});
     const x1=g.l+f*g.w;await page.touchscreen.touchStart(g.x0,g.y);for(let i=1;i<=12;i++){await page.touchscreen.touchMove(g.x0+(x1-g.x0)*i/12,g.y);await sleep(16);}await page.touchscreen.touchEnd();await sleep(150);};
   const from=await where();
   ok('the slider starts hidden',!(await slid()));
   await tapEl('#pmNum');
   ok(`a tap on the page number shows the slider, on the page shown (${from}), pages 1 to 4`,(await slid())&&(await sval())===+from.split(' ')[0]&&await page.$eval('#pmSlide input',r=>r.min==='1'&&r.max==='4'&&r.step==='1')&&(await where())===from&&!(await barsOn()));
-  ok('it sits under the mini bar, nearly the screen\'s width',await page.evaluate(()=>{const s=document.querySelector('#pmSlide').getBoundingClientRect(),m=document.querySelector('#pgMini').getBoundingClientRect();return s.top>=m.bottom&&s.width>=innerWidth-30&&s.height<50;}));
+  ok('it sits under the mini bar, nearly the screen\'s width',await page.evaluate(()=>{const s=document.querySelector('#pmSlide').getBoundingClientRect(),m=document.querySelector('#pgMini').getBoundingClientRect();return s.top>=m.bottom&&s.width>=innerWidth-30&&s.height<64;}));
   ok('manga order: it runs right to left, page 1 at the right',await page.$eval('#pmSlide input',r=>getComputedStyle(r).direction==='rtl'));
+  const marks=()=>page.$$eval('#pmSlide .pm-ticks span',a=>a.map(e=>e.textContent));
+  ok('4 pages: the marks are just 1 and 4',JSON.stringify(await marks())==='["1","4"]');
   await drag(0);
   ok('a drag to the left end turns to page 4, the last page (not the end page)',(await at('4 / 4'))&&(await text('#pmNum'))==='4 / 4');
   await drag(1);
@@ -263,6 +265,13 @@ await t.run(async()=>{
   await home();await openBook('Long Pages');if(await barsOn()) await tapAt(.5);
   await tapEl('#pmNum');
   ok('12 pages: the slider runs 1 to 12',(await slid())&&await page.$eval('#pmSlide input',r=>r.max==='12'));
+  ok('12 pages: marks at 1, 5, 10 and 12',JSON.stringify(await marks())==='["1","5","10","12"]');
+  // each mark sits under the handle's centre at its page: the handle is 22 px wide, so its centre runs from 11 px in to 11 px from the end
+  const markAt=v=>page.evaluate(v=>{const r=document.querySelector('#pmSlide input'),b=r.getBoundingClientRect(),k=(v-1)/(+r.max-1),rtl=getComputedStyle(r).direction==='rtl',
+      x=b.x+11+(rtl?1-k:k)*(b.width-22),m=[...document.querySelectorAll('#pmSlide .pm-ticks span')].find(e=>e.textContent===String(v)).getBoundingClientRect();return Math.abs(m.x+m.width/2-x);},v);
+  ok('each mark is under the handle at its page (within 1.5 px): 1, 5, 10, 12',(await Promise.all([1,5,10,12].map(markAt))).every(d=>d<=1.5));
+  ok('manga order: 1 at the right end, 12 at the left',await page.evaluate(()=>{const a=[...document.querySelectorAll('#pmSlide .pm-ticks span')],x=t=>a.find(e=>e.textContent===t).getBoundingClientRect().x;return x('1')>x('5')&&x('5')>x('10')&&x('10')>x('12');}));
+  ok('the marks are on one line and don\'t overlap',await page.evaluate(()=>{const a=[...document.querySelectorAll('#pmSlide .pm-ticks span')].map(e=>e.getBoundingClientRect()).sort((p,q)=>p.x-q.x);return a.every((r,i)=>!i||r.x>=a[i-1].right+4)&&new Set(a.map(r=>Math.round(r.y))).size===1;}));
   await drag(.5);
   {const w=await where(),n=+w.split(' ')[0];ok(`a drag to the middle lands mid-chapter (${w})`,n>=5&&n<=8&&(await sval())===n);}
   await shot('pageslider-414-light');

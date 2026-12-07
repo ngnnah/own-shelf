@@ -1584,7 +1584,7 @@ function pgSync(){ // after buildReader: the pager follows PGON
   $('#pgShelf').onclick=goShelf;
   // the mini bar. A fixed element doesn't hand its scroll to the strip, so a swipe that starts on it is read here and turns the page
   pg.insertAdjacentHTML('beforeend',`<div id="pgMini" role="toolbar" aria-label="Reading controls"><button type="button" id="pmShelf" title="Back to your shelf" aria-label="Back to your shelf">${ICO_SHELF}</button><span id="pmNum" role="button" tabindex="0" title="Go to a page" aria-controls="pmSlide" aria-expanded="false"></span><button type="button" id="pmMode" aria-label="Scroll view: all pages in a column" title="Scroll view: all pages in a column">${ICO_SCROLL}</button></div>`);
-  pg.insertAdjacentHTML('beforeend',`<div id="pmSlide" hidden><input type="range" min="1" max="${DOC.blocks.length}" step="1" aria-label="Page"></div>`);
+  pg.insertAdjacentHTML('beforeend',`<div id="pmSlide" hidden><input type="range" min="1" max="${DOC.blocks.length}" step="1" aria-label="Page"><div class="pm-ticks" aria-hidden="true"></div></div>`);
   {let sx=0,sy=0;const m=$('#pgMini');
    m.addEventListener('touchstart',e=>{sx=e.touches[0].clientX;sy=e.touches[0].clientY;},{passive:true});
    m.addEventListener('touchend',e=>{const t=e.changedTouches[0],dx=t.clientX-sx,dy=t.clientY-sy;
@@ -1593,7 +1593,7 @@ function pgSync(){ // after buildReader: the pager follows PGON
   $('#pmMode').onclick=()=>$('#bPgMode').click();
   $('#pmNum').onclick=()=>pgSlider();$('#pmNum').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();pgSlider();}};
   {const r=$('#pmSlide input');
-   r.oninput=()=>{clearTimeout(pgSlT);const i=+r.value-1;if(i!==PGI) pgGo(i);};
+   r.oninput=()=>{clearTimeout(pgSlT);pgSlFill(r);const i=+r.value-1;if(i!==PGI) pgGo(i);};
    r.onchange=()=>{clearTimeout(pgSlT);pgSlT=setTimeout(()=>pgSlider(false),1500);};
    r.addEventListener('pointerdown',()=>clearTimeout(pgSlT));
    r.onkeydown=e=>{e.stopPropagation();if(e.key==='Escape'){e.preventDefault();pgSlider(false);$('#pmNum').focus();}};}
@@ -1609,8 +1609,21 @@ function pgSlider(on){
   clearTimeout(pgSlT);if(on===undefined) on=w.hidden;
   w.hidden=!on;n.setAttribute('aria-expanded',String(on));
   if(!on) return;
-  const r=w.querySelector('input'),N=DOC.blocks.length;
-  r.max=N;r.value=Math.min(PGI+1,N);w.style.direction=pgRtl()?'rtl':'ltr';r.focus({preventScroll:true});
+  const r=w.querySelector('input'),N=DOC.blocks.length,rtl=pgRtl();
+  r.max=N;r.value=Math.min(PGI+1,N);w.style.direction=rtl?'rtl':'ltr';w.classList.toggle('rtl',rtl);pgSlFill(r);
+  w.querySelector('.pm-ticks').innerHTML=pgTicks(r.clientWidth,N,rtl);
+  r.focus({preventScroll:true});
+}
+const pgSlFill=r=>r.style.setProperty('--p',((r.value-r.min)/Math.max(1,r.max-r.min)).toFixed(4)); // the track's coloured part
+// the page numbers under the slider (Nhat: "slider need some markers/milestones e.g. 0 5 10 15"): page 1, every 5th page (every
+// 10th, 20th … when they'd crowd), and the last, none within 26 px of an end's. Each sits under the handle's centre at that page:
+// the handle is 22 px wide (styles.css), so it travels from 11 px to the width less 11 px
+function pgTicks(w,N,rtl){
+  if(N<2) return '';
+  const tw=22,per=(w-tw)/(N-1),st=[5,10,20,25,50,100,250,500].find(s=>s*per>=30)||1000,pages=[1];
+  for(let v=st;v<N;v+=st) if((v-1)*per>=26&&(N-v)*per>=26) pages.push(v);
+  pages.push(N);
+  return pages.map(v=>{const k=(v-1)/(N-1);return `<span style="left:calc(${tw/2}px + ${(rtl?1-k:k).toFixed(4)} * (100% - ${tw}px))">${v}</span>`;}).join('');
 }
 function pgFill(){ // the pages near the current one hold their picture
   $('#pager').querySelectorAll('.pgs[data-i]').forEach(s=>{
@@ -1635,7 +1648,7 @@ function pgSeen(user){ // the page shown counts: the place, the progress, the la
   if(p===N-1&&!ST.finished){ST.finished=true;ST.maxP=1;}
   const lbl=PGI>=N?`${N} pages`:`${PGI+1} / ${N}`;
   $('#barTitle small').textContent=lbl;const pn=$('#pmNum');if(pn) pn.textContent=`${Math.min(PGI+1,N)} / ${N}`; // the end page reads as the last page (Nhat)
-  const sl=$('#pmSlide input');if(sl) sl.value=Math.min(PGI+1,N); // the slider follows a swipe
+  const sl=$('#pmSlide input');if(sl){sl.value=Math.min(PGI+1,N);pgSlFill(sl);} // the slider follows a swipe
   if(user) saveState();
 }
 function pgBars(on){document.body.classList.toggle('pgbars',on);}
