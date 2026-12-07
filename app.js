@@ -1584,7 +1584,7 @@ function pgSync(){ // after buildReader: the pager follows PGON
   $('#pgShelf').onclick=goShelf;
   // the mini bar. A fixed element doesn't hand its scroll to the strip, so a swipe that starts on it is read here and turns the page
   pg.insertAdjacentHTML('beforeend',`<div id="pgMini" role="toolbar" aria-label="Reading controls"><button type="button" id="pmShelf" title="Back to your shelf" aria-label="Back to your shelf">${ICO_SHELF}</button><span id="pmNum" role="button" tabindex="0" title="Go to a page" aria-controls="pmSlide" aria-expanded="false"></span><button type="button" id="pmMode" aria-label="Scroll view: all pages in a column" title="Scroll view: all pages in a column">${ICO_SCROLL}</button></div>`);
-  pg.insertAdjacentHTML('beforeend',`<div id="pmSlide" hidden><input type="range" min="1" max="${DOC.blocks.length}" step="1" aria-label="Page"><div class="pm-ticks" aria-hidden="true"></div></div>`);
+  pg.insertAdjacentHTML('beforeend',`<div id="pmSlide" hidden><div class="pm-track"><div class="pm-ticks" aria-hidden="true"></div><input type="range" min="1" max="${DOC.blocks.length}" step="1" aria-label="Page"></div></div>`);
   {let sx=0,sy=0;const m=$('#pgMini');
    m.addEventListener('touchstart',e=>{sx=e.touches[0].clientX;sy=e.touches[0].clientY;},{passive:true});
    m.addEventListener('touchend',e=>{const t=e.changedTouches[0],dx=t.clientX-sx,dy=t.clientY-sy;
@@ -1614,10 +1614,11 @@ function pgSlider(on){
   w.querySelector('.pm-ticks').innerHTML=pgTicks(r.clientWidth,N,rtl);
   r.focus({preventScroll:true});
 }
-const pgSlFill=r=>r.style.setProperty('--p',((r.value-r.min)/Math.max(1,r.max-r.min)).toFixed(4)); // the track's coloured part
-// the page numbers under the slider (Nhat: "slider need some markers/milestones e.g. 0 5 10 15"): page 1, every 5th page (every
-// 10th, 20th … when they'd crowd), and the last, none within 26 px of an end's. Each sits under the handle's centre at that page:
-// the handle is 22 px wide (styles.css), so it travels from 11 px to the width less 11 px
+const pgSlFill=r=>r.closest('#pmSlide').style.setProperty('--p',((r.value-r.min)/Math.max(1,r.max-r.min)).toFixed(4)); // the line's coloured part
+// the page numbers on the slider's line (Nhat: "slider need some markers/milestones e.g. 0 5 10 15", "the page numbers can go over
+// the slider itself", "dont need underneath"): page 1, every 5th page (every 10th, 20th … when they'd crowd), and the last, none
+// within 26 px of an end's. Each sits where the handle's centre is at that page, so the handle covers the page it's on: the handle
+// is 22 px wide (styles.css), so its centre travels from 11 px to the width less 11 px
 function pgTicks(w,N,rtl){
   if(N<2) return '';
   const tw=22,per=(w-tw)/(N-1),st=[5,10,20,25,50,100,250,500].find(s=>s*per>=30)||1000,pages=[1];

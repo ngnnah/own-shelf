@@ -243,7 +243,7 @@ await t.run(async()=>{
   ok('the slider starts hidden',!(await slid()));
   await tapEl('#pmNum');
   ok(`a tap on the page number shows the slider, on the page shown (${from}), pages 1 to 4`,(await slid())&&(await sval())===+from.split(' ')[0]&&await page.$eval('#pmSlide input',r=>r.min==='1'&&r.max==='4'&&r.step==='1')&&(await where())===from&&!(await barsOn()));
-  ok('it sits under the mini bar, nearly the screen\'s width',await page.evaluate(()=>{const s=document.querySelector('#pmSlide').getBoundingClientRect(),m=document.querySelector('#pgMini').getBoundingClientRect();return s.top>=m.bottom&&s.width>=innerWidth-30&&s.height<64;}));
+  ok('it sits under the mini bar, nearly the screen\'s width',await page.evaluate(()=>{const s=document.querySelector('#pmSlide').getBoundingClientRect(),m=document.querySelector('#pgMini').getBoundingClientRect();return s.top>=m.bottom&&s.width>=innerWidth-30&&s.height<44;}));
   ok('manga order: it runs right to left, page 1 at the right',await page.$eval('#pmSlide input',r=>getComputedStyle(r).direction==='rtl'));
   const marks=()=>page.$$eval('#pmSlide .pm-ticks span',a=>a.map(e=>e.textContent));
   ok('4 pages: the marks are just 1 and 4',JSON.stringify(await marks())==='["1","4"]');
@@ -271,6 +271,8 @@ await t.run(async()=>{
       x=b.x+11+(rtl?1-k:k)*(b.width-22),m=[...document.querySelectorAll('#pmSlide .pm-ticks span')].find(e=>e.textContent===String(v)).getBoundingClientRect();return Math.abs(m.x+m.width/2-x);},v);
   ok('each mark is under the handle at its page (within 1.5 px): 1, 5, 10, 12',(await Promise.all([1,5,10,12].map(markAt))).every(d=>d<=1.5));
   ok('manga order: 1 at the right end, 12 at the left',await page.evaluate(()=>{const a=[...document.querySelectorAll('#pmSlide .pm-ticks span')],x=t=>a.find(e=>e.textContent===t).getBoundingClientRect().x;return x('1')>x('5')&&x('5')>x('10')&&x('10')>x('12');}));
+  ok('the marks sit on the slider\'s line, nothing underneath',await page.evaluate(()=>{const r=document.querySelector('#pmSlide input').getBoundingClientRect(),c=r.y+r.height/2;return [...document.querySelectorAll('#pmSlide .pm-ticks span')].every(e=>{const b=e.getBoundingClientRect();return Math.abs(b.y+b.height/2-c)<=2;})&&document.querySelector('#pmSlide').getBoundingClientRect().bottom<=r.bottom+8;}));
+  ok('the handle passes over them: the slider is drawn above the marks',await page.evaluate(()=>+getComputedStyle(document.querySelector('#pmSlide input')).zIndex>0&&getComputedStyle(document.querySelector('#pmSlide .pm-ticks')).pointerEvents==='none'));
   ok('the marks are on one line and don\'t overlap',await page.evaluate(()=>{const a=[...document.querySelectorAll('#pmSlide .pm-ticks span')].map(e=>e.getBoundingClientRect()).sort((p,q)=>p.x-q.x);return a.every((r,i)=>!i||r.x>=a[i-1].right+4)&&new Set(a.map(r=>Math.round(r.y))).size===1;}));
   await drag(.5);
   {const w=await where(),n=+w.split(' ')[0];ok(`a drag to the middle lands mid-chapter (${w})`,n>=5&&n<=8&&(await sval())===n);}
