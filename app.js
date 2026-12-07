@@ -1700,9 +1700,11 @@ $('#bPgMode').onclick=()=>{
   if(!PGON){const e=topBlock(),i=e?pgIdx(e.dataset.pid):-1;PGI=Math.max(0,i<0?ST.pg||0:i);} // from Scroll: the page at the top
   else PGI=Math.min(PGI,DOC.blocks.length-1);
   ST.pg=PGI;ls.set('pgmode',PGON?'scroll':'pages');
-  const toScroll=PGON;
+  const toScroll=PGON,id=DOC.id;
   holdPos=toScroll;buildReader();pgBars(true);
+  // the page is placed once the pictures decode (up to 8 s): by then the book may be closed, another open, or Pages back on
   if(toScroll) requestAnimationFrame(()=>Promise.race([Promise.all([...document.querySelectorAll('#col figure.fig img')].map(im=>im.decode().catch(()=>{}))),new Promise(r=>setTimeout(r,8000))]).then(()=>{
+    if(!DOC||DOC.id!==id||PGON) return;
     holdPos=false;const f=bmEl(pgPid(ST.pg));if(f) f.scrollIntoView();lastH=0;onScroll();}));
   else window.scrollTo(0,0);
   saveState();
