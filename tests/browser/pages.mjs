@@ -100,8 +100,10 @@ await t.run(async()=>{
   await t.closeDrawer();
 
   // the reading place survives a reload
-  const y=Math.round(f[4].top-100);await t.page.evaluate(y=>scrollTo(0,y),y);await sleep(900);
-  await t.page.emulateCPUThrottling(8); // a slow phone: the pictures decode after the first frames
+  const y=Math.round(f[4].top-100);await t.page.evaluate(y=>scrollTo(0,y),y);
+  // the place is saved about a second after the last scroll (400 ms to settle, 500 ms to coalesce, then the write); a reload before then keeps the older place. Wait for it to land.
+  for(let i=0;i<60&&Math.abs(((await stateOf(t.page,'ch1'))||{}).pos-y)>=6;i++) await sleep(100);
+  await t.page.emulateCPUThrottling(20); // a slow phone: the pictures decode after the first frames
   await t.page.reload({waitUntil:'networkidle0'});await t.reader();await settle();await sleep(900);
   await t.page.emulateCPUThrottling(1);
   const y2=await t.page.evaluate(()=>scrollY);
@@ -121,6 +123,14 @@ await t.run(async()=>{
   await t.page.evaluate(()=>scrollTo(0,0));await sleep(300);
   await t.page.evaluate(()=>document.querySelector('#col figure.fig').scrollIntoView());await t.page.evaluate(()=>scrollBy(0,-150));await sleep(300);await shot('book-390-dark');
   await t.page.emulateMediaFeatures([{name:'prefers-color-scheme',value:'light'}]);
+
+  // an iPhone 11, 414 px wide: pages still edge to edge
+  await home();await openBook('Test Manga · 1');
+  await t.page.setViewport({width:414,height:896,deviceScaleFactor:2});await sleep(500);
+  f=await figs(t.page);
+  ok('414 px: each page is the screen wide, edge to edge, no gaps',f.every(x=>Math.abs(x.x)<.5&&Math.abs(x.w-414)<.5)&&f.slice(1).every((x,i)=>Math.abs(x.top-f[i].bottom)<1));
+  await t.page.evaluate(()=>scrollTo(0,0));await t.page.evaluate(()=>document.querySelector('#col figure.fig').scrollIntoView());await t.page.evaluate(()=>scrollBy(0,-150));await sleep(300);await shot('book-414-light');
+  await t.page.setViewport({width:390,height:844,deviceScaleFactor:2});await sleep(300);
 
   // a wide screen: a reading width, centred
   await home();await openBook('Test Manga · 1');
