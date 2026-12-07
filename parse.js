@@ -931,4 +931,7 @@ function decodeBody(buf,type){
   try{return new TextDecoder(cs||'utf-8').decode(buf);}catch(e){return new TextDecoder('utf-8').decode(buf);}
 }
 // ===== PARSE END =====
-if(typeof module!=='undefined') module.exports={nbFold,tagSpans,tagsOf,pastedDate,linesFromPages,blocksFromLines,mdToBlocks,finalize,parseDate,isDateLine,inlineMD,firstUrl,isLoneUrl,noteHTML,noteText,editorToNote,firstUri,sharedLink,decodeBody,isKindleNotebook,kindleNotebook,kindleHighlights,mergeKindle,joinHighlights,speechChunks,speechWord,withDek,heldShare,unmatched};
+// Pages mode: a book whose blocks are all pictures (a manga chapter made of screenshots) reads as pages. Inferred from the
+// blocks, so it needs no field of its own; one text block, footnote or note makes it an ordinary book.
+function isPages(d){return !!d&&Array.isArray(d.blocks)&&d.blocks.length>0&&!(d.notes&&d.notes.length)&&d.blocks.every(b=>b&&b.t==='img');}
+if(typeof module!=='undefined') module.exports={isPages,nbFold,tagSpans,tagsOf,pastedDate,linesFromPages,blocksFromLines,mdToBlocks,finalize,parseDate,isDateLine,inlineMD,firstUrl,isLoneUrl,noteHTML,noteText,editorToNote,firstUri,sharedLink,decodeBody,isKindleNotebook,kindleNotebook,kindleHighlights,mergeKindle,joinHighlights,speechChunks,speechWord,withDek,heldShare,unmatched};

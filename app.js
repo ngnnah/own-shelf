@@ -1,5 +1,5 @@
 // own-shelf app (formerly Upwind). Ported from legacy/app-script.js; all data goes through the store.js adapters.
-import {MARKS_VERSION,makeLocal,makeCloud,exportShelf,importShelf,BOOKPLATE_MAX,PLATE_BYTES,validPlates,plateRefs,movePlates} from './store.js';
+import {MARKS_VERSION,makeLocal,makeCloud,clearDeviceCopy,exportShelf,importShelf,BOOKPLATE_MAX,PLATE_BYTES,validPlates,plateRefs,movePlates} from './store.js';
 import {firebaseConfig,WORKER_URL} from './config.js';
 import {wordId,normTerm,termKey,sentenceAround,isDue,schedule,nextLabel,dayStart,progress,dueByDay,LOG_DAYS,logReview,newOn,pruneLog,reviewsByDay,streak,cloze,datamuseUrl,parseDatamuse,wiktionaryUrl,parseWiktionary,baseForms,isFact,factId,factCloze,wordsIn,snapWords,
   datamuseRelUrl,parseDatamuseWords,wikitextUrl,parseWikitext,cleanText,parseList,parseExamples,mergeExtras} from './vocab.js';
@@ -1090,7 +1090,7 @@ async function openBook(id,opts){
   const sm=META.find(x=>x.id===id);if(sm) st.shelf=sm.shelf||''; // a move just before opening may not be in the state yet
   stWatch=w;
   DOC=d;ST=st;ST.done=ST.done||[];HL=ST.hl||[];if(!ST.bm) ST.bm=[];MARKED={hl:markMap(HL),bm:markMap(ST.bm)};SENT=fieldsOf(ST);serverSeen=w.state!==undefined||!w.fromCache;ST.opened=Date.now();landSeen=false;lastTick=Date.now();
-  show('reader');buildReader();$('#busy').classList.add('hidden');
+  show('reader');buildReader();holdPos=PAGES;$('#busy').classList.add('hidden');
   ls.set('last',id);
   if(nav!=='none'&&new URLSearchParams(location.search).get('book')!==id){
     if(nav==='replace') history.replaceState(null,'',appUrl('book',id));
@@ -1099,7 +1099,9 @@ async function openBook(id,opts){
   const h=opts&&opts.hl&&HL.find(x=>x.id===opts.hl);
   requestAnimationFrame(()=>{if(!DOC||DOC.id!==id) return; // Back before the first frame
     const bp=opts&&opts.pid&&bmEl(opts.pid);
-    if(h)jumpTo(h);else if(bp)bp.scrollIntoView();else window.scrollTo(0,ST.pos||0);lastH=0;onScroll();});
+    const go=()=>{if(!DOC||DOC.id!==id) return;if(h)jumpTo(h);else if(bp)bp.scrollIntoView();else window.scrollTo(0,ST.pos||0);holdPos=false;lastH=0;onScroll();};
+    // pages have no height until decoded: restore the place once they have (at most 8 s), so it isn't clamped short; the place isn't saved meanwhile (holdPos), or a scroll clamped by the short page would overwrite it
+    if(PAGES) Promise.race([Promise.all([...document.querySelectorAll('#col figure.fig img')].map(im=>im.decode().catch(()=>{}))),new Promise(r=>setTimeout(r,8000))]).then(go);else go();});
   saveState();
 }
 function inlineHTML(b,plain){
@@ -1148,8 +1150,11 @@ const ZOOM='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-wi
 // keeps it out of every text block's marks. At most one per picture. The figure shows it (.pic, the colour, .noted).
 const picHl=pid=>HL.find(h=>h.img&&h.segs[0].pid===pid);
 const picCls=h=>h?` pic c-${h.color}${h.note?' noted':''}`:'';
+let PAGES=false,holdPos=false; // the open book reads as pages (isPages in parse.js)
 function blockHTML(b,first,plain){
   const pid=`data-pid="${b.id}"`;
+  // a page: no caption, no button, not focusable (a tap does nothing); the picture is already in memory, so not lazy
+  if(b.t==='img'&&PAGES&&!plain) return `<figure class="fig" ${pid}><img src="${esc(b.src)}" alt="${esc(b.alt||'Page '+(Object.keys(picIndex).indexOf(b.id)+1))}" decoding="async" referrerpolicy="no-referrer"></figure>`;
   if(b.t==='h'){const lv=Math.min(4,Math.max(3,(b.level||2)-(DOC&&DOC.secLevel||1)+3));return `<h${lv} class="hp" id="h-${b.id}" ${pid}>${inlineHTML(b,plain)}</h${lv}>`;}
   if(b.t==='quote') return `<blockquote class="hp" ${pid}>${inlineHTML(b,plain)}</blockquote>`;
   if(b.t==='code') return `<pre class="hp" ${pid}>${esc(b.text)}</pre>`;
@@ -1216,8 +1221,9 @@ function seriesHTML(){
 document.addEventListener('click',e=>{const c=e.target.closest('a[data-contents]');if(c&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.button){e.preventDefault();closeDrawers();openContents(c.dataset.contents);return;}const a=e.target.closest('a[data-seq]');if(!a||e.metaKey||e.ctrlKey||e.shiftKey||e.button) return;e.preventDefault();(async()=>{if(DOC){ST.pos=scrollY;await saveState(true);}openBook(a.dataset.seq);})();}); // this book's place is kept first, as leaving for the shelf does
 function buildReader(){
   const col=$('#col');blockIndex={};order={};secOf={};picIndex={};
-  const S=DOC.sections,N=S.length,mins=minsOf(DOC.words);
-  $('#barTitle').innerHTML=esc(DOC.title)+`<small>${mins} min</small>`;
+  PAGES=isPages(DOC);col.classList.toggle('paged',PAGES);col.classList.toggle('one',PAGES&&DOC.sections.length<2);
+  const S=DOC.sections,N=S.length,mins=minsOf(DOC.words),nPages=PAGES?DOC.blocks.length:0,pgs=`${nPages} page${nPages===1?'':'s'}`;
+  $('#barTitle').innerHTML=esc(DOC.title)+`<small>${PAGES?pgs:mins+' min'}</small>`;
   document.title=DOC.title+' · own-shelf';
   const tw=DOC.title.split(/\s+/),per=Math.ceil(tw.length/Math.min(3,tw.length)),lines=[];
   for(let i=0;i<tw.length;i+=per) lines.push(tw.slice(i,i+per).join(' '));
@@ -1225,8 +1231,8 @@ function buildReader(){
   const sq=seriesHTML();
   let h=`<header class="hero"><h1${DOC.title.length>34?' class="long"':''} title="Edit details">${lines.map(l=>`<span class="ln">${esc(l)}</span>`).join('')}</h1>
     <p class="byline">${by}<button class="ed${by?'':' solo'}" aria-label="Edit details" title="Edit details">${PENCIL}</button></p>
-    <div class="log">${DOC.written?`<span>Written <b>${esc(DOC.written)}</b></span>`:''}<span><b>${DOC.words.toLocaleString()}</b> words</span><span><b>${mins}</b> min</span><span><b>${N}</b> section${N>1?'s':''}</span>${DOC.notes.length?`<span><b>${DOC.notes.length}</b> notes</span>`:''}</div>${sq.top}
-    <div class="howto">Select text${DOC.blocks.some(b=>b.t==='img')?' or tap a picture':''} to highlight in ${PICKS.map(c=>`<span class="sw" style="background:var(--${c[0]}S)" title="${esc(meaning(c[0]))}"></span>`).join('')} · keys 1–${PICKS.length} work too</div>
+    <div class="log">${DOC.written?`<span>Written <b>${esc(DOC.written)}</b></span>`:''}${PAGES?`<span><b>${nPages}</b> page${nPages===1?'':'s'}</span>`:`<span><b>${DOC.words.toLocaleString()}</b> words</span><span><b>${mins}</b> min</span>`}${PAGES&&N<2?'':`<span><b>${N}</b> section${N>1?'s':''}</span>`}${DOC.notes.length?`<span><b>${DOC.notes.length}</b> notes</span>`:''}</div>${sq.top}
+    ${PAGES?'':`<div class="howto">Select text${DOC.blocks.some(b=>b.t==='img')?' or tap a picture':''} to highlight in ${PICKS.map(c=>`<span class="sw" style="background:var(--${c[0]}S)" title="${esc(meaning(c[0]))}"></span>`).join('')} · keys 1–${PICKS.length} work too</div>`}
     ${N>1?`<details class="toc-inline"${N<=12?' open':''}><summary>Contents · ${N} sections</summary><ol class="tocl">${tocItems()}</ol></details>`:''}</header>`;
   const pulls=pickPulls();let idx=0,wordsAfter=DOC.words;
   S.forEach((s,si)=>{
@@ -1266,6 +1272,7 @@ function buildReader(){
   col.querySelectorAll('.pull button').forEach(btn=>btn.onclick=()=>{const [pid,s,e]=btn.dataset.pq.split(':');addHighlight([{pid,s:+s,e:+e}],'sun','','Highlighted');});
   col.querySelectorAll('figure.fig img').forEach(im=>{im.onerror=()=>{const f=im.closest('figure');f.innerHTML=`<span class="imgfail">This image can't load here${/^https?:/.test(im.src)?` · <a href="${esc(im.src)}" target="_blank" rel="noopener noreferrer">open it</a>`:''}</span>`;};});
   $('#landCopy').onclick=copyAll;$('#landOpen').onclick=()=>openDrawer('#drawer');$('#landShelf').onclick=goShelf;$('#landExp').onclick=()=>openExport('book');
+  if(PAGES) $('#landCopy').classList.add('hidden'),$('#landExp').classList.add('hidden'); // nothing to copy or export: a page takes bookmarks only
   // The heading opens Details on every screen (phones hide the bar's title), on a plain tap only: not after selecting
   // its text. A mouse waits out a double click, which selects a word.
   const hd=col.querySelector('.hero h1');let ptr='',hdT=0;
@@ -1303,17 +1310,19 @@ document.addEventListener('click',e=>{
    screen when it was added, at the time). Listed at the top of Contents in reading order, with a notch for each on the
    scrubber and the rail. Removing one sends it to the Trash (kind 'bookmark'); a backup carries them in the book's state. */
 const bmList=()=>ST.bm||(ST.bm=[]);
-const bmEl=pid=>document.querySelector(`#col .hp[data-pid="${pid}"]`);
+// a page of a pictures-only book (Pages mode) takes a bookmark as a paragraph does
+const BM_EL='#col .hp[data-pid],#col.paged figure.fig[data-pid]';
+const bmEl=pid=>[...document.querySelectorAll(BM_EL)].find(e=>e.dataset.pid===pid);
 const bmTop=()=>parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop)||90;
 // the paragraph at the top of the screen: the first whose bottom clears the bar by a line
 function topBlock(){
   const y=bmTop()+24;
-  return [...document.querySelectorAll('#col .hp[data-pid]')].find(e=>!e.closest('.fn-card')&&e.getBoundingClientRect().bottom>y)||null;
+  return [...document.querySelectorAll(BM_EL)].find(e=>!e.closest('.fn-card')&&e.getBoundingClientRect().bottom>y)||null;
 }
 const bmPlace=b=>{const e=bmEl(b.pid);return e?Math.min(1,Math.max(0,(e.getBoundingClientRect().top+scrollY-bmTop())/Math.max(1,document.documentElement.scrollHeight-innerHeight))):0;};
-const bmSorted=()=>[...bmList()].filter(b=>blockIndex[b.pid]).sort((a,z)=>((order[a.pid]??1e9)-(order[z.pid]??1e9))||(a.at-z.at));
+const bmSorted=()=>[...bmList()].filter(b=>blockIndex[b.pid]||picIndex[b.pid]).sort((a,z)=>((order[a.pid]??1e9)-(order[z.pid]??1e9))||(a.at-z.at));
 const wordsOf=(t,n)=>{const w=(t||'').trim().split(/\s+/).filter(Boolean);return w.slice(0,n).join(' ')+(w.length>n?'…':'');};
-const bmWords=(pid,n=8)=>wordsOf(blockIndex[pid]&&blockIndex[pid].text,n);
+const bmWords=(pid,n=8)=>picIndex[pid]?`Page ${Object.keys(picIndex).indexOf(pid)+1}`:wordsOf(blockIndex[pid]&&blockIndex[pid].text,n);
 // A bookmark as the Highlights drawer, the Notebook and the exports list it: a ribbon in the Look's accent and the word "Bookmark"
 const BM_PATH='M7 3.5h10v17l-5-4.2-5 4.2z';
 const bmIcon=()=>`<svg class="bmi" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="${BM_PATH}" fill="currentColor"/></svg>`;
@@ -1332,7 +1341,7 @@ function layoutBm(){
   const l=bmSorted().map(b=>bmPlace(b));
   hbar.querySelector('.bmks').innerHTML=l.map(p=>`<b style="--t:${p.toFixed(4)}"></b>`).join('');
   const on=new Set(bmSorted().map(b=>b.pid)); // a small ribbon hangs from each bookmarked paragraph (styles.css, .bmk)
-  document.querySelectorAll('#col .hp[data-pid]').forEach(e=>e.classList.toggle('bmk',on.has(e.dataset.pid)&&!e.closest('.fn-card')));
+  document.querySelectorAll(BM_EL).forEach(e=>e.classList.toggle('bmk',on.has(e.dataset.pid)&&!e.closest('.fn-card')));
   $('#rbm').innerHTML=l.map(p=>`<b style="top:${(p*100).toFixed(2)}%"></b>`).join('');
 }
 // the toolbar's button: a ribbon, filled when the paragraph is bookmarked (then it removes the bookmark)
@@ -1417,7 +1426,7 @@ function onScroll(){
     document.querySelectorAll('#col .hp').forEach(el=>{const r=el.getBoundingClientRect();if(r.bottom<0||r.top>innerHeight)return;const dd=r.top<=mid&&r.bottom>=mid?0:Math.min(Math.abs(r.top-mid),Math.abs(r.bottom-mid));if(dd<bd){bd=dd;best=el;}});
     document.querySelectorAll('#col .hp.lit').forEach(el=>el!==best&&el.classList.remove('lit'));if(best)best.classList.add('lit');
   }
-  clearTimeout(onScroll.t);onScroll.t=setTimeout(()=>{if(DOC){ST.pos=scrollY;saveState();}},400);
+  clearTimeout(onScroll.t);onScroll.t=setTimeout(()=>{if(DOC&&!holdPos){ST.pos=scrollY;saveState();}},400);
 }
 addEventListener('scroll',()=>{if(!ticking){ticking=true;requestAnimationFrame(()=>{ticking=false;onScroll();});}},{passive:true});
 addEventListener('resize',()=>{lastH=0;onScroll();});
@@ -1514,6 +1523,7 @@ $('#col').addEventListener('click',e=>{
     document.querySelectorAll('.fn-card').forEach(c=>c.remove());document.querySelectorAll('.fn[aria-expanded="true"]').forEach(f=>f.setAttribute('aria-expanded','false'));
     if(!ex){const note=DOC.notes.find(x=>String(x.n)===n);const c=document.createElement('div');c.className='fn-card';c.dataset.n=n;const nb=note&&blockIndex[note.id];c.innerHTML=`<b>${n}</b>`+(nb?`<span class="hp" data-pid="${note.id}">${inlineHTML(nb)}</span>`:esc(note?note.text:'Note not found.'));p.after(c);fn.setAttribute('aria-expanded','true');}
     return;}
+  if(PAGES&&e.target.closest('figure.fig')){hideTool();return;} // a page: a tap does nothing (no toolbar, no viewer)
   const z=e.target.closest('figure.fig .zoom');if(z){const im=z.parentElement.querySelector('img');if(im){$('#lightbox img').src=im.src;$('#lightbox').classList.remove('hidden');}return;}
   const fg=e.target.closest('figure.fig[data-pid]');if(fg){if(picTapped(e)&&!e.target.closest('a')) pickPic(fg); else hideTool();return;}
   const m=e.target.closest('mark.hl');if(m&&getSelection().isCollapsed&&!e.target.closest('a')) showTool(m.getBoundingClientRect(),HL.find(h=>h.id===m.dataset.h));
@@ -1584,7 +1594,7 @@ async function unjoin(id,h,was){
 }
 function updateCount(){
   $('#hlCount').textContent=HL.length;const lm=$('#landMsg');if(!lm)return;const nn=HL.filter(h=>h.note).length;
-  lm.textContent=HL.length?`You marked ${HL.length} highlight${HL.length>1?'s':''}${nn?` and wrote ${nn} note${nn>1?'s':''}`:''}. Take them with you.`:'You made it to the end. Select any passage above to highlight it, then copy everything from here.';
+  lm.textContent=PAGES?'You made it to the end of the chapter.':HL.length?`You marked ${HL.length} highlight${HL.length>1?'s':''}${nn?` and wrote ${nn} note${nn>1?'s':''}`:''}. Take them with you.`:'You made it to the end. Select any passage above to highlight it, then copy everything from here.';
 }
 // h: the highlight tapped (its colour marked, Remove); pic: a tapped picture's block id (no Word for a picture)
 function showTool(rect,h,pic){
@@ -1817,15 +1827,15 @@ const COLORHEX={sun:'#F4C21B',mint:'#2FBF8A',coral:'#F2668A',sky:'#4E8FF0',amber
 // A book's highlights in reading order as {id, at, text: [each block's part], note, color, section}; a picture
 // highlight has no text and its picture block as pic.
 function entriesFor(doc,hl,bm=[]){
-  const map={},sec={},ord={},pics={};let i=0;
-  doc.blocks.forEach(b=>{if(b.text!==undefined){map[b.id]=b.text;sec[b.id]=b.sec;ord[b.id]=i++;}else if(b.t==='img'){pics[b.id]=b;sec[b.id]=b.sec;ord[b.id]=i++;}});
+  const map={},sec={},ord={},pics={},pg={};let i=0,np=0;
+  doc.blocks.forEach(b=>{if(b.text!==undefined){map[b.id]=b.text;sec[b.id]=b.sec;ord[b.id]=i++;}else if(b.t==='img'){pics[b.id]=b;pg[b.id]=++np;sec[b.id]=b.sec;ord[b.id]=i++;}});
   (doc.notes||[]).forEach(n=>{map[n.id]=n.text;sec[n.id]=-1;ord[n.id]=i++;});
   const secOfPid=pid=>{const si=sec[pid];return si===-1?'Notes':(doc.sections[si]&&doc.sections.length>1?`${si+1}. ${doc.sections[si].title}`:'');};
   const hs=[...hl].filter(h=>h.segs&&h.segs.length&&(h.img?!!pics[h.segs[0].pid]:map[h.segs[0].pid]!==undefined))
     .map(h=>({o:ord[h.segs[0].pid],s:h.segs[0].s,e:{id:h.id,at:h.at,text:h.img?[]:h.segs.map(s=>(map[s.pid]||'').slice(s.s,s.e)).filter(Boolean),...(h.img?{pic:pics[h.segs[0].pid]}:{}),note:h.note||'',color:h.color,section:secOfPid(h.segs[0].pid)}}));
   // a bookmark is an entry of its own kind: the first 20 words of its paragraph (full: all of them, for the Notebook's search), no note, no colour
-  const bs=(bm||[]).filter(b=>b&&b.pid&&map[b.pid]!==undefined)
-    .map(b=>({o:ord[b.pid],s:-1,e:{id:b.id,at:b.at,bm:true,pid:b.pid,text:[wordsOf(map[b.pid],20)],full:map[b.pid],note:'',color:'',section:secOfPid(b.pid)}}));
+  const bs=(bm||[]).filter(b=>b&&b.pid&&(map[b.pid]!==undefined||(isPages(doc)&&pics[b.pid])))
+    .map(b=>({o:ord[b.pid],s:-1,e:{id:b.id,at:b.at,bm:true,pid:b.pid,text:[map[b.pid]!==undefined?wordsOf(map[b.pid],20):`Page ${pg[b.pid]}`],full:map[b.pid]!==undefined?map[b.pid]:`Page ${pg[b.pid]}`,note:'',color:'',section:secOfPid(b.pid)}}));
   return [...hs,...bs].sort((a,b)=>(a.o-b.o)||(a.s-b.s)).map(x=>x.e);
 }
 async function gatherExport(){
@@ -3461,10 +3471,44 @@ function openSettings(){
   $('#sWorker').value=SETTINGS.workerUrl||'';$('#sWorker').placeholder=WORKER_URL||'https://own-shelf-fetch.example.workers.dev';$('#sWorker').disabled=!cloud;
   $('#sMeanings').innerHTML=BY_MEANING.map(c=>`<label class="cm"><i style="background:var(--${c}S)" title="${COLORNAME(c)}"></i><input class="f" data-c="${c}" value="${esc(meaning(c))}" placeholder="${esc(MEANINGS[c])}" maxlength="40" autocomplete="off" aria-label="What ${COLORNAME(c)} highlights mean"></label>`).join('');
   renderBookplates();
+  $('#sDevice').classList.toggle('hidden',!cloud); // in local mode this device's IndexedDB is the library: never offered
+  if(cloud) deviceInfo();
   $('#trashN').textContent='Trash';DB.all('trash:').then(l=>{$('#trashN').textContent=trashLabel(l.length);},()=>{});
   $('#setErr').classList.add('hidden');openModal('#setM');
 }
 $('#setBtn').onclick=openSettings;
+// This device's downloaded copy (signed in only). The estimate is the whole site's: books, search index and the app's own files.
+const mb=n=>n<1048576?`${Math.max(1,Math.round(n/1024))} KB`:n<1073741824?`${(n/1048576).toFixed(n<1.05e7?1:0)} MB`:`${(n/1073741824).toFixed(1)} GB`;
+async function deviceInfo(){
+  const el=$('#sDevInfo');el.textContent='';
+  try{const e=navigator.storage&&navigator.storage.estimate&&await navigator.storage.estimate();if(e&&e.usage!=null) el.textContent=`This device holds about ${mb(e.usage)} (downloaded books, search and the app’s own files).`;}catch(err){}
+}
+const DEV_WHY={
+  offline:'You’re offline. Connect first: changes not yet synced must reach your account before this device is cleared.',
+  pending:'Some changes haven’t synced to your account yet, so nothing was removed. Check your connection and try again.',
+  tabs:'Another own-shelf tab or window is open. Close the others, then reload this page and try again.',
+  error:'Couldn’t remove the downloaded books. Reload this page and try again.'
+};
+$('#devClear').onclick=async e=>{
+  const b=e.currentTarget;
+  if(b.dataset.reload){location.reload();return;}
+  if(!DB||DB.kind!=='cloud'||!fb) return;
+  $('#setErr').classList.add('hidden');
+  if(navigator.onLine===false){setErr(DEV_WHY.offline);return;}
+  if(!await confirmTyped('Remove downloaded books from this device?','They stay in your account and download again when you open them.','Remove',true)) return;
+  const label=b.textContent;b.disabled=true;b.textContent='Removing…';
+  try{
+    if(DOC){ST.pos=scrollY;await saveState(true);}
+    syFlush();
+    const r=await clearDeviceCopy({db:fb.db,F:fb.F,flush:()=>DB.flush(),online:()=>navigator.onLine!==false,
+      after:async()=>{const d=await lixDb();if(d) d.close();LIX.p=null;await new Promise(res=>{const q=indexedDB.deleteDatabase('own-shelf-libix');q.onsuccess=q.onerror=q.onblocked=()=>res();});}});
+    if(r.ok){location.reload();return;}
+    setErr(DEV_WHY[r.why]||DEV_WHY.error);
+    if(r.dead){b.textContent='Reload';b.dataset.reload='1';} // Firestore was shut down for the attempt: this page can't write until it reloads
+    else b.textContent=label;
+  }catch(err){console.error(err);setErr(DEV_WHY.error);b.textContent=label;}
+  finally{b.disabled=false;}
+};
 $('#sSave').onclick=async()=>{
   const v=$('#sWorker').value.trim();
   if(v&&!/^(https:\/\/[^\s/]+|http:\/\/localhost[:/])/i.test(v)){setErr('The helper URL should start with https://');return;}
@@ -3903,7 +3947,7 @@ function syncError(e){console.error(e);toast(e&&e.stale?'Reload: a newer version
 async function loadFirebase(){
   const [app,A,F]=await Promise.all(['app','auth','firestore'].map(m=>import(FB+m+'.js')));
   const fa=app.initializeApp(firebaseConfig);
-  let db;try{db=F.initializeFirestore(fa,{localCache:F.persistentLocalCache({tabManager:F.persistentMultipleTabManager()})});}catch(e){db=F.getFirestore(fa);}
+  let db;try{db=F.initializeFirestore(fa,{localCache:F.persistentLocalCache({tabManager:F.persistentMultipleTabManager(),cacheSizeBytes:F.CACHE_SIZE_UNLIMITED})});}catch(e){db=F.getFirestore(fa);}
   return {A,F,auth:A.getAuth(fa),db};
 }
 async function start(store){

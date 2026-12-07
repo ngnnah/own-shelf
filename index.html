@@ -304,6 +304,11 @@
       <input type="file" id="restoreFile" accept=".json,application/json" hidden>
       <p class="set-hint">A JSON file with every book, highlight and note. Restoring skips books already on the shelf and adds any highlights they're missing.</p>
     </div>
+    <div class="opt hidden" id="sDevice"><span>On this device</span>
+      <p class="sub" id="sDevInfo"></p>
+      <div class="set-row"><button class="btn ghost" id="devClear">Remove downloaded books</button></div>
+      <p class="set-hint">Frees space on this device. Your books stay in your account and download again when you open them. Needs a connection, so anything not yet synced is sent first.</p>
+    </div>
     <div class="opt">
       <button class="tr-open" id="trashBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M5.5 7l1 12a2 2 0 002 2h7a2 2 0 002-2l1-12M9 7V4h6v3"/></svg><span id="trashN">Trash</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
       <p class="set-hint">Removed books, highlights, notes, words and shelves stay here for 30 days. Backups don't include them.</p>

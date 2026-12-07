@@ -435,6 +435,20 @@ figure.fig.sel{outline:2px dashed var(--ink);outline-offset:11px}
 figure.fig .zoom{display:none;position:absolute;top:8px;right:8px;width:40px;height:40px;padding:0;border:0;border-radius:50%;place-items:center;background:rgba(24,16,10,.66);color:#fff;cursor:zoom-in}
 figure.fig .zoom svg{width:20px;height:20px}
 figure.fig.sel .zoom{display:grid}
+/* Pages mode (a book of pictures only, app.js isPages): each page the full width of a phone, edge to edge, no gaps, no
+   caption, no frame; a wider screen centres them at a reading width. A tap does nothing, and nothing here blocks pinch zoom. */
+.col.paged{width:100%;max-width:min(100%,44rem)}
+.col.paged.one .leg{display:none}
+.col.paged .hero{padding:1.2rem 0 1rem}
+.col.paged .hero h1,.col.paged .hero h1.long{font-size:clamp(1.9rem,7vw,2.8rem);line-height:1}
+.col.paged .hero .byline{margin-top:.2rem}
+.col.paged .seriesline{margin-bottom:0}
+.col.paged figure.fig{margin:0 auto;width:100%;min-width:0;max-width:none;border-radius:0}
+.col.paged figure.fig img{width:100%;max-width:none;margin:0;border-radius:0;cursor:default;background:none;-webkit-user-drag:none}
+.col.paged .hp.bmk,.col.paged figure.fig.bmk{position:relative}
+.col.paged figure.fig.bmk::after{content:"";position:absolute;top:0;right:12px;width:12px;height:20px;background:var(--buoy);clip-path:polygon(0 0,100% 0,100% 100%,50% 72%,0 100%);pointer-events:none}
+@media (max-width:700px){.col.paged figure.fig{width:100vw;margin-left:calc(50% - 50vw)}}
+@media (min-width:1180px){.col.paged{transform:none}}
 /* a picture highlight in the drawer and the Notebook: a small square of the picture beside its caption or alt text */
 .hpic{display:flex;align-items:center;gap:.75rem}
 .hpic img{flex:none;width:64px;height:64px;object-fit:cover;border-radius:10px;background:var(--sheet)}

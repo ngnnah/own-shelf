@@ -1,4 +1,4 @@
-import {makeLocal,makeCloud,exportShelf,importShelf,BOOKPLATE_MAX,PLATE_BYTES,validPlates,plateRefs,plateRecords,movePlates} from './store.js';
+import {clearDeviceCopy,makeLocal,makeCloud,exportShelf,importShelf,BOOKPLATE_MAX,PLATE_BYTES,validPlates,plateRefs,plateRecords,movePlates} from './store.js';
 import {ok,done} from './test-util.mjs';
 
 // In-memory stand-in for the firebase-firestore module. It rejects what real Firestore rejects:
@@ -493,6 +493,25 @@ const errs=[];
   ok('restore: an entry missing up is kept, up defaults to added',rh.entries===1&&(await G.get('entry:m')).up===7);
   const r5=await importShelf(D,{app:'upwind',version:1,books:[]},[],metaFor);
   ok('restore: a backup without entries still restores',r5.entries===0&&(await D.all('entry:')).length===1);
+}
+
+// clearing the device copy: never with an unsynced change
+{
+  const mk=o=>{const log=[];return {log,F:{waitForPendingWrites:async()=>{log.push('wait');return o.wait?o.wait():undefined;},terminate:async()=>{log.push('terminate');},
+    clearIndexedDbPersistence:async()=>{log.push('clear');if(o.clear) throw o.clear;}}};};
+  const run=(o,extra={})=>{const m=mk(o);return clearDeviceCopy({db:{},F:m.F,flush:async()=>m.log.push('flush'),after:async()=>m.log.push('after'),...extra}).then(r=>({r,log:m.log.join()}));};
+  let x=await run({});
+  ok('clear: flush, wait for writes, terminate, clear, then the device caches',x.r.ok&&x.log==='flush,wait,terminate,clear,after');
+  x=await run({},{online:()=>false});
+  ok('clear: offline touches nothing',!x.r.ok&&x.r.why==='offline'&&x.log==='');
+  x=await run({wait:()=>new Promise(()=>{})},{wait:30});
+  ok('clear: writes that never confirm stop it before terminate',!x.r.ok&&x.r.why==='pending'&&!x.log.includes('terminate'));
+  x=await run({wait:()=>Promise.reject(new Error('x'))});
+  ok('clear: a failed wait stops it before terminate',!x.r.ok&&x.r.why==='pending'&&!x.log.includes('terminate'));
+  x=await run({clear:Object.assign(new Error('x'),{code:'failed-precondition'})});
+  ok('clear: another tab holds the cache → tabs, instance dead, no device caches removed',!x.r.ok&&x.r.why==='tabs'&&x.r.dead&&!x.log.includes('after'));
+  x=await run({clear:new Error('boom')});
+  ok('clear: any other failure → error',!x.r.ok&&x.r.why==='error'&&x.r.dead);
 }
 
 ok('no write errors',errs.length===0);
