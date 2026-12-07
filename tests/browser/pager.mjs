@@ -60,6 +60,7 @@ await t.run(async()=>{
   ok('the picture itself touches both sides: its drawn width is the screen width (portrait phone), and the app adds no padding, border, radius or shadow',await page.$eval('#pager .pgs[data-i="0"] img',i=>{const cs=getComputedStyle(i),k=Math.min(innerWidth/i.naturalWidth,innerHeight/i.naturalHeight);return Math.abs(i.naturalWidth*k-innerWidth)<.5&&['paddingLeft','paddingRight','borderLeftWidth','borderRightWidth','borderRadius'].every(x=>parseFloat(cs[x])===0)&&cs.boxShadow==='none';}));
   ok('only the pages near this one hold their picture',await page.$$eval('#pager .pgs[data-i] img',a=>a.length)===3);
   await until(()=>!document.querySelector('#toast').classList.contains('on'));
+  await sleep(700);
   await shot('page-bars-hidden-414-light');
 
   // ---- the bars: a tap in the middle third
