@@ -59,6 +59,7 @@ await t.run(async()=>{
   ok('the page fills the screen, fitted whole (contain), no margins',r.x===0&&r.y===0&&r.w===r.iw&&r.h===r.ih&&r.fit==='contain');
   ok('the picture itself touches both sides: its drawn width is the screen width (portrait phone), and the app adds no padding, border, radius or shadow',await page.$eval('#pager .pgs[data-i="0"] img',i=>{const cs=getComputedStyle(i),k=Math.min(innerWidth/i.naturalWidth,innerHeight/i.naturalHeight);return Math.abs(i.naturalWidth*k-innerWidth)<.5&&['paddingLeft','paddingRight','borderLeftWidth','borderRightWidth','borderRadius'].every(x=>parseFloat(cs[x])===0)&&cs.boxShadow==='none';}));
   ok('only the pages near this one hold their picture',await page.$$eval('#pager .pgs[data-i] img',a=>a.length)===3);
+  await until(()=>!document.querySelector('#toast').classList.contains('on'));
   await shot('page-bars-hidden-414-light');
 
   // ---- the bars: a tap in the middle third
@@ -107,7 +108,7 @@ await t.run(async()=>{
   const cdp=await page.createCDPSession();
   await cdp.send('Emulation.setPageScaleFactor',{pageScaleFactor:2});
   ok('zoomed in: the strip stops turning',await until(()=>document.querySelector('#pager').classList.contains('zoomed')));
-  await swipe(250);await sleep(400);
+  await swipe(-250);await sleep(400); // toward the right: not at the left edge, where Chrome's own swipe-back would take the page away
   ok('a swipe while zoomed does not turn the page, and does not leave the book',(await where())==='2 / 4'&&/book=/.test(await page.evaluate(()=>location.search)));
   await cdp.send('Emulation.setPageScaleFactor',{pageScaleFactor:1});
   ok('zoomed out: turning again',await until(()=>!document.querySelector('#pager').classList.contains('zoomed')&&visualViewport.scale===1));
