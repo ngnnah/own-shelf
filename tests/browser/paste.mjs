@@ -8,6 +8,7 @@
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {start} from './lib.mjs';
+import {SEMANTICS} from './fakefirebase.mjs';
 
 const t=await start('paste',8164);
 const {ok,must,vis,text,until}=t;
@@ -24,15 +25,16 @@ export const getRedirectResult=()=>Promise.resolve(null);
 export const onAuthStateChanged=(a,cb)=>{setTimeout(()=>cb(user));return()=>{};};
 export const signInWithPopup=()=>new Promise(()=>{});export const signInWithRedirect=signInWithPopup;export const signOut=()=>Promise.resolve();`,
   firestore:`const docs=window.__docs=new Map(),subs=[];
-const snap=p=>({id:p.split('/').pop(),ref:{path:p},exists:()=>docs.has(p),data:()=>docs.has(p)?structuredClone(docs.get(p)):undefined});
+const snap=p=>({id:p.split('/').pop(),ref:{path:p},metadata:{fromCache:false},exists:()=>docs.has(p),data:()=>docs.has(p)?structuredClone(docs.get(p)):undefined});
 const query=p=>{const d=[...docs.keys()].filter(k=>k.startsWith(p+'/')&&!k.slice(p.length+1).includes('/')).map(snap);return {empty:!d.length,docs:d,metadata:{fromCache:false}};};
-const notify=()=>setTimeout(()=>subs.forEach(s=>s.cb(query(s.path))));
+const isDoc=p=>p.split('/').length%2===0;const notify=()=>setTimeout(()=>subs.forEach(s=>s.cb(isDoc(s.path)?snap(s.path):query(s.path))));
 export const initializeFirestore=()=>({}),getFirestore=()=>({}),persistentLocalCache=()=>({}),persistentMultipleTabManager=()=>({});
 export const doc=(db,...p)=>({path:p.join('/')}),collection=(db,...p)=>({path:p.join('/')});
-export async function setDoc(r,v){docs.set(r.path,structuredClone(v));notify();}
+${SEMANTICS}
+export async function setDoc(r,v,o){docs.set(r.path,applySet(docs.get(r.path),v,o));notify();}
 export async function deleteDoc(r){docs.delete(r.path);notify();}
 export const getDoc=async r=>snap(r.path),getDocFromCache=async r=>snap(r.path),getDocs=async c=>query(c.path),getDocsFromCache=async c=>query(c.path);
-export function onSnapshot(c,cb){const s={path:c.path,cb};subs.push(s);setTimeout(()=>cb(query(c.path)));return()=>{const i=subs.indexOf(s);if(i>=0)subs.splice(i,1);};}`
+export function onSnapshot(c,cb){const s={path:c.path,cb};subs.push(s);setTimeout(()=>cb(isDoc(c.path)?snap(c.path):query(c.path)));return()=>{const i=subs.indexOf(s);if(i>=0)subs.splice(i,1);};}`
 };
 const SDK=/^https:\/\/www\.gstatic\.com\/firebasejs\/[\d.]+\/firebase-(app|auth|firestore)\.js$/;
 

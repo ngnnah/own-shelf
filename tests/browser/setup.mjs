@@ -23,7 +23,7 @@ export const signInWithRedirect=signInWithPopup;export const signOut=()=>Promise
 const no=()=>Promise.reject(err());
 export const initializeFirestore=()=>({});export const getFirestore=()=>({});
 export const persistentLocalCache=()=>({});export const persistentMultipleTabManager=()=>({});
-export const doc=()=>({});export const collection=()=>({});
+export const doc=()=>({});export const collection=()=>({});export class FieldPath{};export const deleteField=()=>0,arrayUnion=()=>0;
 export const getDoc=no,getDocFromCache=no,getDocs=no,getDocsFromCache=no,setDoc=no,deleteDoc=no;
 export const onSnapshot=(q,next,onErr)=>{setTimeout(()=>onErr(err()));return()=>{};};`
 };
