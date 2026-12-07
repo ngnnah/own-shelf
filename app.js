@@ -3743,8 +3743,7 @@ function renderPlateFoot(){
   const f=$('#plateFoot'),l=plates(),i=plateIdx(l.length),ok=!!(l[i]&&l[i].src);f.classList.toggle('hidden',!ok);
   if(!ok){f.innerHTML='';return;}
   f.innerHTML=`<div class="bp-rule" aria-hidden="true"><b>❦</b></div><figure class="bp"><img src="${esc(l[i].src)}" alt="Bookplate"></figure>`+
-    (l.length>1?`<div class="bp-dots" aria-hidden="true">${l.map((_,k)=>`<i${k===i?' class="on"':''}></i>`).join('')}</div>`:'')+
-    `<p class="bp-cap">Ex libris · today’s plate, a new one each day</p>`;
+    (l.length>1?`<div class="bp-dots" aria-hidden="true">${l.map((_,k)=>`<i${k===i?' class="on"':''}></i>`).join('')}</div>`:'');
 }
 function renderBookplates(){
   const l=plates(),b=l.reduce((a,p)=>a+p.src.length,0);
@@ -4265,10 +4264,12 @@ function swVersion(w){return new Promise(res=>{
   c.port1.onmessage=e=>{clearTimeout(t);res(String(e.data||''));};
   try{w.postMessage('version',[c.port2]);}catch(e){clearTimeout(t);res('');}
 });}
-function showVersion(){
-  const el=$('#sVersion');if(!el) return;
-  el.innerHTML=(APPV?`Version ${esc(APPV)}`:'')+(NEWV?`${APPV?' · ':''}A new version is ready <button type="button" class="btn ghost" id="sReload">Reload</button>`:'');
-  const b=$('#sReload');if(b) b.onclick=()=>location.reload();
+function showVersion(){ // Settings' last line and the shelf's footer say the same
+  for(const [sel,id,cls] of [['#sVersion','sReload','btn ghost'],['#shVer','shReload','sh-reload']]){
+    const el=$(sel);if(!el) continue;
+    el.innerHTML=(APPV?`Version ${esc(APPV)}`:'')+(NEWV?`${APPV?' · ':''}A new version is ready <button type="button" class="${cls}" id="${id}">Reload</button>`:'');
+    const b=$('#'+id);if(b) b.onclick=()=>location.reload();
+  }
 }
 function swSetup(){
   if(!('serviceWorker' in navigator&&isSecureContext)) return;

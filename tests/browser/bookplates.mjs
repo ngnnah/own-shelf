@@ -172,7 +172,7 @@ await t.run(async()=>{
   await closeSettings();
 
   /* ---------- the footer ---------- */
-  ok('plates: the footer shows under the shelf with a rule, one plate, six dots and the caption',await vis('#plateFoot')&&(await page.$$('#plateFoot .bp img')).length===1&&(await page.$$('#plateFoot .bp-dots i')).length===6&&(await page.$$('#plateFoot .bp-dots i.on')).length===1&&await page.$('#plateFoot .bp-rule b')&&(await text('#plateFoot .bp-cap'))==='Ex libris · today’s plate, a new one each day');
+  ok('plates: the footer shows under the shelf with a rule, one plate and six dots, no caption',await vis('#plateFoot')&&(await page.$$('#plateFoot .bp img')).length===1&&(await page.$$('#plateFoot .bp-dots i')).length===6&&(await page.$$('#plateFoot .bp-dots i.on')).length===1&&await page.$('#plateFoot .bp-rule b')&&!(await page.$('#plateFoot p'))&&!/Ex libris/.test(await text('#plateFoot')));
   ok('it comes after the last shelf',await page.evaluate(()=>{const f=document.querySelector('#plateFoot').getBoundingClientRect().top,b=document.querySelector('#shelfBody').getBoundingClientRect().bottom;return f>=b;}));
   ok('it is centred',await page.evaluate(()=>{const r=document.querySelector('#plateFoot .bp').getBoundingClientRect();return Math.abs((r.left+r.right)/2-innerWidth/2)<2;}));
   const todayIdx=await page.$$eval('#plateFoot .bp-dots i',d=>d.findIndex(x=>x.classList.contains('on')));
