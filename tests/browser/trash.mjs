@@ -198,6 +198,7 @@ await t.run(async()=>{
   await addQuietEngine(t,must);
   k=await keysUntil(k=>!n(k,'trash:'));
   ok('adding it again takes the old copy out of the Trash',!n(k,'trash:')&&n(k,'meta:')===1);
+  await toShelf();
   ok('and the book keeps its highlight (restored, not wiped)',(await text('.cover .c-f')).includes('✎ 1'));
 
   // restoring a backup that has a book now in the Trash: the book is back, so it leaves the Trash
