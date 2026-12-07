@@ -1,0 +1,1036 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>own-shelf — Tide Runner</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Arimo:wght@400;700&family=Tinos:ital,wght@0,400;1,400&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --header-bg: #2d4668;
+      --cream: #f3f0df;
+      --gold: #d8c878;
+      --emblem-bg: #2b241d;
+      --emblem-ring: #b8a06a;
+      --search-bg: #385174;
+      --search-placeholder: #8091a7;
+      --green: #b4d8b5;
+      --paper-bg: #201e1b;
+      --paper-glow: #39342d;
+      --taupe: #757063;
+      --card-bg: #39342e;
+      --card-border: #494039;
+      --pill-border: #51483e;
+      --track-border: #4c4239;
+      --last-read-bg: #425146;
+      --last-read-border: #5c6b60;
+      --spine-bg: #1f3d38;
+      --spine-line: #7fa99a;
+      --cover-green: #65736b;
+      --cover-blue: #4d5a66;
+      --font-serif: 'Tinos', Georgia, serif;
+      --font-sans: 'Arimo', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html {
+      background-color: var(--paper-bg);
+      color: var(--cream);
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+      scroll-behavior: smooth;
+    }
+
+    body {
+      background: radial-gradient(circle at 85% 75%, var(--paper-glow) 0%, var(--paper-bg) 60%);
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+    }
+
+    .phone-shell {
+      width: 100%;
+      max-width: 390px;
+      min-height: 100vh;
+      background-color: var(--paper-bg);
+      position: relative;
+      padding-bottom: 96px;
+      overflow-x: hidden;
+    }
+
+    /* Denim Header */
+    .header {
+      background-color: var(--header-bg);
+      background-image: radial-gradient(rgba(243, 240, 223, 0.04) 1px, transparent 0);
+      background-size: 6px 6px;
+      padding: 16px 20px 20px;
+      min-height: 262px;
+    }
+
+    .app-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      color: var(--cream);
+    }
+
+    .emblem {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      background-color: var(--emblem-bg);
+      border: 1.5px solid var(--emblem-ring);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .brand-name {
+      font-family: var(--font-serif);
+      font-size: 27px;
+      font-weight: 400;
+      letter-spacing: -1px;
+      line-height: 1;
+      color: var(--cream);
+    }
+
+    .app-actions {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .icon-btn {
+      background: none;
+      border: none;
+      color: var(--cream);
+      cursor: pointer;
+      padding: 4px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 50%;
+      transition: opacity 150ms ease;
+    }
+
+    .icon-btn:hover {
+      opacity: 0.8;
+    }
+
+    .notebook-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background-color: var(--header-bg);
+      border: 1.5px solid var(--gold);
+      border-radius: 30px;
+      padding: 10px 16px;
+      color: var(--cream);
+      font-family: var(--font-sans);
+      font-size: 15px;
+      font-weight: 400;
+      cursor: pointer;
+      transition: border-color 150ms ease, background-color 150ms ease;
+    }
+
+    .notebook-pill:hover {
+      border-color: var(--cream);
+      background-color: rgba(243, 240, 223, 0.08);
+    }
+
+    /* Shelf Controls */
+    .shelf-controls {
+      margin-top: 15px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .pill-row {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .add-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background-color: var(--green);
+      border: 1px solid var(--emblem-bg);
+      border-radius: 35px;
+      padding: 9px 18px;
+      color: var(--emblem-bg);
+      font-family: var(--font-sans);
+      font-size: 17px;
+      font-weight: 400;
+      cursor: pointer;
+      transition: filter 150ms ease;
+    }
+
+    .add-pill:hover {
+      filter: brightness(1.05);
+    }
+
+    .paste-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background-color: transparent;
+      border: 1.5px solid var(--gold);
+      border-radius: 30px;
+      padding: 10px 16px;
+      color: var(--cream);
+      font-family: var(--font-sans);
+      font-size: 15px;
+      font-weight: 400;
+      cursor: pointer;
+      transition: border-color 150ms ease, background-color 150ms ease;
+    }
+
+    .paste-pill:hover {
+      border-color: var(--cream);
+      background-color: rgba(243, 240, 223, 0.08);
+    }
+
+    .search-box {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background-color: var(--search-bg);
+      border-radius: 35px;
+      padding: 12px 16px;
+      height: 46px;
+    }
+
+    .search-box svg {
+      color: var(--search-placeholder);
+      flex-shrink: 0;
+    }
+
+    .search-input {
+      background: none;
+      border: none;
+      outline: none;
+      width: 100%;
+      color: var(--cream);
+      font-family: var(--font-sans);
+      font-size: 16px;
+    }
+
+    .search-input::placeholder {
+      color: var(--search-placeholder);
+    }
+
+    /* Shelf Title Block */
+    .title-block {
+      margin-top: 12px;
+    }
+
+    .gold-rule {
+      height: 2px;
+      width: 100%;
+      background-color: var(--gold);
+      transform-origin: left center;
+      animation: drawRule 700ms cubic-bezier(0.22, 1, 0.36, 1) 200ms both;
+    }
+
+    .title-mask {
+      overflow: hidden;
+      margin-top: 13px;
+    }
+
+    .shelf-title {
+      font-family: var(--font-serif);
+      font-size: 64px;
+      line-height: 1;
+      font-weight: 400;
+      letter-spacing: -3px;
+      color: var(--cream);
+      animation: riseBaseline 800ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+
+    .shelf-tagline {
+      font-family: var(--font-serif);
+      font-style: italic;
+      font-size: 19px;
+      line-height: 21px;
+      color: var(--cream);
+      margin-top: 9px;
+      animation: fadeIn 400ms ease 300ms both;
+    }
+
+    .shelf-progress {
+      font-family: var(--font-sans);
+      font-size: 15px;
+      color: var(--taupe);
+      margin-top: 7px;
+      animation: fadeIn 400ms ease 300ms both;
+    }
+
+    .shelf-progress strong {
+      font-weight: 700;
+      color: var(--cream);
+    }
+
+    /* Main Content */
+    .main-content {
+      padding: 20px 20px 0;
+    }
+
+    /* Continue Reading Card */
+    .continue-card {
+      background-color: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 28px;
+      padding: 21px 18px;
+      min-height: 180px;
+      animation: cardRise 600ms cubic-bezier(0.22, 1, 0.36, 1) 450ms both;
+    }
+
+    .continue-eyebrow {
+      font-family: var(--font-sans);
+      font-size: 11px;
+      letter-spacing: 1px;
+      color: var(--green);
+      text-transform: uppercase;
+    }
+
+    .continue-title {
+      font-family: var(--font-serif);
+      font-size: 28px;
+      font-weight: 400;
+      letter-spacing: -1px;
+      color: var(--cream);
+      margin-top: 3px;
+      line-height: 1.1;
+    }
+
+    .continue-pct {
+      font-family: var(--font-sans);
+      font-size: 12px;
+      color: var(--taupe);
+      margin-top: 5px;
+    }
+
+    .continue-foot {
+      margin-top: 20px;
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 15px;
+    }
+
+    .cover-frame {
+      position: relative;
+      border-radius: 12px;
+      overflow: hidden;
+      flex-shrink: 0;
+      background-color: var(--cover-green);
+    }
+
+    .cover-frame--lg {
+      width: 125px;
+      height: 177px;
+    }
+
+    .cover-frame--sm {
+      width: 103px;
+      height: 140px;
+    }
+
+    .cover-frame img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      transition: transform 220ms ease;
+    }
+
+    .cover-frame--lg img {
+      animation: coverSettle 900ms cubic-bezier(0.22, 1, 0.36, 1) 450ms both;
+    }
+
+    .spine-band {
+      position: absolute;
+      top: 0;
+      left: 0;
+      bottom: 0;
+      width: 14px;
+      background-color: var(--spine-bg);
+      border-right: 1px solid var(--spine-line);
+      z-index: 2;
+    }
+
+    .continue-btn {
+      background-color: var(--cream);
+      color: var(--paper-bg);
+      border: none;
+      border-radius: 35px;
+      padding: 13px 28px;
+      height: 50px;
+      font-family: var(--font-sans);
+      font-size: 15px;
+      font-weight: 400;
+      cursor: pointer;
+      transition: transform 120ms ease, filter 150ms ease;
+    }
+
+    .continue-btn:hover {
+      filter: brightness(1.04);
+    }
+
+    .continue-btn:active {
+      transform: translateY(1px);
+    }
+
+    /* Shelf Toolbar */
+    .toolbar {
+      margin-top: 31px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 7px;
+    }
+
+    .all-shelves-pill {
+      background-color: var(--card-bg);
+      border: 1px solid var(--pill-border);
+      border-radius: 25px;
+      padding: 8px 16px;
+      color: var(--cream);
+      font-family: var(--font-sans);
+      font-size: 15px;
+      cursor: pointer;
+      transition: border-color 150ms ease;
+    }
+
+    .all-shelves-pill:hover {
+      border-color: var(--gold);
+    }
+
+    .segmented {
+      display: inline-flex;
+      align-items: center;
+      background-color: var(--card-bg);
+      border: 1px solid var(--track-border);
+      border-radius: 25px;
+      padding: 5px;
+    }
+
+    .seg-btn {
+      border: none;
+      background: transparent;
+      color: var(--cream);
+      font-family: var(--font-sans);
+      font-size: 15px;
+      padding: 9px 17px;
+      border-radius: 20px;
+      cursor: pointer;
+      transition: background-color 200ms ease-in-out, color 200ms ease-in-out, box-shadow 200ms ease-in-out;
+    }
+
+    .seg-btn.is-active {
+      background-color: var(--cream);
+      color: var(--paper-bg);
+      box-shadow: inset 0 0 0 3px var(--green);
+    }
+
+    /* Current Chapter Bar */
+    .current-bar {
+      margin-top: 20px;
+      background-color: var(--cream);
+      border-radius: 35px;
+      padding: 14px 18px;
+      min-height: 77px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .current-bar-left {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .current-bar-title {
+      font-family: var(--font-serif);
+      font-size: 25px;
+      letter-spacing: -0.8px;
+      color: var(--paper-bg);
+    }
+
+    .current-bar-count {
+      font-family: var(--font-sans);
+      font-size: 12px;
+      color: var(--card-bg);
+    }
+
+    .current-bar-right {
+      font-family: var(--font-sans);
+      font-size: 9px;
+      color: var(--card-bg);
+      text-align: right;
+      white-space: nowrap;
+    }
+
+    /* 2-Column Chapter Grid */
+    .chapter-grid {
+      margin-top: 20px;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 17px 16px;
+    }
+
+    .chapter-card {
+      background-color: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 25px;
+      padding: 11px 12px;
+      min-height: 120px;
+      display: flex;
+      flex-direction: column;
+      cursor: pointer;
+      position: relative;
+      transition: border-color 220ms ease, transform 120ms ease, background-color 500ms ease;
+      opacity: 0;
+      transform: translateY(8px);
+    }
+
+    .chapter-card.is-visible {
+      opacity: 1;
+      transform: translateY(0);
+      transition: opacity 450ms ease, transform 450ms ease, border-color 220ms ease, background-color 500ms ease;
+    }
+
+    .chapter-card:hover {
+      border-color: var(--pill-border);
+    }
+
+    .chapter-card:hover .cover-frame img {
+      transform: scale(1.03);
+    }
+
+    .chapter-card:active {
+      transform: translateY(1px);
+    }
+
+    .chapter-card.is-wide {
+      grid-column: 1 / -1;
+      flex-direction: row;
+      align-items: flex-start;
+      gap: 15px;
+    }
+
+    .chapter-card.is-last-read {
+      border-radius: 24px;
+    }
+
+    .chapter-card.is-last-read.is-warmed {
+      background-color: var(--last-read-bg);
+      border-color: var(--last-read-border);
+    }
+
+    .card-cover-wrap {
+      margin-top: 9px;
+      align-self: center;
+    }
+
+    .chapter-card.is-wide .card-cover-wrap {
+      margin-top: 9px;
+      align-self: flex-start;
+    }
+
+    .card-body {
+      margin-top: 12px;
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+    }
+
+    .chapter-card.is-wide .card-body {
+      margin-top: 9px;
+    }
+
+    .card-num {
+      font-family: var(--font-sans);
+      font-size: 12px;
+      color: var(--taupe);
+    }
+
+    .last-read-badge {
+      font-family: var(--font-sans);
+      font-size: 11px;
+      letter-spacing: 1px;
+      color: var(--green);
+      margin-top: 3px;
+      opacity: 0;
+      transition: opacity 400ms ease 200ms;
+    }
+
+    .chapter-card.is-last-read.is-warmed .last-read-badge {
+      opacity: 1;
+    }
+
+    .card-title {
+      font-family: var(--font-serif);
+      font-size: 21px;
+      line-height: 22px;
+      letter-spacing: -0.8px;
+      color: var(--cream);
+      margin-top: 8px;
+      font-weight: 400;
+    }
+
+    .card-time {
+      font-family: var(--font-sans);
+      font-size: 12px;
+      color: var(--taupe);
+      margin-top: 12px;
+    }
+
+    .card-meta-row {
+      margin-top: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      min-height: 16px;
+    }
+
+    .card-pct {
+      font-family: var(--font-sans);
+      font-size: 9px;
+      color: var(--cream);
+    }
+
+    .check-icon {
+      color: var(--green);
+      margin-left: auto;
+    }
+
+    /* Covers-only mode */
+    .chapter-grid.is-covers-mode .card-body {
+      display: none;
+    }
+
+    .chapter-grid.is-covers-mode .chapter-card {
+      padding: 10px;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .chapter-grid.is-covers-mode .card-cover-wrap {
+      margin-top: 0;
+    }
+
+    /* Floating Delete Button */
+    .fab-delete {
+      position: fixed;
+      right: max(20px, calc(50vw - 195px + 20px));
+      bottom: 18px;
+      width: 52px;
+      height: 52px;
+      border-radius: 50%;
+      background-color: var(--card-bg);
+      border: 1px solid var(--card-border);
+      color: var(--cream);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+      transition: background-color 160ms ease, transform 120ms ease;
+      z-index: 20;
+    }
+
+    .fab-delete:hover {
+      background-color: var(--card-border);
+    }
+
+    .fab-delete:active {
+      transform: scale(0.96);
+    }
+
+    /* Toast feedback */
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: 82px;
+      transform: translateX(-50%) translateY(10px);
+      background-color: var(--cream);
+      color: var(--paper-bg);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      padding: 8px 16px;
+      border-radius: 20px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 200ms ease, transform 200ms ease;
+      z-index: 30;
+      white-space: nowrap;
+    }
+
+    .toast.is-shown {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* Keyframes */
+    @keyframes riseBaseline {
+      from {
+        transform: translateY(100%);
+      }
+      to {
+        transform: translateY(0);
+      }
+    }
+
+    @keyframes drawRule {
+      from {
+        transform: scaleX(0);
+      }
+      to {
+        transform: scaleX(1);
+      }
+    }
+
+    @keyframes fadeIn {
+      from {
+        opacity: 0;
+      }
+      to {
+        opacity: 1;
+      }
+    }
+
+    @keyframes cardRise {
+      from {
+        opacity: 0;
+        transform: translateY(12px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    @keyframes coverSettle {
+      from {
+        transform: scale(1.03);
+      }
+      to {
+        transform: scale(1);
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation: none !important;
+        transition-duration: 0.01ms !important;
+      }
+      .chapter-card {
+        opacity: 1 !important;
+        transform: none !important;
+      }
+      .chapter-card.is-last-read {
+        background-color: var(--last-read-bg);
+        border-color: var(--last-read-border);
+      }
+      .last-read-badge {
+        opacity: 1 !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="phone-shell">
+    <!-- Denim Header -->
+    <header class="header">
+      <div class="app-bar">
+        <a href="#" class="brand" aria-label="own-shelf home">
+          <span class="emblem" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#f3f0df" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 20h16" />
+              <path d="M6 20v-7a6 6 0 0 1 12 0v7" />
+              <path d="M10 20v-4a2 2 0 0 1 4 0v4" />
+              <path d="M12 4v3" />
+            </svg>
+          </span>
+          <span class="brand-name">own-shelf</span>
+        </a>
+
+        <div class="app-actions">
+          <button class="icon-btn" type="button" aria-label="Settings">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+            </svg>
+          </button>
+          <button class="notebook-pill" type="button">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
+              <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
+            </svg>
+            <span>Notebook</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="shelf-controls">
+        <div class="pill-row">
+          <button class="add-pill" type="button">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="12" y1="5" x2="12" y2="19" />
+              <line x1="5" y1="12" x2="19" y2="12" />
+            </svg>
+            <span>Add to shelf</span>
+          </button>
+          <button class="paste-pill" type="button">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="8" y="2" width="8" height="4" rx="1" ry="1" />
+              <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+            </svg>
+            <span>Paste</span>
+          </button>
+        </div>
+
+        <label class="search-box" aria-label="Search titles, authors and text">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="8" />
+            <line x1="21" y1="21" x2="16.65" y2="16.65" />
+          </svg>
+          <input class="search-input" id="searchInput" type="search" placeholder="Search titles, authors and text" />
+        </label>
+      </div>
+
+      <div class="title-block">
+        <div class="gold-rule"></div>
+        <div class="title-mask">
+          <h1 class="shelf-title">Tide Runner</h1>
+        </div>
+        <p class="shelf-tagline">Knowledge is power. Wisdom in the margins.</p>
+        <p class="shelf-progress"><strong>150 books</strong> · <strong>96 finished</strong></p>
+      </div>
+    </header>
+
+    <!-- Main Body -->
+    <main class="main-content">
+      <section class="continue-card" aria-label="Continue reading">
+        <p class="continue-eyebrow">CONTINUE READING</p>
+        <h2 class="continue-title">Tide Runner ·...</h2>
+        <p class="continue-pct">40%</p>
+        <div class="continue-foot">
+          <div class="cover-frame cover-frame--lg">
+            <span class="spine-band" aria-hidden="true"></span>
+            <img
+              src="https://images.tryjuice.ai/assets/gen_3vASAhTIr4Ri6nxKvQP919DO/0.jpg"
+              data-img="1"
+              alt="illustration: quiet night landscape with deep teal sky, dark layered hills, a small pale house with a warm lit window, and a soft cream horizon glow"
+            />
+          </div>
+          <button class="continue-btn" id="continueBtn" type="button">Continue</button>
+        </div>
+      </section>
+
+      <div class="toolbar">
+        <button class="all-shelves-pill" type="button">← All shelves</button>
+        <div class="segmented" role="tablist" aria-label="Shelf view">
+          <button class="seg-btn is-active" id="tabContents" type="button" role="tab" aria-selected="true">Contents</button>
+          <button class="seg-btn" id="tabCovers" type="button" role="tab" aria-selected="false">Covers</button>
+        </div>
+      </div>
+
+      <div class="current-bar">
+        <div class="current-bar-left">
+          <span class="current-bar-title">Tide Runner</span>
+          <span class="current-bar-count">96 of 150 read</span>
+        </div>
+        <div class="current-bar-right">97. Chapter 97 · 40%</div>
+      </div>
+
+      <section class="chapter-grid" id="chapterGrid" aria-label="All 150 chapters"></section>
+    </main>
+
+    <button class="fab-delete" id="fabDelete" type="button" aria-label="Delete selected">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="3 6 5 6 21 6" />
+        <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+        <line x1="10" y1="11" x2="10" y2="17" />
+        <line x1="14" y1="11" x2="14" y2="17" />
+      </svg>
+    </button>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </div>
+
+  <script>
+    (function () {
+      const grid = document.getElementById('chapterGrid');
+      const searchInput = document.getElementById('searchInput');
+      const tabContents = document.getElementById('tabContents');
+      const tabCovers = document.getElementById('tabCovers');
+      const continueBtn = document.getElementById('continueBtn');
+      const toast = document.getElementById('toast');
+
+      const COVER_URL = 'https://images.tryjuice.ai/assets/gen_3vASAhTIr4Ri6nxKvQP919DO/1.jpg';
+      const WIDE_CHAPTERS = new Set([63, 75, 150]);
+
+      let toastTimer = null;
+      function showToast(msg) {
+        toast.textContent = msg;
+        toast.classList.add('is-shown');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          toast.classList.remove('is-shown');
+        }, 2000);
+      }
+
+      const checkSvg = `
+        <svg class="check-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-label="Finished">
+          <polyline points="20 6 9 17 4 12" />
+        </svg>
+      `;
+
+      function buildChapters(filterText = '') {
+        const query = filterText.trim().toLowerCase();
+        const frag = document.createDocumentFragment();
+
+        for (let i = 1; i <= 150; i++) {
+          const titleText = `Chapter ${i}`;
+          const numText = `${i}.`;
+          if (query && !titleText.toLowerCase().includes(query) && !String(i).includes(query)) {
+            continue;
+          }
+
+          const isWide = WIDE_CHAPTERS.has(i);
+          const isFinished = i <= 96;
+          const isLastRead = i === 97;
+
+          const card = document.createElement('article');
+          card.className = 'chapter-card';
+          if (isWide) card.classList.add('is-wide');
+          if (isLastRead) card.classList.add('is-last-read');
+          card.tabIndex = 0;
+          card.setAttribute('role', 'button');
+          card.setAttribute('aria-label', `Open ${numText} ${titleText}`);
+
+          const coverBg = isWide ? 'var(--cover-blue)' : (i % 2 === 1 ? 'var(--cover-green)' : 'var(--cover-blue)');
+
+          card.innerHTML = `
+            <div class="card-cover-wrap">
+              <div class="cover-frame cover-frame--sm" style="background-color: ${coverBg};">
+                <span class="spine-band" aria-hidden="true"></span>
+                <img
+                  src="${COVER_URL}"
+                  data-img="1"
+                  loading="lazy"
+                  alt="illustration: quiet night landscape cover for ${titleText}"
+                />
+              </div>
+            </div>
+            <div class="card-body">
+              <span class="card-num">${numText}</span>
+              ${isLastRead ? '<span class="last-read-badge">LAST READ</span>' : ''}
+              <h3 class="card-title">${titleText}</h3>
+              <span class="card-time">1 min</span>
+              <div class="card-meta-row">
+                ${isLastRead ? '<span class="card-pct">40%</span>' : ''}
+                ${isFinished ? checkSvg : ''}
+              </div>
+            </div>
+          `;
+
+          card.addEventListener('click', () => {
+            showToast(`Opening ${numText} ${titleText}`);
+          });
+          card.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              showToast(`Opening ${numText} ${titleText}`);
+            }
+          });
+
+          frag.appendChild(card);
+        }
+
+        grid.innerHTML = '';
+        grid.appendChild(frag);
+        observeCards();
+      }
+
+      function observeCards() {
+        const cards = grid.querySelectorAll('.chapter-card');
+        if (!('IntersectionObserver' in window)) {
+          cards.forEach((c) => {
+            c.classList.add('is-visible');
+            if (c.classList.contains('is-last-read')) c.classList.add('is-warmed');
+          });
+          return;
+        }
+
+        const observer = new IntersectionObserver(
+          (entries) => {
+            entries.forEach((entry) => {
+              if (entry.isIntersecting) {
+                const el = entry.target;
+                el.classList.add('is-visible');
+                if (el.classList.contains('is-last-read')) {
+                  el.classList.add('is-warmed');
+                }
+                observer.unobserve(el);
+              }
+            });
+          },
+          { rootMargin: '0px 0px -20px 0px', threshold: 0.05 }
+        );
+
+        cards.forEach((card) => observer.observe(card));
+      }
+
+      tabContents.addEventListener('click', () => {
+        tabContents.classList.add('is-active');
+        tabContents.setAttribute('aria-selected', 'true');
+        tabCovers.classList.remove('is-active');
+        tabCovers.setAttribute('aria-selected', 'false');
+        grid.classList.remove('is-covers-mode');
+      });
+
+      tabCovers.addEventListener('click', () => {
+        tabCovers.classList.add('is-active');
+        tabCovers.setAttribute('aria-selected', 'true');
+        tabContents.classList.remove('is-active');
+        tabContents.setAttribute('aria-selected', 'false');
+        grid.classList.add('is-covers-mode');
+      });
+
+      continueBtn.addEventListener('click', () => {
+        showToast('Resuming 97. Chapter 97 · 40%');
+      });
+
+      searchInput.addEventListener('input', (e) => {
+        buildChapters(e.target.value);
+      });
+
+      buildChapters();
+    })();
+  </script>
+</body>
+</html>

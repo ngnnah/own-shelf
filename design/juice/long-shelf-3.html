@@ -1,0 +1,952 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tide Runner — own-shelf</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Arimo:wght@400;700&family=IBM+Plex+Mono:wght@400&family=Tinos:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --header-bg: #afced1;
+      --header-dot: rgba(127, 149, 159, 0.5);
+      --cream-ink: #eee9d8;
+      --bronze: #746650;
+      --search-placeholder: #3c4644;
+      --search-placeholder-focus: #99917f;
+      --mark-bg: #3b3028;
+      --add-bg: #c4d5a2;
+      --add-ink: #494738;
+
+      --paper-bg: #2b2825;
+      --paper-glow-1: #494136;
+      --paper-glow-2: #41372e;
+      --paper-ink: #efe8d6;
+      --muted-ink: #969083;
+      --footer-ink: #6f6a5e;
+
+      --card-bg: rgba(70, 64, 55, 0.5);
+      --card-border: #5d564a;
+      --sage: #9dbe97;
+      --sage-bright: #c3d2a3;
+      --pill-bg: #eee8d3;
+      --pill-ink: #37322d;
+      --thumb-bg: #395e4c;
+      --thumb-frame: #1d2621;
+
+      --control-border: #6b6254;
+      --switch-active-bg: #f0e8d5;
+      --switch-active-ink: #3c362e;
+      --switch-ring: #a6b699;
+
+      --tile-bg: rgba(221, 214, 200, 0.13);
+      --tile-border: rgba(142, 134, 119, 0.33);
+      --tile-read-ink: #9ec3a9;
+      --tile-last-bg: rgba(82, 96, 76, 0.33);
+      --tile-last-border: #8fa386;
+      --tile-last-sub: #a6b89c;
+
+      --fab-bg: rgba(56, 53, 50, 0.86);
+      --fab-ink: #ddd6c8;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html {
+      background-color: var(--paper-bg);
+      color: var(--paper-ink);
+      font-family: 'Arimo', sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      min-height: 100vh;
+      background-color: var(--paper-bg);
+      background-image:
+        radial-gradient(ellipse 65% 45% at 32% 62%, var(--paper-glow-1) 0%, transparent 70%),
+        radial-gradient(ellipse 55% 40% at 74% 38%, var(--paper-glow-2) 0%, transparent 70%);
+      background-attachment: fixed;
+      color: var(--paper-ink);
+      overflow-x: hidden;
+    }
+
+    .page-shell {
+      width: 100%;
+      max-width: 1100px;
+      margin: 0 auto;
+    }
+
+    /* Header */
+    .app-header {
+      background-color: var(--header-bg);
+      background-image: radial-gradient(var(--header-dot) 1px, transparent 1px);
+      background-size: 6px 6px;
+      padding: 14px 16px 0;
+    }
+
+    .header-inner {
+      max-width: 1100px;
+      margin: 0 auto;
+    }
+
+    .app-row {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .app-mark {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      background-color: var(--mark-bg);
+      border: 2px solid var(--bronze);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .app-mark svg {
+      width: 22px;
+      height: 22px;
+    }
+
+    .app-name {
+      font-family: 'Tinos', serif;
+      font-size: 23px;
+      font-weight: 400;
+      color: var(--cream-ink);
+      line-height: 1;
+      margin-right: auto;
+    }
+
+    .icon-btn {
+      background: transparent;
+      border: none;
+      color: var(--cream-ink);
+      width: 38px;
+      height: 38px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      border-radius: 50%;
+      transition: background-color 160ms ease;
+    }
+
+    .icon-btn:hover {
+      background-color: rgba(116, 102, 80, 0.15);
+    }
+
+    .notebook-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      height: 38px;
+      padding: 8px 14px;
+      border: 1px solid var(--bronze);
+      border-radius: 40px;
+      background: transparent;
+      color: var(--cream-ink);
+      font-family: 'Arimo', sans-serif;
+      font-size: 17px;
+      font-weight: 400;
+      cursor: pointer;
+      text-decoration: none;
+      transition: background-color 160ms ease;
+    }
+
+    .notebook-btn:hover {
+      background-color: rgba(116, 102, 80, 0.15);
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 8px;
+    }
+
+    .btn-add {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      height: 38px;
+      padding: 8px 16px;
+      background-color: var(--add-bg);
+      color: var(--add-ink);
+      border: 1px solid var(--bronze);
+      border-radius: 40px;
+      font-family: 'Arimo', sans-serif;
+      font-size: 18px;
+      font-weight: 400;
+      cursor: pointer;
+      transition: filter 160ms ease, transform 120ms ease;
+    }
+
+    .btn-add:hover {
+      filter: brightness(1.04);
+    }
+
+    .btn-add:active {
+      transform: translateY(1px);
+    }
+
+    .btn-paste {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      height: 38px;
+      padding: 8px 16px;
+      background: transparent;
+      color: var(--cream-ink);
+      border: 1px solid var(--bronze);
+      border-radius: 40px;
+      font-family: 'Arimo', sans-serif;
+      font-size: 18px;
+      font-weight: 400;
+      cursor: pointer;
+      transition: background-color 160ms ease;
+    }
+
+    .btn-paste:hover {
+      background-color: rgba(116, 102, 80, 0.15);
+    }
+
+    .search-wrap {
+      margin-top: 12px;
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+
+    .search-icon {
+      position: absolute;
+      left: 14px;
+      color: var(--search-placeholder);
+      pointer-events: none;
+      display: flex;
+    }
+
+    .search-input {
+      width: 100%;
+      height: 46px;
+      padding: 12px 16px 12px 39px;
+      background: transparent;
+      border: 1px solid var(--bronze);
+      border-radius: 40px;
+      font-family: 'Arimo', sans-serif;
+      font-size: 17px;
+      color: var(--cream-ink);
+      outline: none;
+    }
+
+    .search-input::placeholder {
+      color: var(--search-placeholder);
+    }
+
+    .search-input:focus::placeholder {
+      color: var(--search-placeholder-focus);
+    }
+
+    .header-rule {
+      margin-top: 18px;
+      height: 4px;
+      border-top: 1px solid var(--bronze);
+      border-bottom: 1px solid var(--bronze);
+      width: 100%;
+    }
+
+    /* Main Content */
+    .main-content {
+      padding: 38px 16px 28px;
+    }
+
+    .title-block {
+      overflow: hidden;
+    }
+
+    .shelf-title {
+      font-family: 'Tinos', serif;
+      font-size: 64px;
+      line-height: 68px;
+      font-weight: 400;
+      letter-spacing: -1.6px;
+      color: var(--paper-ink);
+    }
+
+    .shelf-tagline {
+      margin-top: 16px;
+      font-family: 'Tinos', serif;
+      font-style: italic;
+      font-size: 21px;
+      line-height: 1.3;
+      color: var(--muted-ink);
+    }
+
+    .shelf-progress {
+      margin-top: 8px;
+      font-family: 'Tinos', serif;
+      font-size: 20px;
+      line-height: 1.3;
+      color: var(--muted-ink);
+    }
+
+    /* Continue Card */
+    .continue-card {
+      margin-top: 36px;
+      min-height: 268px;
+      background-color: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 28px;
+      padding: 24px 20px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 20px;
+      position: relative;
+    }
+
+    .continue-top {
+      display: flex;
+      align-items: flex-start;
+      gap: 16px;
+    }
+
+    .book-thumb {
+      width: 52px;
+      height: 68px;
+      background-color: var(--thumb-bg);
+      border: 2px solid var(--thumb-frame);
+      border-radius: 10px;
+      flex-shrink: 0;
+    }
+
+    .continue-meta {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .continue-label {
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 11px;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--sage);
+    }
+
+    .continue-title {
+      margin-top: 10px;
+      font-family: 'Tinos', serif;
+      font-size: 24px;
+      font-weight: 400;
+      line-height: 1.25;
+      color: var(--paper-ink);
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    .continue-pct {
+      margin-top: 6px;
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 11px;
+      color: var(--sage-bright);
+    }
+
+    .continue-actions {
+      display: flex;
+      justify-content: flex-end;
+    }
+
+    .continue-pill {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 54px;
+      padding: 17px 28px;
+      background-color: var(--pill-bg);
+      color: var(--pill-ink);
+      border: none;
+      border-radius: 32px;
+      font-family: 'Arimo', sans-serif;
+      font-size: 17px;
+      font-weight: 400;
+      text-decoration: none;
+      cursor: pointer;
+      transition: filter 160ms ease, transform 120ms ease;
+    }
+
+    .continue-pill:hover {
+      filter: brightness(1.04);
+    }
+
+    .continue-pill:active {
+      transform: translateY(1px);
+    }
+
+    /* Controls */
+    .controls-row {
+      margin-top: 36px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+
+    .btn-all-shelves {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 9px 16px;
+      border: 1px solid var(--control-border);
+      border-radius: 30px;
+      background: transparent;
+      color: var(--paper-ink);
+      font-family: 'Arimo', sans-serif;
+      font-size: 18px;
+      font-weight: 400;
+      text-decoration: none;
+      cursor: pointer;
+      transition: background-color 160ms ease;
+    }
+
+    .btn-all-shelves:hover {
+      background-color: rgba(221, 214, 200, 0.08);
+    }
+
+    .view-switch {
+      display: inline-flex;
+      align-items: center;
+      padding: 5px;
+      border: 1px solid var(--control-border);
+      border-radius: 40px;
+    }
+
+    .switch-seg {
+      height: 32px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 30px;
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      text-decoration: none;
+      cursor: pointer;
+      border: none;
+      background: transparent;
+      transition: background-color 160ms ease;
+    }
+
+    .switch-seg.active {
+      background-color: var(--switch-active-bg);
+      color: var(--switch-active-ink);
+      padding: 9px 14px;
+      box-shadow: inset 0 0 0 2px var(--switch-ring);
+    }
+
+    .switch-seg:not(.active) {
+      color: var(--paper-ink);
+      padding: 9px 13px;
+    }
+
+    .switch-seg:not(.active):hover {
+      background-color: rgba(240, 232, 213, 0.12);
+    }
+
+    /* Shelf Heading */
+    .shelf-heading-wrap {
+      margin-top: 24px;
+    }
+
+    .shelf-heading {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+    }
+
+    .shelf-heading-title {
+      font-family: 'Tinos', serif;
+      font-size: 30px;
+      font-weight: 400;
+      color: var(--paper-ink);
+      line-height: 1.1;
+    }
+
+    .shelf-heading-count {
+      font-family: 'Arimo', sans-serif;
+      font-size: 14px;
+      color: var(--muted-ink);
+      margin-top: 3px;
+    }
+
+    .shelf-heading-rule {
+      margin-top: 14px;
+      height: 1px;
+      background-color: var(--tile-border);
+      width: 100%;
+    }
+
+    /* Chapter Grid */
+    .chapter-grid {
+      margin-top: 22px;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      column-gap: 10px;
+      row-gap: 9px;
+    }
+
+    .chapter-tile {
+      position: relative;
+      min-height: 124px;
+      background-color: var(--tile-bg);
+      border: 1px solid var(--tile-border);
+      border-radius: 18px;
+      padding: 12px 10px;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      text-decoration: none;
+      transition: border-color 160ms ease, background-color 160ms ease, transform 120ms ease;
+    }
+
+    .chapter-tile:active {
+      transform: scale(0.98);
+    }
+
+    .chapter-tile.is-read:hover {
+      border-color: var(--tile-last-border);
+    }
+
+    .chapter-tile.is-unread:hover {
+      background-color: var(--tile-last-bg);
+    }
+
+    .chapter-tile.is-last-read {
+      background-color: var(--tile-last-bg);
+      border-color: var(--tile-last-border);
+    }
+
+    .tile-check {
+      position: absolute;
+      top: 8px;
+      right: 9px;
+      width: 14px;
+      height: 14px;
+      color: var(--tile-read-ink);
+    }
+
+    .tile-check path {
+      stroke-dasharray: 24;
+      stroke-dashoffset: 0;
+    }
+
+    .tile-pct {
+      position: absolute;
+      top: 9px;
+      right: 10px;
+      font-family: 'Arimo', sans-serif;
+      font-size: 11px;
+      color: var(--sage-bright);
+    }
+
+    .tile-numeral {
+      font-family: 'Tinos', serif;
+      font-size: 20px;
+      font-weight: 400;
+      line-height: 1.2;
+      font-variant-numeric: lining-nums;
+      color: var(--paper-ink);
+    }
+
+    .chapter-tile.is-read .tile-numeral {
+      color: var(--tile-read-ink);
+    }
+
+    .tile-last-label {
+      margin-top: 4px;
+      font-family: 'Tinos', serif;
+      font-size: 13px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--tile-last-sub);
+    }
+
+    /* Footer */
+    .page-footer {
+      margin-top: 24px;
+      text-align: center;
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 11px;
+      text-transform: uppercase;
+      color: var(--footer-ink);
+      letter-spacing: 0.06em;
+    }
+
+    /* Floating Trash Button */
+    .fab-trash {
+      position: fixed;
+      right: 14px;
+      bottom: 14px;
+      width: 56px;
+      height: 56px;
+      border-radius: 50%;
+      background-color: var(--fab-bg);
+      color: var(--fab-ink);
+      border: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      z-index: 50;
+      transition: background-color 160ms ease;
+    }
+
+    .fab-trash:hover {
+      background-color: #383532;
+    }
+
+    /* Motion */
+    @keyframes fadeIn {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+
+    @keyframes riseTitle {
+      from {
+        opacity: 0;
+        transform: translateY(20px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    @keyframes riseCard {
+      from {
+        opacity: 0;
+        transform: translateY(12px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    @keyframes drawCheck {
+      from { stroke-dashoffset: 24; }
+      to { stroke-dashoffset: 0; }
+    }
+
+    @keyframes fadeBorder {
+      from { border-color: var(--tile-border); }
+      to { border-color: var(--tile-last-border); }
+    }
+
+    .anim-header-1 { animation: fadeIn 300ms ease both; }
+    .anim-header-2 { animation: fadeIn 300ms ease 60ms both; }
+    .anim-header-3 { animation: fadeIn 300ms ease 120ms both; }
+    .anim-title { animation: riseTitle 700ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+    .anim-sub { animation: fadeIn 400ms ease 150ms both; }
+    .anim-card { animation: riseCard 500ms ease 250ms both; }
+    .anim-pill { animation: fadeIn 300ms ease 370ms both; }
+
+    .tile-check.pending path {
+      stroke-dashoffset: 24;
+    }
+
+    .tile-check.animate path {
+      animation: drawCheck 250ms ease forwards;
+    }
+
+    .chapter-tile.is-last-read.animate-border {
+      animation: fadeBorder 600ms ease forwards;
+    }
+
+    /* Responsive */
+    @media (min-width: 1100px) {
+      .shelf-title {
+        font-size: 84px;
+        line-height: 88px;
+      }
+      .shelf-tagline {
+        font-size: 26px;
+      }
+      .shelf-progress {
+        font-size: 24px;
+      }
+      .continue-card {
+        min-height: 320px;
+      }
+      .continue-title {
+        font-size: 28px;
+      }
+      .book-thumb {
+        width: 64px;
+        height: 88px;
+      }
+      .continue-pill {
+        font-size: 21px;
+        padding: 22px 36px;
+        height: auto;
+      }
+      .chapter-grid {
+        row-gap: 15px;
+      }
+      .chapter-tile {
+        min-height: 155px;
+      }
+      .tile-numeral {
+        font-size: 25px;
+      }
+    }
+
+    @media (max-width: 760px) {
+      .notebook-btn {
+        display: none;
+      }
+      .app-mark {
+        width: 30px;
+        height: 30px;
+      }
+      .app-mark svg {
+        width: 18px;
+        height: 18px;
+      }
+      .shelf-title {
+        font-size: 48px;
+        line-height: 52px;
+      }
+      .shelf-tagline {
+        font-size: 18px;
+      }
+      .continue-card {
+        min-height: 240px;
+      }
+      .fab-trash {
+        width: 48px;
+        height: 48px;
+      }
+    }
+
+    @media (max-width: 375px) {
+      .chapter-grid {
+        grid-template-columns: repeat(2, 1fr);
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 160ms !important;
+      }
+      .tile-check.pending path {
+        stroke-dashoffset: 0;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="app-row">
+        <div class="app-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#eee9d8" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10 17 L10.8 7 L13.2 7 L14 17 Z" fill="#eee9d8" fill-opacity="0.18"/>
+            <rect x="10.5" y="4.5" width="3" height="2.5" fill="#3b3028"/>
+            <path d="M10 4.5 L12 2.5 L14 4.5"/>
+            <line x1="12" y1="11" x2="12" y2="12.5"/>
+            <path d="M4 19 Q8 17.5 12 19 T20 19"/>
+            <path d="M6 21.5 Q9 20.5 12 21.5 T18 21.5"/>
+          </svg>
+        </div>
+        <span class="app-name">own-shelf</span>
+        <button class="icon-btn" type="button" aria-label="Settings">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+          </svg>
+        </button>
+        <a href="#notebook" class="notebook-btn">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M2 5.5A2.5 2.5 0 0 1 4.5 3H12v17H4.5A2.5 2.5 0 0 0 2 22.5V5.5z"/>
+            <path d="M22 5.5A2.5 2.5 0 0 0 19.5 3H12v17h7.5A2.5 2.5 0 0 1 22 22.5V5.5z"/>
+          </svg>
+          <span>Notebook</span>
+        </a>
+      </div>
+
+      <div class="header-actions">
+        <button class="btn-add anim-header-1" type="button">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <line x1="12" y1="5" x2="12" y2="19"/>
+            <line x1="5" y1="12" x2="19" y2="12"/>
+          </svg>
+          <span>Add to shelf</span>
+        </button>
+        <button class="btn-paste anim-header-2" type="button">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="6" y="4" width="12" height="16" rx="2"/>
+            <path d="M9 4V3a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v1"/>
+            <line x1="9" y1="9" x2="15" y2="9"/>
+            <line x1="9" y1="13" x2="15" y2="13"/>
+          </svg>
+          <span>Paste</span>
+        </button>
+      </div>
+
+      <div class="search-wrap anim-header-3">
+        <span class="search-icon" aria-hidden="true">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="8"/>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+          </svg>
+        </span>
+        <input class="search-input" type="search" placeholder="Search titles, authors and text" aria-label="Search titles, authors and text" />
+      </div>
+    </div>
+    <div class="header-rule" aria-hidden="true"></div>
+  </header>
+
+  <main class="page-shell main-content">
+    <section class="title-block">
+      <h1 class="shelf-title anim-title">Tide Runner</h1>
+      <p class="shelf-tagline anim-sub">Knowledge is power. Wisdom in the margins.</p>
+      <p class="shelf-progress anim-sub">150 books · 96 finished</p>
+    </section>
+
+    <section class="continue-card anim-card" aria-label="Continue reading">
+      <div class="continue-top">
+        <div class="book-thumb" aria-hidden="true"></div>
+        <div class="continue-meta">
+          <div class="continue-label">CONTINUE READING</div>
+          <h2 class="continue-title">Tide Runner ·…</h2>
+          <div class="continue-pct">40%</div>
+        </div>
+      </div>
+      <div class="continue-actions">
+        <a href="#chapter-97" class="continue-pill anim-pill">Continue</a>
+      </div>
+    </section>
+
+    <nav class="controls-row" aria-label="Shelf navigation">
+      <a href="#all-shelves" class="btn-all-shelves">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="19" y1="12" x2="5" y2="12"/>
+          <polyline points="12 19 5 12 12 5"/>
+        </svg>
+        <span>All shelves</span>
+      </a>
+      <div class="view-switch" role="tablist" aria-label="View mode">
+        <button class="switch-seg active" type="button" role="tab" aria-selected="true">Contents</button>
+        <button class="switch-seg" type="button" role="tab" aria-selected="false">Covers</button>
+      </div>
+    </nav>
+
+    <section aria-labelledby="shelf-heading-title">
+      <div class="shelf-heading-wrap">
+        <div class="shelf-heading">
+          <h2 id="shelf-heading-title" class="shelf-heading-title">Tide Runner</h2>
+          <span class="shelf-heading-count">150</span>
+        </div>
+        <div class="shelf-heading-rule" aria-hidden="true"></div>
+      </div>
+
+      <div class="chapter-grid" id="chapter-grid"></div>
+    </section>
+
+    <footer class="page-footer">TIDE RUNNER · 150 BOOKS</footer>
+  </main>
+
+  <button class="fab-trash" type="button" aria-label="Delete shelf items">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <polyline points="3 6 5 6 21 6"/>
+      <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>
+      <path d="M10 11v6"/>
+      <path d="M14 11v6"/>
+      <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>
+    </svg>
+  </button>
+
+  <script>
+    (function () {
+      const grid = document.getElementById('chapter-grid');
+      const total = 150;
+      const lastRead = 97;
+      const frag = document.createDocumentFragment();
+
+      for (let i = 1; i <= total; i++) {
+        const tile = document.createElement('a');
+        tile.href = '#chapter-' + i;
+        tile.id = 'chapter-' + i;
+
+        if (i < lastRead) {
+          tile.className = 'chapter-tile is-read';
+          tile.innerHTML =
+            '<svg class="tile-check pending" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-label="Finished">' +
+            '<path d="M5 13l4 4L19 7"/>' +
+            '</svg>' +
+            '<span class="tile-numeral">' + i + '. Chapter ' + i + '</span>';
+        } else if (i === lastRead) {
+          tile.className = 'chapter-tile is-last-read';
+          tile.innerHTML =
+            '<span class="tile-pct">40%</span>' +
+            '<span class="tile-numeral">' + i + '. Chapter ' + i + '</span>' +
+            '<span class="tile-last-label">LAST READ</span>';
+        } else {
+          tile.className = 'chapter-tile is-unread';
+          tile.innerHTML =
+            '<span class="tile-numeral">' + i + '. Chapter ' + i + '</span>';
+        }
+
+        frag.appendChild(tile);
+      }
+
+      grid.appendChild(frag);
+
+      // Animate sage checks row by row as they enter the lower fifth of the viewport
+      const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (!prefersReduced && 'IntersectionObserver' in window) {
+        const checkObserver = new IntersectionObserver((entries, obs) => {
+          entries.forEach((entry) => {
+            if (!entry.isIntersecting) return;
+            const tile = entry.target;
+            const check = tile.querySelector('.tile-check');
+            if (check) {
+              const index = Array.prototype.indexOf.call(grid.children, tile);
+              const col = index % 3;
+              check.style.animationDelay = (col * 50) + 'ms';
+              check.classList.remove('pending');
+              check.classList.add('animate');
+            }
+            if (tile.classList.contains('is-last-read')) {
+              tile.classList.add('animate-border');
+            }
+            obs.unobserve(tile);
+          });
+        }, {
+          rootMargin: '0px 0px -15% 0px',
+          threshold: 0.1
+        });
+
+        grid.querySelectorAll('.chapter-tile.is-read, .chapter-tile.is-last-read').forEach((tile) => {
+          checkObserver.observe(tile);
+        });
+      } else {
+        grid.querySelectorAll('.tile-check.pending').forEach((c) => c.classList.remove('pending'));
+      }
+    })();
+  </script>
+</body>
+</html>
