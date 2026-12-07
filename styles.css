@@ -439,7 +439,10 @@ figure.fig.sel .zoom{display:grid}
    caption, no frame; a wider screen centres them at a reading width. A tap does nothing, and nothing here blocks pinch zoom. */
 .col.paged{width:100%;max-width:min(100%,44rem)}
 .col.paged.one .leg{display:none}
-.col.paged .hero{padding-bottom:1.6rem}
+.col.paged .hero{padding:1.2rem 0 1rem}
+.col.paged .hero h1,.col.paged .hero h1.long{font-size:clamp(1.9rem,7vw,2.8rem);line-height:1}
+.col.paged .hero .byline{margin-top:.2rem}
+.col.paged .seriesline{margin-bottom:0}
 .col.paged figure.fig{margin:0 auto;width:100%;min-width:0;max-width:none;border-radius:0}
 .col.paged figure.fig img{width:100%;max-width:none;margin:0;border-radius:0;cursor:default;background:none;-webkit-user-drag:none}
 .col.paged .hp.bmk,.col.paged figure.fig.bmk{position:relative}

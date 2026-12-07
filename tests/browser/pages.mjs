@@ -24,7 +24,7 @@ const draw=(n,h)=>t.page.evaluate((n,h)=>{const c=document.createElement('canvas
 const doc=(id,title,blocks)=>({id,title,author:'',written:'',source:'',words:blocks.reduce((a,b)=>a+(b.text?b.text.split(/\s+/).length:0),0),
   sections:[{i:0,heading:null,subs:[],words:0,title:'Chapter',auto:false}],secLevel:1,notes:[],thanks:'',blocks:blocks.map((b,i)=>({id:'b'+i,sec:0,...b}))});
 const imgs=await Promise.all([0,1,2,3,4,5].map(n=>draw(n,n%2?900:1170)));
-const book=(id,title,n)=>({doc:doc(id,title,imgs.slice(0,n).map(src=>({t:'img',src}))),state:{hl:[],pos:0,maxP:0,done:[]}});
+const book=(id,title,n)=>({doc:doc(id,title,imgs.slice(0,n).map(src=>({t:'img',src}))),state:{hl:[],pos:0,maxP:0,done:[],shelf:'s1'}});
 const mixed={doc:doc('mix1','Pictures at Sea',[{t:'p',text:'First paragraph of a book with words. '.repeat(8),marks:[],fns:[]},{t:'img',src:imgs[0],alt:'A blue harbour',caption:'The harbour at dawn'},
   {t:'p',text:'Second paragraph after the picture. '.repeat(8),marks:[],fns:[]},{t:'img',src:imgs[1],alt:'A green hill'}]),state:{hl:[],pos:0,maxP:0,done:[]}};
 const backup={app:'upwind',version:1,exported:new Date().toISOString(),shelves:[{id:'s1',name:'Manga'}],
@@ -43,6 +43,7 @@ const shots=process.env.SHOTS_DIR; // where the screenshots for review go (optio
 const shot=async(label)=>{await t.shot(label);if(shots) await t.page.screenshot({path:join(shots,`manga-pages-${label}.png`)});};
 
 await t.run(async()=>{
+  await t.page.emulateMediaFeatures([{name:'prefers-color-scheme',value:'light'}]); // the Mac running this may be in dark mode
   await enterLocalMode(t,must);
   ok('the page allows pinch zoom: no maximum-scale or user-scalable=no',!/maximum-scale|user-scalable\s*=\s*(no|0)/.test(await metaOf(t.page)));
 
@@ -69,7 +70,8 @@ await t.run(async()=>{
   ok('page 1 has an alt text for a screen reader',await t.page.$eval('#col figure.fig img',i=>i.alt==='Page 1'));
   ok('the page does not scroll sideways',await t.page.evaluate(()=>{const s=document.createElement('style');s.textContent='html,body{overflow-x:visible!important}';document.head.append(s);const w=document.documentElement.scrollWidth<=document.documentElement.clientWidth;s.remove();return w;}));
   ok('nothing blocks pinch zoom on the pages (touch-action auto)',await t.page.$eval('#col figure.fig img',i=>{for(let e=i;e;e=e.parentElement) if(!['auto','manipulation'].includes(getComputedStyle(e).touchAction)) return false;return true;}));
-  await shot('pages-390-light');
+  await until(()=>!document.querySelector('#toast').classList.contains('on'));await t.page.evaluate(y=>scrollTo(0,y),Math.max(0,f[0].top-150));await sleep(300);
+  await shot('book-390-light');
 
   // a tap does nothing: no toolbar, no viewer, nothing picked
   await t.page.$$eval('#col figure.fig',fs=>fs[3].scrollIntoView({block:'center'}));await sleep(300);
@@ -80,15 +82,15 @@ await t.run(async()=>{
   ok('key 1 highlights nothing',(await text('#hlCount'))==='0');
   ok('no page takes focus from the keyboard',await t.page.$$eval('#col figure.fig',fs=>fs.every(f=>f.tabIndex===-1)));
 
-  // bookmarks: the bar's button marks the page at the top; the Contents drawer lists it and jumps to it
+  // bookmarks: the Contents drawer's "Bookmark this page" marks the page at the top; the Contents drawer lists it and jumps to it
   await t.page.evaluate(()=>scrollTo(0,0));await sleep(200);
   const y3=f[2].top-90;await t.page.evaluate(y=>scrollTo(0,y),y3);await sleep(500);
-  await t.page.click('#bmAdd');await until(()=>/Bookmarked/.test(document.querySelector('#toast').textContent));
+  await t.openDrawer('#bToc','#toc');await t.page.click('#bmAdd');await until(()=>/Bookmarked/.test(document.querySelector('#toast').textContent));
   let st=await stateOf(t.page,'ch1');
   ok('a bookmark is placed on a page: its block id is that page\'s',st&&st.bm&&st.bm.length===1&&st.bm[0].pid===f[2].id);
   ok('the bookmarked page shows a ribbon',await t.page.$eval(`#col figure.fig[data-pid="${f[2].id}"]`,e=>e.classList.contains('bmk')&&getComputedStyle(e,'::after').content!=='none'));
-  await t.page.evaluate(()=>scrollTo(0,0));await sleep(300);
-  await t.page.click('#bToc');await t.page.waitForSelector('#toc.open');
+  await t.closeDrawer();await t.page.evaluate(()=>scrollTo(0,0));await sleep(300);
+  await t.openDrawer('#bToc','#toc');
   ok('Contents lists the bookmark as "Page 3"',(await text('#tocList .bmg')).includes('Page 3'));
   await t.page.click('#tocList .bmgo');await sleep(700);
   const top=await t.page.$eval(`#col figure.fig[data-pid="${f[2].id}"]`,e=>e.getBoundingClientRect().top);
@@ -112,8 +114,10 @@ await t.run(async()=>{
   ok('chapter 2 has a ← back to chapter 1',!!(await t.page.$('#land a.prev')));
 
   // dark, at 390
+  await home();await openBook('Test Manga · 1');
   await t.page.emulateMediaFeatures([{name:'prefers-color-scheme',value:'dark'}]);await sleep(300);
-  await t.page.evaluate(()=>scrollTo(0,0));await sleep(300);await shot('pages-390-dark');
+  await t.page.evaluate(()=>scrollTo(0,0));await sleep(300);
+  await t.page.evaluate(()=>document.querySelector('#col figure.fig').scrollIntoView());await t.page.evaluate(()=>scrollBy(0,-150));await sleep(300);await shot('book-390-dark');
   await t.page.emulateMediaFeatures([{name:'prefers-color-scheme',value:'light'}]);
 
   // a wide screen: a reading width, centred
@@ -121,7 +125,7 @@ await t.run(async()=>{
   await t.page.setViewport({width:1280,height:900,deviceScaleFactor:1});await sleep(500);
   f=await figs(t.page);
   ok('wide screen: pages are a comfortable width (≤ 704 px) and centred, still no gaps',f.every(x=>x.w>=600&&x.w<=705&&Math.abs(x.x+x.w/2-640)<2)&&f.slice(1).every((x,i)=>Math.abs(x.top-f[i].bottom)<1));
-  await t.page.evaluate(()=>scrollTo(0,0));await sleep(300);await shot('pages-desktop');
+  await t.page.evaluate(()=>document.querySelector('#col figure.fig').scrollIntoView());await t.page.evaluate(()=>scrollBy(0,-150));await sleep(300);await shot('book-desktop-1280-light');
   await t.page.setViewport({width:390,height:844,deviceScaleFactor:2});await sleep(300);
 
   // a book with some text keeps its figures as before
@@ -135,6 +139,7 @@ await t.run(async()=>{
 
   // ---- signed in (Firebase faked)
   const p=await cloudIn(t,'new');
+  await p.emulateMediaFeatures([{name:'prefers-color-scheme',value:'light'}]);await sleep(200);
   ok('the offline cache starts with no size limit (CACHE_SIZE_UNLIMITED)',await p.evaluate(()=>window.__cacheOpts&&window.__cacheOpts.cacheSizeBytes===-1));
   await p.click('#setBtn');await p.waitForSelector('#setM:not(.hidden)');
   ok('signed in: Settings has "On this device" with the clear button',await vis('#sDevice',p)&&(await text('#devClear',p))==='Remove downloaded books');
