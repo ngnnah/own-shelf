@@ -3,7 +3,7 @@
 // right by a switch; arrow keys; the middle third shows or hides the bars; pinch zoom (a page scale set through the
 // DevTools protocol) stops a swipe turning; the end page, with the next chapter, and one more swipe opening it; a swipe
 // back from page 1 opening the chapter before at its last page; the place (ST.pg) surviving a reload and a mode switch;
-// progress and finishing; a bookmark on a page and its jump; Scroll mode and a book with text unchanged.
+// progress and finishing; the mini bar (Shelf, the page number, the view switch) while the full bar is hidden; a bookmark on a page and its jump; Scroll mode and a book with text unchanged.
 // Usage: node tests/browser/pager.mjs [repo dir]
 // Screenshots: out/pager-*.png, and manga-paged-*.png in $SHOTS_DIR when it is set.
 import {writeFileSync} from 'node:fs';
@@ -71,9 +71,27 @@ await t.run(async()=>{
   await tapAt(.5);
   ok('a second middle tap hides them',!(await barsOn()));
 
+  // ---- the mini bar: Shelf, the page number and the view switch, while the full bar is hidden
+  const miniOn=()=>page.evaluate(()=>{const m=document.querySelector('#pgMini');if(!m) return false;const b=m.getBoundingClientRect();return getComputedStyle(m).display!=='none'&&b.width>0;});
+  const tapEl=async sel=>{const b=await page.$eval(sel,e=>{const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};});await page.touchscreen.tap(Math.round(b.x),Math.round(b.y));await sleep(250);};
+  ok('the mini bar shows while the full bar is hidden: Shelf, "1 / 4" and the view switch, two labelled buttons',(await miniOn())&&(await text('#pmNum'))==='1 / 4'&&await page.$eval('#pgMini',m=>{const bs=[...m.querySelectorAll('button')];return bs.length===2&&bs.every(b=>b.getAttribute('aria-label')&&b.tabIndex>=0);}));
+  ok('it sits top right, a small pill',await page.$eval('#pgMini',m=>{const b=m.getBoundingClientRect();return b.top>=0&&Math.abs(b.right-(innerWidth-8))<2&&b.height<44;}));
+  await shot('minibar-414-light');
+  await tapEl('#pmNum');
+  ok('a tap on the mini bar neither turns the page nor shows the full bar',(await where())==='1 / 4'&&!(await barsOn())&&(await miniOn()));
+  await tapAt(.5);
+  ok('when the full bar shows, the mini bar hides',(await barsOn())&&!(await miniOn()));
+  await tapAt(.5);
+  ok('and it is back when the full bar hides',(await miniOn())&&!(await barsOn()));
+
   // ---- right to left: swipe right and a tap on the left third turn forward
   await swipe(250);
   ok('right to left: a swipe right goes to the next page',await at('2 / 4'));
+  ok('the mini bar\'s number follows the turn',(await text('#pmNum'))==='2 / 4');
+  {const b=await page.$eval('#pgMini',m=>{const r=m.getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)};});
+   await page.touchscreen.touchStart(b.x,b.y);for(let i=1;i<=10;i++){await page.touchscreen.touchMove(b.x-25*i,b.y);await sleep(8);}await page.touchscreen.touchEnd();}
+  ok('a swipe that starts on the mini bar still turns the page (back to 1 / 4)',await at('1 / 4'));
+  await swipe(250);await at('2 / 4');
   ok('the spread fits whole too: wider than tall, full width',await page.$eval('#pager .pgs[data-i="1"] img',i=>{const n=i.naturalWidth/i.naturalHeight,b=i.getBoundingClientRect();return n>1&&b.width===innerWidth;}));
   await shot('spread-414-light');
   await swipe(-250);
@@ -124,6 +142,7 @@ await t.run(async()=>{
   ok('the last page counts as finished and progress is full',await saved('c2',s=>s.finished===true&&s.maxP===1&&s.pg===3));
   await swipe(250);
   ok('one swipe past the last page: the end page',(await until(()=>document.querySelector('#barTitle small').textContent==='4 pages'))&&await vis('#pager .endp'));
+  ok('on the end page the mini bar reads "4 / 4"',(await text('#pmNum'))==='4 / 4');
   ok('the end page has the series line ("2 of 3"), a link to chapter 3 and one back to chapter 1',await page.$eval('#pager .endp',e=>/2 of 3/.test(e.textContent)&&!!e.querySelector('a.next')&&!!e.querySelector('a.prev')));
   await shot('end-page-414-light');
   await swipe(250);
@@ -155,6 +174,15 @@ await t.run(async()=>{
   await page.click('#bPgMode');
   ok('back to Pages: on page 4 (kept across the switch)',(await until(()=>document.querySelector('#barTitle small').textContent==='4 / 4'))&&await vis('#pager'));
 
+  // ---- the mini bar's view switch: to Scroll, keeping the page (page 4 here, bars shown after the switch back)
+  await tapAt(.5);
+  ok('on page 4 with the bars hidden: the mini bar shows "4 / 4"',(await miniOn())&&(await text('#pmNum'))==='4 / 4');
+  await tapEl('#pmMode');
+  ok('the mini bar\'s view switch goes to the Scroll view, and the mini bar is gone',(await until(()=>!!document.querySelector('#col.paged img[src]')))&&await vis('#reader')&&!(await vis('#pager'))&&!(await miniOn()));
+  ok('…and the page is kept (page 4)',await saved('c2',s=>s.pg===3));
+  await page.click('#bPgMode');
+  ok('back to Pages on page 4',(await until(()=>document.querySelector('#barTitle small').textContent==='4 / 4'))&&await vis('#pager'));
+
   // ---- bookmarks on a page
   await tapAt(.88);await tapAt(.88);await at('2 / 4'); // 4 → 3 → 2
   await tapAt(.5);await t.openDrawer('#bToc','#toc');await page.click('#bmAdd');await until(()=>/Bookmarked/.test(document.querySelector('#toast').textContent));
@@ -167,6 +195,13 @@ await t.run(async()=>{
   await page.click('#tocList .bmgo');
   ok('a tap on it opens that page',await at('2 / 4'));
   await t.closeDrawer();
+
+  // ---- the mini bar's Shelf button leaves the book
+  if(await barsOn()) await tapAt(.5);
+  ok('the mini bar is there on page 2',(await miniOn())&&(await where())==='2 / 4');
+  await tapEl('#pmShelf');await page.waitForSelector('#shelf:not(.hidden)');
+  ok('its Shelf button leaves the book for the shelf',!(await vis('#pager')));
+  await openBook('Test Manga · 2');
 
   // ---- the first chapter has no chapter before it: no start slide, and a swipe back from page 1 stays
   await home();await openBook('Test Manga · 1');
@@ -192,4 +227,15 @@ await t.run(async()=>{
   // ---- a book with text: nothing changes
   await home();await openBook('Pictures at Sea');
   ok('a book with text: no pager, no mode button, its figures and caption-less pictures as before',!(await vis('#pager'))&&!(await vis('#bPgMode'))&&!(await vis('#bPgDir'))&&await vis('#reader')&&(await vis('#bFind')));
+
+  // ---- screenshots of the mini bar (only when SHOTS_DIR is set): dark, and a landscape phone
+  if(shots){
+    await home();await openBook('Test Manga · 2');if(await barsOn()) await tapAt(.5);
+    const sh=n=>page.screenshot({path:join(shots,n)});
+    await sh('pager-minibar-414-light.png');
+    await page.emulateMediaFeatures([{name:'prefers-color-scheme',value:'dark'}]);await sleep(300);await sh('pager-minibar-414-dark.png');
+    await page.emulateMediaFeatures([{name:'prefers-color-scheme',value:'light'}]);
+    await saved('c2',s=>s.pg>=0);await page.setViewport({width:896,height:414,deviceScaleFactor:2,isMobile:true,hasTouch:true});await sleep(900);
+    await t.reader();await sleep(400);await sh('pager-minibar-landscape-light.png');
+  }
 });

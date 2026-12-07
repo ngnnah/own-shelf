@@ -468,6 +468,15 @@ body.pgon #reader,body.pgon #rail,body.pgon #bar #hbar,body.pgon #bFind,body.pgo
 #pager .endp .seriesline{margin:0}
 body.pgon #bar{transition:transform .22s ease,visibility 0s}
 body.pgon:not(.pgbars) #bar{transform:translateY(-100%);visibility:hidden;transition:transform .22s ease,visibility 0s .22s;border-bottom-color:transparent}
+/* the mini bar: while the full bar is hidden in page view, a small pill top right with Shelf, the page number and the view switch */
+#pgMini{direction:ltr;position:fixed;z-index:25;top:calc(env(safe-area-inset-top,0px) + 6px);right:calc(env(safe-area-inset-right,0px) + 8px);display:flex;align-items:center;gap:.1rem;padding:.1rem .25rem;border-radius:999px;background:color-mix(in srgb,var(--paper) 78%,transparent);color:var(--ink);border:1px solid var(--rule);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);font:600 .78rem var(--display);font-variant-numeric:tabular-nums;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#pgMini button{border:0;background:transparent;color:inherit;width:32px;height:32px;padding:0;border-radius:50%;display:inline-flex;align-items:center;justify-content:center}
+#pgMini button svg{width:17px;height:17px}
+#pgMini button:focus-visible{outline:2px solid var(--sea);outline-offset:1px}
+#pgMini #pmNum{padding:0 .3rem;white-space:nowrap}
+body.pgbars #pgMini{display:none}
+#pager .pgs.bmk::after{top:calc(env(safe-area-inset-top,0px) + 46px)} /* the ribbon sits under the mini bar */
+@media (max-height:500px){#pgMini{top:calc(env(safe-area-inset-top,0px) + 3px);right:calc(env(safe-area-inset-right,0px) + 4px);padding:0 .15rem;font-size:.7rem}#pgMini button{width:26px;height:26px}#pgMini button svg{width:14px;height:14px}#pager .pgs.bmk::after{top:calc(env(safe-area-inset-top,0px) + 34px)}}
 /* a picture highlight in the drawer and the Notebook: a small square of the picture beside its caption or alt text */
 .hpic{display:flex;align-items:center;gap:.75rem}
 .hpic img{flex:none;width:64px;height:64px;object-fit:cover;border-radius:10px;background:var(--sheet)}

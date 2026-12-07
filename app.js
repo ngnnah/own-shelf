@@ -1533,6 +1533,7 @@ $('#scrim').onclick=closeDrawers;document.querySelectorAll('[data-close]').forEa
    The place is ST.pg, the page index (a plain field, synced). keepPos() writes it in both modes, and ST.pos too in Scroll
    mode; Scroll mode opens at ST.pos only when it is on page ST.pg, so a place moved by another device's Pages mode wins.
    Progress: the page's share of the chapter (maxP); the last page counts as finished. */
+const ICO_SHELF='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h4v16H4zM10 4h4v16h-4z"/><path d="M16.5 5.2l3.6-1 3.4 15.4-3.6 1z"/></svg>';
 const ICO_PAGE='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="1.5"/><path d="M3 9v6M21 9v6"/></svg>';
 const ICO_SCROLL='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><rect x="6" y="2" width="12" height="9" rx="1.5"/><rect x="6" y="13" width="12" height="9" rx="1.5"/></svg>';
 const ICO_RTL='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M20 12H5M10 6l-6 6 6 6"/></svg>';
@@ -1581,6 +1582,14 @@ function pgSync(){ // after buildReader: the pager follows PGON
     +`<div class="pgs endp" data-end><h2>The end.</h2><p class="et">${esc(DOC.title)}</p>${sq.top}${sq.end}<p><button class="btn ghost" id="pgShelf">Back to shelf</button></p></div>`
     +(sr&&sr.next?`<div class="pgs side" data-side="next"><span>${esc(seqTitle(sr.pre,sr.next.title))} ›</span></div>`:'');
   $('#pgShelf').onclick=goShelf;
+  // the mini bar. A fixed element doesn't hand its scroll to the strip, so a swipe that starts on it is read here and turns the page
+  pg.insertAdjacentHTML('beforeend',`<div id="pgMini" role="toolbar" aria-label="Reading controls"><button type="button" id="pmShelf" title="Back to your shelf" aria-label="Back to your shelf">${ICO_SHELF}</button><span id="pmNum"></span><button type="button" id="pmMode" aria-label="Scroll view: all pages in a column" title="Scroll view: all pages in a column">${ICO_SCROLL}</button></div>`);
+  {let sx=0,sy=0;const m=$('#pgMini');
+   m.addEventListener('touchstart',e=>{sx=e.touches[0].clientX;sy=e.touches[0].clientY;},{passive:true});
+   m.addEventListener('touchend',e=>{const t=e.changedTouches[0],dx=t.clientX-sx,dy=t.clientY-sy;
+     if(Math.abs(dx)>40&&Math.abs(dx)>Math.abs(dy)*1.5&&!$('#pager').classList.contains('zoomed')){pgGo(PGI+(dx>0===pgRtl()?1:-1));}});}
+  $('#pmShelf').onclick=()=>$('#bHome').click();
+  $('#pmMode').onclick=()=>$('#bPgMode').click();
   pgFill();pgAlign();pgSeen(false);
 }
 const pgSlide=i=>$('#pager').children[i+pgOff];
@@ -1605,7 +1614,8 @@ function pgSeen(user){ // the page shown counts: the place, the progress, the la
   ST.pg=p;
   const prog=N>1?p/(N-1):1;if(prog>(ST.maxP||0)+.004) ST.maxP=prog;
   if(p===N-1&&!ST.finished){ST.finished=true;ST.maxP=1;}
-  $('#barTitle small').textContent=PGI>=N?`${N} pages`:`${PGI+1} / ${N}`;
+  const lbl=PGI>=N?`${N} pages`:`${PGI+1} / ${N}`;
+  $('#barTitle small').textContent=lbl;const pn=$('#pmNum');if(pn) pn.textContent=`${Math.min(PGI+1,N)} / ${N}`; // the end page reads as the last page (Nhat)
   if(user) saveState();
 }
 function pgBars(on){document.body.classList.toggle('pgbars',on);}
@@ -1633,7 +1643,7 @@ if('ResizeObserver' in window) new ResizeObserver(()=>{if(PGON&&DOC&&$('#pager')
 if(window.visualViewport) visualViewport.addEventListener('resize',()=>{if(PGON) $('#pager').classList.toggle('zoomed',visualViewport.scale>1.02);});
 // a tap: the left third and right third turn (to the next page on the side the book reads toward), the middle shows or hides the bars
 $('#pager').addEventListener('click',e=>{
-  if(!PGON||e.target.closest('a,button')||$('#pager').classList.contains('zoomed')) return;
+  if(!PGON||e.target.closest('a,button,#pgMini')||$('#pager').classList.contains('zoomed')) return;
   const r=$('#pager').getBoundingClientRect(),x=(e.clientX-r.left)/r.width;
   if(x>1/3&&x<2/3){pgBars(!document.body.classList.contains('pgbars'));return;}
   const left=x<=1/3;pgGo(PGI+(left===pgRtl()?1:-1));
