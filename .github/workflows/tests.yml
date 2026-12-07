@@ -17,12 +17,22 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the service worker's version rule compares with the base
       - uses: actions/setup-node@v4
         with:
           node-version: 20
           cache: npm
       - run: npm ci
       - run: npm test
+      - name: Service worker VERSION changes with the app shell
+        run: |
+          if [ "${{ github.event_name }}" = push ] && [ "${{ github.ref }}" = refs/heads/main ]; then
+            node tests/shell-version.mjs "${{ github.event.before }}"
+          else
+            git fetch --no-tags origin main
+            node tests/shell-version.mjs origin/main --merge-base
+          fi
 
   browser:
     runs-on: ubuntu-latest

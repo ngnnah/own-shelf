@@ -198,13 +198,15 @@ await t.run(async()=>{
   await addQuietEngine(t,must);
   k=await keysUntil(k=>!n(k,'trash:'));
   ok('adding it again takes the old copy out of the Trash',!n(k,'trash:')&&n(k,'meta:')===1);
+  await toShelf();
+  ok('and the book keeps its highlight (restored, not wiped)',(await text('.cover .c-f')).includes('✎ 1'));
 
   // restoring a backup that has a book now in the Trash: the book is back, so it leaves the Trash
   await openSettings();await page.click('#backupBtn');
   const bk=await waitForFile(t.dl,/^own-shelf-backup-.*\.json$/);
   must('backup saved',!!bk);
   await page.click('#setM [data-cancel]');await hidden('#setM');
-  await removeBook('The Quiet Engine',false);
+  await removeBook('The Quiet Engine',true);   // it came back from the Trash with its highlight, so removing it asks to be typed
   must('book in the Trash',n(await keysUntil(k=>n(k,'trash:')===1),'trash:')===1);
   await openSettings();await (await page.$('#restoreFile')).uploadFile(join(t.dl,bk));
   await until(()=>document.querySelector('#toast').textContent.startsWith('Restored'));

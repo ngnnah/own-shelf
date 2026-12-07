@@ -1,16 +1,64 @@
 // Storage adapters. Both expose the same small key/value API the app uses:
 //   get(key), put(key, value), del(key), all(prefix), watchMeta(cb, onErr), flush()
+// A book's reading state ("state:<id>") has more: each highlight and each bookmark is its own entry, added, changed or
+// removed on its own, so no device's save can erase another's marks (HANDOFF.md, "How marks are stored"):
+//   markBatch(id, ops)                                     ops: [{kind, set: mark} | {kind, del: markId}], one write
+//   markSet(id, kind, mark), markDel(id, kind, markId)     kind: 'hl' or 'bm'; one-op batches
+//   putFields(id, fields)                                  the plain fields only (pos, maxP, readMs, done, finished, shelf, opened)
+//   openState(id, cb, onErr) → Promise<{ state, close }>   the state now, then cb(state) on every change, this device's own
+//                                                          writes included (the cloud's snapshot is the truth)
+// Both adapters refuse to write unless the app says it knows this layout: makeLocal / makeCloud({ marks: 2 }). An older
+// app.js run against this file would store adds but never removals, so it gets one "reload" message and writes nothing.
+// get('state:<id>') returns { …plain fields, hl: [...], bm: [...] }; put('state:<id>', state) adds a whole state (a new
+// book, a restore): it sets every mark and field it holds and removes nothing.
 // watchMeta calls cb(list) at least once with the current shelf, then again on remote changes.
 // Keys: "meta:<id>" (shelf entry), "doc:<id>" (book content), "state:<id>" (highlights,
 // position), "settings:app", "plate:<id>" (one bookplate's picture), "trash:<id>", "word:<id>", "entry:<id>".
 import { mergeExtras, mergeLog } from './vocab.js';
 
 /* ---------------- this device only (IndexedDB) ---------------- */
-export function makeLocal({ onError = () => {} } = {}) {
+const PLAIN = ['pos', 'maxP', 'readMs', 'done', 'finished', 'shelf', 'opened'];   // a state's fields besides its marks
+const MARKS = ['hl', 'bm'];
+export const MARKS_VERSION = 2;
+export const STALE = 'a newer version is out, reload';   // the code of the error an out-of-date app gets (its message shows the code)
+const staleError = () => Object.assign(new Error('Reload: a newer version is out'), { code: STALE, stale: true });
+const isId = x => typeof x === 'string' && x.length > 0;
+const plainClone = v => v == null ? v : JSON.parse(JSON.stringify(v));
+// lists by id: `next` entries replace those of the same id, the others stay in place, new ones go last
+const byId = (list, next) => {
+  const out = [...(list || [])];
+  for (const m of next || []) { const i = out.findIndex(x => x.id === m.id); if (i >= 0) out[i] = m; else out.push(m); }
+  return out;
+};
+
+export function makeLocal({ onError = () => {}, marks } = {}) {
   let db = null;
+  const stale = marks !== MARKS_VERSION;
+  let told = false;
+  const refuse = () => { if (!told) { told = true; onError(staleError()); } return Promise.resolve(); };
   const mem = new Map();
   const tx = mode => db.transaction('kv', mode).objectStore('kv');
   const req = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+  const chan = typeof BroadcastChannel === 'function' ? new BroadcastChannel('own-shelf-state') : null;   // tells other tabs a state changed
+  if (chan && chan.unref) chan.unref();   // (Node: don't keep the process alive)
+  const blank = () => ({ hl: [], pos: 0, maxP: 0, done: [] });
+  // read-modify-write of one state record in one transaction; fn(current) → the record to store
+  function mutate(id, fn) {
+    if (stale) return refuse();
+    const k = 'state:' + id;
+    const store = v => { mem.set(k, v); if (chan) chan.postMessage({ id }); };
+    if (!db) { store(fn(mem.get(k) || blank())); return Promise.resolve(); }
+    return new Promise(res => {
+      let t, out;
+      try {
+        t = db.transaction('kv', 'readwrite');
+        const s = t.objectStore('kv'), g = s.get(k);
+        g.onsuccess = () => { out = fn(g.result || blank()); s.put(out, k); };
+        t.oncomplete = () => { store(out); res(); };
+        t.onerror = t.onabort = () => { onError(t.error); res(); };
+      } catch (e) { onError(e); res(); }
+    });
+  }
   const api = {
     kind: 'local',
     async open() {
@@ -24,11 +72,55 @@ export function makeLocal({ onError = () => {} } = {}) {
       } catch (e) { db = null; }
     },
     async get(k) { if (!db) return mem.get(k); try { return await req(tx('readonly').get(k)); } catch (e) { return mem.get(k); } },
-    async put(k, v) { mem.set(k, v); if (!db) return; try { await req(tx('readwrite').put(v, k)); } catch (e) { onError(e); } },
-    async del(k) { mem.delete(k); if (!db) return; try { await req(tx('readwrite').delete(k)); } catch (e) {} },
+    async put(k, v) {
+      if (stale) return refuse();
+      if (k.startsWith('state:')) return mutate(k.slice(6), cur => {   // a whole state adds to what is there
+        const out = { ...(cur || {}), ...v, hl: byId(cur && cur.hl, v.hl), bm: byId(cur && cur.bm, v.bm) };
+        if (!v.bm && !(cur && cur.bm)) delete out.bm;
+        return out;
+      });
+      mem.set(k, v); if (!db) return; try { await req(tx('readwrite').put(v, k)); } catch (e) { onError(e); }
+    },
+    async del(k) { if (stale) return refuse(); mem.delete(k); if (!db) return; try { await req(tx('readwrite').delete(k)); } catch (e) {} },
     async all(prefix) {
       if (!db) return [...mem].filter(([k]) => k.startsWith(prefix)).map(([, v]) => v);
-      try { return await req(tx('readonly').getAll(IDBKeyRange.bound(prefix, prefix + '￿'))); } catch (e) { return []; }
+      try { return await req(tx('readonly').getAll(IDBKeyRange.bound(prefix, prefix + '\uffff'))); } catch (e) { return []; }
+    },
+    // Each mark operation and each plain-field write reads and writes its record inside one transaction, so two tabs
+    // can't overwrite each other. The transaction starts before the first await: a caller that doesn't wait is still ordered.
+    // (marks are cloned here, when called: the transaction runs later, and the caller may change the mark by then)
+    markBatch(id, ops) {
+      const sets = {}, dels = {};
+      for (const o of ops || []) {
+        if (!MARKS.includes(o.kind)) continue;
+        if (o.set && isId(o.set.id)) { (sets[o.kind] ||= new Map()).set(o.set.id, plainClone(o.set)); dels[o.kind]?.delete(o.set.id); }
+        else if (isId(o.del)) { (dels[o.kind] ||= new Set()).add(o.del); sets[o.kind]?.delete(o.del); }
+      }
+      if (!Object.keys(sets).length && !Object.keys(dels).length) return Promise.resolve();
+      return mutate(id, st => {
+        const out = { ...st };
+        for (const kind of MARKS) {
+          if (!sets[kind] && !dels[kind]) continue;
+          const gone = dels[kind] || new Set();
+          out[kind] = byId((st[kind] || []).filter(x => !gone.has(x.id)), [...(sets[kind] || new Map()).values()]);
+        }
+        return out;
+      });
+    },
+    markSet(id, kind, m) { return api.markBatch(id, [{ kind, set: m }]); },
+    markDel(id, kind, mid) { return api.markBatch(id, [{ kind, del: mid }]); },
+    putFields(id, f) {
+      return mutate(id, st => {
+        const out = { ...st };
+        for (const [k, v] of Object.entries(f)) if (PLAIN.includes(k)) out[k] = k === 'done' ? [...new Set([...(st.done || []), ...(v || [])])] : v;
+        return out;
+      });
+    },
+    async openState(id, cb) {
+      const state = await api.get('state:' + id);
+      const on = e => { if (e.data && e.data.id === id) api.get('state:' + id).then(s => s && cb(s)).catch(() => {}); };
+      if (chan) chan.addEventListener('message', on);
+      return { state, fromCache: false, close() { if (chan) chan.removeEventListener('message', on); } };
     },
     watchMeta(cb) { api.all('meta:').then(list => cb(list, false)); return () => {}; },
     async flush() {}
@@ -41,7 +133,12 @@ export function makeLocal({ onError = () => {} } = {}) {
 //   meta/{id}                 shelf entry (small)
 //   books/{id}                book header (everything except blocks) + nChunks
 //   books/{id}/chunks/{i}     slices of the blocks array, each well under Firestore's 1 MiB doc limit
-//   state/{id}                highlights, reading position, checkpoints, the book's shelf
+//   state/{id}                the older reading state: arrays hl and bm and the plain fields. Older apps keep writing it; this
+//                             one only reads it, as the base of the overlay below, and never writes it
+//   marks/{id}                the book's reading state now: highlights in the map hlm and bookmarks in bmm, each mark an entry
+//                             under its id (null: removed, hiding a mark of the older array); the plain fields pos, maxP,
+//                             readMs, done, finished, shelf, opened; base: true once the older marks are folded in. Read as
+//                             an overlay: the older arrays with the maps on top, until base is true, then the maps alone
 //   settings/app              app settings that follow you between devices (helper URL, colour meanings, shelves,
 //                             the study log, the bookplate list [{ id, added }])
 //   plates/{id}               one bookplate's picture, { id, src } (src a data URL, under PLATE_BYTES); read cache-first
@@ -64,7 +161,10 @@ export function chunkBlocks(blocks, limit = CHUNK_BYTES) {
 }
 
 // fs: the firebase-firestore module namespace (injected so this can be tested without Firebase)
-export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500 } = {}) {
+export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks } = {}) {
+  const stale = marks !== MARKS_VERSION;
+  let told = false;
+  const refuse = () => { if (!told) { told = true; onError(staleError()); } return Promise.resolve(); };
   const base = ['users', uid];
   const ref = (...p) => fs.doc(db, ...base, ...p);
   const col = (...p) => fs.collection(db, ...base, ...p);
@@ -98,22 +198,88 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500 } = {}
     return snap;
   }
 
-  // Coalesce frequent writes (reading position, highlights) so a long reading
-  // session costs a handful of writes instead of hundreds.
+  // Coalesce frequent writes (the reading position and the other plain fields of a state) so a long reading session costs a
+  // handful of writes instead of hundreds. A mark is never coalesced: a sync's marks go out as one write (markBatch).
   const pending = new Map(); let timer = null;
   const write = (p, v) => fs.setDoc(ref(...p), plain(v)).catch(onError);
+  // the plain fields of a state as a merge write into marks/{id}: `done` only ever grows, so it goes as an arrayUnion
+  const fieldWrite = (id, f) => {
+    const { done, ...rest } = plain(f), data = { ...rest };
+    if (done && done.length) data.done = fs.arrayUnion(...done);
+    return Object.keys(data).length ? fs.setDoc(ref('marks', id), data, { merge: true }).catch(onError) : Promise.resolve();
+  };
   function flush() {
     clearTimeout(timer); timer = null;
-    const jobs = [...pending.values()].map(({ p, v }) => write(p, v));
+    const jobs = [...pending.entries()].map(([k, { p, v, fields }]) => fields ? fieldWrite(p[1], v) : write(p, v));
     pending.clear();
     return Promise.all(jobs);
   }
+
+  // A book's state is two documents, read as an overlay: the older state/{id} (arrays hl and bm, plain fields), which only
+  // older apps write, and marks/{id} (maps hlm and bmm, plain fields, base). The maps win on the same id; a null entry
+  // hides an older mark. Once marks/{id} says base: true the older document is no longer read.
+  const MAPF = { hl: 'hlm', bm: 'bmm' };
+  const marksOf = (arr, map, useOlder) => {
+    const out = new Map();
+    if (useOlder) for (const m of Array.isArray(arr) ? arr : []) if (m && isId(m.id)) out.set(m.id, m);
+    for (const i of Object.keys(map || {}).sort()) { const v = map[i]; if (v && typeof v === 'object') out.set(i, v); else out.delete(i); }
+    return [...out.values()];
+  };
+  const baseOf = new Map();   // book id → whether its marks document had base: true when last read
+  function assemble(id, md, ld) {   // md: marks/{id}'s data, ld: state/{id}'s data (either may be undefined)
+    if (md === undefined && ld === undefined) return undefined;
+    const isBase = !!(md && md.base);
+    baseOf.set(id, isBase);
+    const { hlm, bmm, base: _b, ...mine } = md || {};
+    const { hl, bm, hlm: _1, bmm: _2, ...older } = (!isBase && ld) || {};
+    return { ...older, ...mine, hl: marksOf(ld && ld.hl, hlm, !isBase), bm: marksOf(ld && ld.bm, bmm, !isBase) };
+  }
+  // The older document's marks and fields folded into marks/{id}, once, in a transaction: it reads the server's copy of
+  // both documents, so it can't act on a stale cache (offline it fails, and the overlay serves). Entries already in the
+  // maps, null ones included, are left; the older arrays are never touched.
+  const folded = new Set();
+  async function fold(id) {
+    if (stale || folded.has(id) || !fs.runTransaction) return;
+    folded.add(id);
+    try {
+      await fs.runTransaction(db, async tx => {
+        const m = await tx.get(ref('marks', id)), l = await tx.get(ref('state', id));
+        const md = m.exists() ? m.data() : {};
+        if (md.base) return;
+        const ld = l.exists() ? l.data() : {}, data = { base: true }, fields = [new fs.FieldPath('base')];
+        for (const kind of MARKS) for (const x of Array.isArray(ld[kind]) ? ld[kind] : []) {
+          if (!x || !isId(x.id) || x.id in (md[MAPF[kind]] || {})) continue;
+          (data[MAPF[kind]] ||= {})[x.id] = plain(x); fields.push(new fs.FieldPath(MAPF[kind], x.id));
+        }
+        for (const k of PLAIN) if (ld[k] !== undefined && md[k] === undefined) { data[k] = plain(ld[k]); fields.push(new fs.FieldPath(k)); }
+        tx.set(ref('marks', id), data, { mergeFields: fields });
+      });
+      baseOf.set(id, true);
+    } catch (e) { folded.delete(id); }
+  }
+  // both documents, for a book that isn't watched: the older one only while marks/{id} isn't base. { state, fromCache }
+  async function readState(id) {
+    const m = await fresh(ref('marks', id)), md = m && m.exists() ? m.data() : undefined;
+    let ld, l = null;
+    if (!(md && md.base)) { l = await fresh(ref('state', id)); ld = l && l.exists() ? l.data() : undefined; }
+    const online = m && m.metadata && !m.metadata.fromCache && (!l || !l.metadata || !l.metadata.fromCache);
+    if (online && !(md && md.base)) fold(id);
+    return assemble(id, md, ld);
+  }
+  // the states being watched, each with its newest assembled state, which get() answers from without a read
+  const watched = new Map();
 
   return {
     kind: 'cloud', uid,
     async open() {},
     async get(k) {
       const [kind, id] = split(k);
+      if (kind === 'state') {
+        const w = watched.get(id);
+        const st = w && w.last !== undefined ? w.last : await readState(id);
+        const q = pending.get(k);
+        return q ? { ...(st || { hl: [], bm: [] }), ...plain(q.v) } : plain(st);
+      }
       if (pending.has(k)) return plain(pending.get(k).v);
       if (kind === 'doc') {
         const h = await cacheFirst(ref('books', id));
@@ -134,6 +300,14 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500 } = {}
     },
     async put(k, v) {
       const [kind, id] = split(k);
+      if (stale) return refuse();
+      if (kind === 'state') {   // a whole state adds to what is there: a merge write of its fields, each mark an entry of its own
+        const { hl, bm, ...rest } = plain(v), data = { base: true }, fields = [new fs.FieldPath('base')];   // a book put whole has nothing older to fold in
+        for (const [f, x] of Object.entries(rest)) { data[f] = x; fields.push(new fs.FieldPath(f)); }
+        for (const [kd, list] of [['hl', hl], ['bm', bm]]) for (const m of list || []) if (m && isId(m.id)) { (data[MAPF[kd]] ||= {})[m.id] = m; fields.push(new fs.FieldPath(MAPF[kd], m.id)); }
+        fs.setDoc(ref('marks', id), data, { mergeFields: fields }).catch(onError);
+        return;
+      }
       if (kind === 'doc') {
         const { blocks = [], ...head } = plain(v);
         const parts = chunkBlocks(blocks);
@@ -151,9 +325,68 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500 } = {}
       pending.set(k, { p, v: plain(v) });
       if (!timer) timer = setTimeout(flush, delay);
     },
+    // A sync's marks in one write: each added or changed mark replaces exactly its own entry of the map (mergeFields, not
+    // merge: a plain merge would merge the entry into the old one, and a note deleted since would survive); each removed
+    // one writes null (hiding an older mark of the arrays) or, once the book is base, deletes its entry. No read first;
+    // offline the SDK queues the write. Never waited for.
+    markBatch(id, ops) {
+      if (stale) return refuse();
+      const data = {}, fields = new Map();
+      for (const o of ops || []) {
+        const f = MAPF[o.kind]; if (!f) continue;
+        const mid = o.set ? o.set.id : o.del;
+        if (!isId(mid)) continue;
+        (data[f] ||= {})[mid] = o.set ? plain(o.set) : baseOf.get(id) ? fs.deleteField() : null;
+        fields.set(f + '\u0000' + mid, new fs.FieldPath(f, mid));
+      }
+      if (fields.size) fs.setDoc(ref('marks', id), data, { mergeFields: [...fields.values()] }).catch(onError);
+      return Promise.resolve();
+    },
+    markSet(id, kind, m) { return this.markBatch(id, [{ kind, set: m }]); },
+    markDel(id, kind, mid) { return this.markBatch(id, [{ kind, del: mid }]); },
+    // The plain fields of a state: coalesced, then one merge write of only those fields
+    putFields(id, f) {
+      if (stale) return refuse();
+      const k = 'state:' + id, cur = pending.get(k) || { p: ['marks', id], v: {}, fields: true };
+      for (const [x, v] of Object.entries(f)) if (PLAIN.includes(x)) cur.v[x] = x === 'done' ? [...new Set([...(cur.v.done || []), ...(v || [])])] : v;
+      pending.set(k, cur);
+      if (!timer) timer = setTimeout(flush, delay);
+      return Promise.resolve();
+    },
+    // The state now and every change after it. One listener on marks/{id}, and its first snapshot is the read that opens
+    // the book (the cache's, if the server doesn't answer in 2.5 s); while the book isn't base, the older document is read
+    // once beside it. Snapshots include this device's own pending writes, so each one is the truth: callers draw their
+    // marks from it, with no base and no merge. → { state, fromCache, close }; later, cb(state, { fromCache }).
+    openState(id, cb, onErr = onError) {
+      return new Promise(resolve => {
+        let first = true, tm, older = null;
+        const w = { last: undefined };
+        const close = () => { unsub(); if (watched.get(id) === w) watched.delete(id); };
+        const done = (st, fromCache) => { if (!first) return false; first = false; clearTimeout(tm); resolve({ state: plain(st), fromCache, close }); return true; };
+        const fromCacheOnly = async () => {
+          const m = await fs.getDocFromCache(ref('marks', id)).catch(() => null), md = m && m.exists() ? m.data() : undefined;
+          const l = md && md.base ? null : await fs.getDocFromCache(ref('state', id)).catch(() => null);
+          return assemble(id, md, l && l.exists() ? l.data() : undefined);
+        };
+        const unsub = fs.onSnapshot(ref('marks', id), async s => {
+          const md = s.exists() ? s.data() : undefined, fc = !!(s.metadata && s.metadata.fromCache);
+          if (!(md && md.base) && !older) older = fresh(ref('state', id));   // once, for the first snapshot that needs it
+          const l = md && md.base ? null : await older;
+          if (!watched.has(id) && !first) return;   // closed meanwhile
+          const st = assemble(id, md, l && l.exists() ? l.data() : undefined);
+          w.last = st;
+          if (!done(st, fc)) cb(st, { fromCache: fc });
+          if (!fc && !(md && md.base) && l && !(l.metadata && l.metadata.fromCache)) fold(id);   // first time from the server: fold the older marks in
+        }, e => { onErr(e); if (first) fromCacheOnly().then(st => done(st, true)); });
+        watched.set(id, w);
+        tm = setTimeout(async () => { if (first) { const st = await fromCacheOnly(); done(st, true); } }, 2500);
+      });
+    },
     async del(k) {
       const [kind, id] = split(k);
+      if (stale) return refuse();
       pending.delete(k);
+      if (kind === 'state') { fs.deleteDoc(ref('marks', id)).catch(onError); folded.delete(id); baseOf.delete(id); return; }   // the older state/{id} is never written
       if (kind === 'doc') {
         try { const s = await fs.getDocs(col('books', id, 'chunks')); s.docs.forEach(d => fs.deleteDoc(d.ref).catch(onError)); } catch (e) {}
         fs.deleteDoc(ref('books', id)).catch(onError);
@@ -279,9 +512,10 @@ export async function importShelf(db, data, existing, metaFor, shelves = []) {
         doc = stored; state = { ...kept, hl: kept.hl || [] };
         const ids = new Set(state.hl.map(h => h.id)), extra = ((b.state && b.state.hl) || []).filter(h => h && h.id && !ids.has(h.id));
         const moreBm = newBookmarks(state.bm, validBookmarks(b.state && b.state.bm));
+        for (const h of extra) await db.markSet(id, 'hl', h);   // each mark on its own: nothing already stored is rewritten
+        for (const x of moreBm) await db.markSet(id, 'bm', x);
         if (extra.length) state.hl = state.hl.concat(extra);
         if (moreBm.length) state.bm = (state.bm || []).concat(moreBm);
-        if (extra.length || moreBm.length) await db.put('state:' + id, state);
       } else {
         doc = { ...b.doc, id }; state = { hl: [], pos: 0, maxP: 0, done: [], ...(b.state || {}) };
         if (state.bm) state.bm = validBookmarks(state.bm);
@@ -300,7 +534,8 @@ export async function importShelf(db, data, existing, metaFor, shelves = []) {
     state.hl = (state.hl || []).concat(extra);
     if (moreBm.length) state.bm = (state.bm || []).concat(moreBm);
     const doc = await db.get('doc:' + id); if (!doc) continue;
-    await db.put('state:' + id, state);
+    for (const h of extra) await db.markSet(id, 'hl', h);   // the backup's marks, each added on its own
+    for (const x of moreBm) await db.markSet(id, 'bm', x);
     const meta = metaFor(doc, state); await db.put('meta:' + id, meta);
     res.metas.push(meta); res.merged++; res.highlights += extra.length; res.bookmarks += moreBm.length;
   }

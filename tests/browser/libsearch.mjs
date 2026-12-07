@@ -145,7 +145,7 @@ await t.run(async()=>{
   for(const k of ['rites','ledger','garden']){await add(k);if(k==='rites'){await t.select('#col p.hp');await t.page.click('#tool [data-c="sky"]');await until(()=>document.querySelector('#hlCount').textContent==='1');}await home();}
   must('three books, one with a highlight',(await t.page.$$('.book')).length===3);
   // the shelf entries and states are written a moment later (coalesced): wait until the server has them
-  must('the writes reached the server',await until(()=>{const d=JSON.parse(localStorage.getItem('__fs')||'{}'),k=Object.keys(d);return k.filter(x=>x.includes('/meta/')).length===3&&k.some(x=>x.includes('/state/')&&(d[x].hl||[]).length===1);}));
+  must('the writes reached the server',await until(()=>{const d=JSON.parse(localStorage.getItem('__fs')||'{}'),k=Object.keys(d);return k.filter(x=>x.includes('/meta/')).length===3&&k.some(x=>x.includes('/marks/')&&Object.keys(d[x].hlm||{}).length===1);}));
   await t.page.evaluate(()=>{window.__reads=0;});
   ok('signed in: the search finds them',await search('ritual')&&(await titles())==='The Ritual Garden|Harbour Rites|Salt Ledger');
   const here=await reads();
@@ -171,7 +171,7 @@ await t.run(async()=>{
   await t.select('#col p.hp');await t.page.click('#tool [data-a="note"]');await t.page.waitForSelector('#noteBox:not(.hidden)');
   await t.page.type('#noteTa','Remember the vigil by the lake');await t.page.click('#noteSave');await until(()=>document.querySelector('#noteBox').classList.contains('hidden'));
   await home();
-  must('the note reached the server',await until(()=>{const d=JSON.parse(localStorage.getItem('__fs')||'{}');return Object.keys(d).some(x=>x.includes('/state/')&&(d[x].hl||[]).some(h=>h.note))&&Object.keys(d).filter(x=>x.includes('/meta/')&&d[x].hl===1).length===2;}));
+  must('the note reached the server',await until(()=>{const d=JSON.parse(localStorage.getItem('__fs')||'{}');return Object.keys(d).some(x=>x.includes('/marks/')&&Object.values(d[x].hlm||{}).some(h=>h.note))&&Object.keys(d).filter(x=>x.includes('/meta/')&&d[x].hl===1).length===2;}));
   await setQ('vigil');ok('a note added now is found (read again quietly)',await until(()=>!!document.querySelector('#shelfBody .lib-r'))&&(await titles())==='The Ritual Garden');
   await cloud('session');await t.page.evaluate(()=>{window.__reads=0;});
   ok('after a restart the note is still found, from the device copy',await search('vigil')&&(await titles())==='The Ritual Garden'&&(await reads())===0);

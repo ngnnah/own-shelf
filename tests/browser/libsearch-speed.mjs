@@ -45,7 +45,8 @@ await t.run(async()=>{
   ok('first results show before the text is all read',fresh.searching>0&&fresh.first<fresh.done/2);
   ok('another search in the session reads nothing',again.reads===0&&same.reads===0);
   ok('after a restart, no server read',restart.reads===0);
-  ok('with no device copy, books come from the cache: no server read',update.reads<=N/10+1&&update.done<fresh.done);
+  console.log('     reads with no device copy: '+update.reads);
+  ok('with no device copy, books come from the cache: no server read beyond the highlighted books\' two records (marks and the older state)',update.reads<=2*(N/10)+2&&update.done<fresh.done);
   ok('after a restart, complete results come in well under the first search\'s time',restart.done<fresh.done/3);
   ok('after a restart, first results are under a second',restart.first<1000);
   await cloud(t,'device',O);
