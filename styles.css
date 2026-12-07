@@ -449,6 +449,25 @@ figure.fig.sel .zoom{display:grid}
 .col.paged figure.fig.bmk::after{content:"";position:absolute;top:0;right:12px;width:12px;height:20px;background:var(--buoy);clip-path:polygon(0 0,100% 0,100% 100%,50% 72%,0 100%);pointer-events:none}
 @media (max-width:700px){.col.paged figure.fig{width:100vw;margin-left:calc(50% - 50vw)}}
 @media (min-width:1180px){.col.paged{transform:none}}
+
+/* Pages mode (app.js, "Pages mode"): one horizontal scroll-snap strip over the reader, a page per slide, fitted whole on the theme's paper */
+#pager{display:none;position:fixed;inset:0;z-index:20;background:var(--paper);overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;overscroll-behavior:none;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+#pager::-webkit-scrollbar{display:none}
+body.pgon #pager{display:flex}
+html:has(body.pgon),body.pgon{overscroll-behavior:none} /* no pull-to-refresh or swipe-back from the edge while a page is read */
+body.pgon #reader,body.pgon #rail,body.pgon #bar #hbar,body.pgon #bFind,body.pgon #bFocus,body.pgon #bSize,body.pgon #bListen{display:none!important}
+#pager.zoomed{overflow-x:hidden} /* pinch-zoomed in: a swipe pans the page, it doesn't turn it */
+#pager .pgs{flex:0 0 100%;width:100%;height:100%;box-sizing:border-box;scroll-snap-align:start;scroll-snap-stop:always;position:relative;direction:ltr;display:grid;place-items:center;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+#pager .pgs img{position:absolute;top:0;bottom:0;left:env(safe-area-inset-left,0px);display:block;width:calc(100% - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px));height:100%;padding:0;border:0;border-radius:0;box-shadow:none;margin:0;object-fit:contain;-webkit-user-drag:none;-webkit-touch-callout:none}
+#pager .pgs.bmk::after{content:"";position:absolute;top:env(safe-area-inset-top,0px);right:12px;width:12px;height:20px;background:var(--buoy);clip-path:polygon(0 0,100% 0,100% 100%,50% 72%,0 100%);pointer-events:none}
+#pager .side{color:var(--muted);font:600 1rem var(--display);text-align:center;padding:1rem}
+#pager .endp{align-content:center;justify-items:center;gap:.9rem;text-align:center;padding:5rem 1.2rem;overflow-y:auto;user-select:text;-webkit-user-select:text}
+#pager .endp h2{margin:0;font:700 clamp(1.8rem,7vw,2.6rem)/1.05 var(--display)}
+#pager .endp .et{margin:0;color:var(--muted)}
+#pager .endp .seq{display:flex;flex-wrap:wrap;justify-content:center;gap:.6rem}
+#pager .endp .seriesline{margin:0}
+body.pgon #bar{transition:transform .22s ease,visibility 0s}
+body.pgon:not(.pgbars) #bar{transform:translateY(-100%);visibility:hidden;transition:transform .22s ease,visibility 0s .22s;border-bottom-color:transparent}
 /* a picture highlight in the drawer and the Notebook: a small square of the picture beside its caption or alt text */
 .hpic{display:flex;align-items:center;gap:.75rem}
 .hpic img{flex:none;width:64px;height:64px;object-fit:cover;border-radius:10px;background:var(--sheet)}

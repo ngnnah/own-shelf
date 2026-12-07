@@ -65,6 +65,8 @@ const errs=[];
   for(let i=0;i<50;i++) await C.putFields('a',{pos:i});
   ok('cloud: no writes before flush',F.writes()===0);
   ok('cloud: get sees the queued value',(await C.get('state:a')).pos===49);
+  await C.putFields('a',{pg:7,junk:1});
+  ok('cloud: the page number (pg) is a plain field, an unknown field is not',(await C.get('state:a')).pg===7&&(await C.get('state:a')).junk===undefined);
   await C.flush();
   ok('cloud: flush writes the latest value once (plus one fold write from the read)',F.writes()<=2&&F.docs.get('users/u1/marks/a').pos===49);
   await C.put('settings:app',{workerUrl:'https://w.example'});

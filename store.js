@@ -4,7 +4,7 @@
 // removed on its own, so no device's save can erase another's marks (HANDOFF.md, "How marks are stored"):
 //   markBatch(id, ops)                                     ops: [{kind, set: mark} | {kind, del: markId}], one write
 //   markSet(id, kind, mark), markDel(id, kind, markId)     kind: 'hl' or 'bm'; one-op batches
-//   putFields(id, fields)                                  the plain fields only (pos, maxP, readMs, done, finished, shelf, opened)
+//   putFields(id, fields)                                  the plain fields only (pos, pg, maxP, readMs, done, finished, shelf, opened)
 //   openState(id, cb, onErr) → Promise<{ state, close }>   the state now, then cb(state) on every change, this device's own
 //                                                          writes included (the cloud's snapshot is the truth)
 // Both adapters refuse to write unless the app says it knows this layout: makeLocal / makeCloud({ marks: 2 }). An older
@@ -17,7 +17,7 @@
 import { mergeExtras, mergeLog } from './vocab.js';
 
 /* ---------------- this device only (IndexedDB) ---------------- */
-const PLAIN = ['pos', 'maxP', 'readMs', 'done', 'finished', 'shelf', 'opened'];   // a state's fields besides its marks
+const PLAIN = ['pos', 'pg', 'maxP', 'readMs', 'done', 'finished', 'shelf', 'opened'];   // a state's fields besides its marks
 const MARKS = ['hl', 'bm'];
 export const MARKS_VERSION = 2;
 export const STALE = 'a newer version is out, reload';   // the code of the error an out-of-date app gets (its message shows the code)

@@ -156,7 +156,7 @@ async function pushMarks(id,st,before){
 }
 // The plain fields the open book has changed since they were last sent (or read): only these go out, so a device that
 // only scrolled never writes over another's finished, and a device that didn't touch the furthest point never sends it.
-const PLAINF=['pos','maxP','readMs','done','finished','shelf','opened'];
+const PLAINF=['pos','pg','maxP','readMs','done','finished','shelf','opened'];
 let SENT={};
 let serverSeen=true; // false from opening a book the cache didn't hold until a server snapshot arrives: nothing of the blank start is sent
 const fieldsOf=st=>Object.fromEntries(PLAINF.filter(k=>st[k]!==undefined).map(k=>[k,JSON.stringify(st[k])]));
@@ -270,6 +270,7 @@ function show(view){
   $('#notebook').classList.toggle('hidden',view!=='notebook');
   $('#study').classList.toggle('hidden',view!=='study');
   ['#bar','#rail','#reader'].forEach(s=>$(s).classList.toggle('hidden',view!=='reader'));
+  if(view!=='reader') document.body.classList.remove('pgon','pgbars'); // the pager belongs to the reader
   hideTool();closeDrawers();lsStop(); // leaving the reader, opening another book or signing out stops Listen
   if(view!=='shelf'){endPick();binMenuClose();} // select mode and the bin's menu end with the shelf
 }
@@ -284,9 +285,9 @@ const shelfUrl=()=>appUrl(shelfOnly&&'shelf',shelfOnly);
 const fullUrl=(k,id)=>location.origin+appUrl(k,id);
 async function goShelf(keepUrl){
   saveCards(); // an open note box or word card is saved, as by a tap outside
-  if(DOC){ST.pos=scrollY;await saveState(true);}
+  if(DOC){keepPos();await saveState(true);}
   resetFind();
-  closeStateWatch();DOC=null;ST=null;HL=[];show('shelf');ls.set('last',null);renderShelf();
+  if(cpObs) cpObs.disconnect();closeStateWatch();DOC=null;ST=null;HL=[];show('shelf');ls.set('last',null);renderShelf();
   const sb=shelfBack;shelfBack=null;window.scrollTo(0,sb&&shelfOnly&&sb.id===shelfOnly?sb.y:0); // back from a book to a shelf page: where it was left
   if(keepUrl!==true) history.replaceState(null,'',shelfUrl());
 }
@@ -959,7 +960,7 @@ async function addDoc(d,{kindle,quiet}={}){
 // and what Details can edit. → {added, dropped, recoloured}, or null when the export holds nothing new. An open book is reloaded.
 async function mergeInto(d,hl,quiet){
   const id=d.id,open=!!(DOC&&DOC.id===id);
-  if(open){ST.pos=scrollY;await saveState(true);}
+  if(open){keepPos();await saveState(true);}
   const old=open?DOC:await DB.get('doc:'+id),st=(open?{...ST,hl:HL}:await DB.get('state:'+id))||{hl:[],pos:0,maxP:0,done:[]};
   const before=marksSnap(st);
   const r=old?mergeKindle(old,st.hl||[],d,hl):{hl,added:hl.length,dropped:0,recoloured:{}};
@@ -1066,7 +1067,7 @@ $('#dRemove').onclick=async e=>{
   const id=detId,m=META.find(x=>x.id===id);if(!m)return;
   if(!m.hl&&!armed(e.currentTarget,'Tap again to remove'))return;
   const trs=await trashBooks([id]);if(!trs) return;
-  const open=!!(DOC&&DOC.id===id);if(open){clearTimeout(stT);ST.pos=scrollY;saveFields();closeStateWatch();DOC=null;} // saved without its shelf entry
+  const open=!!(DOC&&DOC.id===id);if(open){clearTimeout(stT);keepPos();saveFields();closeStateWatch();DOC=null;} // saved without its shelf entry
   closeModal('#detM');movedToTrash(trs[0]);if(open) goShelf(); else renderShelf();
 };
 $('#dCopyLink').onclick=()=>{if(detId) copyText(fullUrl('book',detId),'Link copied');};
@@ -1090,7 +1091,7 @@ async function openBook(id,opts){
   const sm=META.find(x=>x.id===id);if(sm) st.shelf=sm.shelf||''; // a move just before opening may not be in the state yet
   stWatch=w;
   DOC=d;ST=st;ST.done=ST.done||[];HL=ST.hl||[];if(!ST.bm) ST.bm=[];MARKED={hl:markMap(HL),bm:markMap(ST.bm)};SENT=fieldsOf(ST);serverSeen=w.state!==undefined||!w.fromCache;ST.opened=Date.now();landSeen=false;lastTick=Date.now();
-  show('reader');buildReader();holdPos=PAGES;$('#busy').classList.add('hidden');
+  pgStart(d,opts);show('reader');buildReader();holdPos=PAGES&&!PGON;document.body.classList.remove('pgbars');$('#busy').classList.add('hidden');
   ls.set('last',id);
   if(nav!=='none'&&new URLSearchParams(location.search).get('book')!==id){
     if(nav==='replace') history.replaceState(null,'',appUrl('book',id));
@@ -1098,8 +1099,9 @@ async function openBook(id,opts){
   }
   const h=opts&&opts.hl&&HL.find(x=>x.id===opts.hl);
   requestAnimationFrame(()=>{if(!DOC||DOC.id!==id) return; // Back before the first frame
-    const bp=opts&&opts.pid&&bmEl(opts.pid);
-    const go=()=>{if(!DOC||DOC.id!==id) return;if(h)jumpTo(h);else if(bp)bp.scrollIntoView();else window.scrollTo(0,ST.pos||0);holdPos=false;lastH=0;onScroll();};
+    if(PGON) return; // the pager is already on its page (pgSync)
+    const bp=opts&&opts.pid&&bmEl(opts.pid)||opts&&opts.pg!==undefined&&PAGES&&bmEl(pgPid(ST.pg));
+    const go=()=>{if(!DOC||DOC.id!==id) return;if(h)jumpTo(h);else if(bp)bp.scrollIntoView();else{window.scrollTo(0,ST.pos||0);pgAlignScroll();}holdPos=false;lastH=0;onScroll();};
     // pages have no height until decoded: restore the place once they have (at most 8 s), so it isn't clamped short; the place isn't saved meanwhile (holdPos), or a scroll clamped by the short page would overwrite it
     if(PAGES) Promise.race([Promise.all([...document.querySelectorAll('#col figure.fig img')].map(im=>im.decode().catch(()=>{}))),new Promise(r=>setTimeout(r,8000))]).then(go);else go();});
   saveState();
@@ -1150,11 +1152,11 @@ const ZOOM='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-wi
 // keeps it out of every text block's marks. At most one per picture. The figure shows it (.pic, the colour, .noted).
 const picHl=pid=>HL.find(h=>h.img&&h.segs[0].pid===pid);
 const picCls=h=>h?` pic c-${h.color}${h.note?' noted':''}`:'';
-let PAGES=false,holdPos=false; // the open book reads as pages (isPages in parse.js)
+let PAGES=false,holdPos=false,PGON=false; // PGON: the pager shows it (Pages mode, below). // the open book reads as pages (isPages in parse.js)
 function blockHTML(b,first,plain){
   const pid=`data-pid="${b.id}"`;
   // a page: no caption, no button, not focusable (a tap does nothing); the picture is already in memory, so not lazy
-  if(b.t==='img'&&PAGES&&!plain) return `<figure class="fig" ${pid}><img src="${esc(b.src)}" alt="${esc(b.alt||'Page '+(Object.keys(picIndex).indexOf(b.id)+1))}" decoding="async" referrerpolicy="no-referrer"></figure>`;
+  if(b.t==='img'&&PAGES&&!plain) return `<figure class="fig" ${pid}><img ${PGON?'':`src="${esc(b.src)}" `}alt="${esc(b.alt||'Page '+(Object.keys(picIndex).indexOf(b.id)+1))}" decoding="async" referrerpolicy="no-referrer"></figure>`;
   if(b.t==='h'){const lv=Math.min(4,Math.max(3,(b.level||2)-(DOC&&DOC.secLevel||1)+3));return `<h${lv} class="hp" id="h-${b.id}" ${pid}>${inlineHTML(b,plain)}</h${lv}>`;}
   if(b.t==='quote') return `<blockquote class="hp" ${pid}>${inlineHTML(b,plain)}</blockquote>`;
   if(b.t==='code') return `<pre class="hp" ${pid}>${esc(b.text)}</pre>`;
@@ -1218,10 +1220,10 @@ function seriesHTML(){
     top:sr.series?`<p class="seriesline">${sr.prev?`<a href="${esc(appUrl('book',sr.prev.id))}" data-seq="${esc(sr.prev.id)}" aria-label="Previous: ${esc(seqTitle(sr.pre,sr.prev.title))}">‹</a>`:'<span class="off">‹</span>'}<span><a class="sl-link" href="${esc(appUrl('shelf',sr.shelf))}" data-contents="${esc(sr.shelf)}">${ICO_LIST}<span>${esc(sr.name)}</span></a><span class="tail"> · ${sr.pos} of ${sr.total}</span></span>${sr.next?`<a href="${esc(appUrl('book',sr.next.id))}" data-seq="${esc(sr.next.id)}" aria-label="Next: ${esc(seqTitle(sr.pre,sr.next.title))}">›</a>`:'<span class="off">›</span>'}</p>`:'',
     end:`<nav class="seq" aria-label="${esc(sr.name)}">${sr.prev?a(sr.prev,'prev',`<span aria-hidden="true">←</span> ${t(sr.prev)}`):'<span></span>'}<a class="btn ghost ct-link" href="${esc(appUrl('shelf',sr.shelf))}" data-contents="${esc(sr.shelf)}">${ICO_LIST}Contents</a>${sr.next?a(sr.next,'next',`${t(sr.next)} <span aria-hidden="true">→</span>`):'<span></span>'}</nav>`};
 }
-document.addEventListener('click',e=>{const c=e.target.closest('a[data-contents]');if(c&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.button){e.preventDefault();closeDrawers();openContents(c.dataset.contents);return;}const a=e.target.closest('a[data-seq]');if(!a||e.metaKey||e.ctrlKey||e.shiftKey||e.button) return;e.preventDefault();(async()=>{if(DOC){ST.pos=scrollY;await saveState(true);}openBook(a.dataset.seq);})();}); // this book's place is kept first, as leaving for the shelf does
+document.addEventListener('click',e=>{const c=e.target.closest('a[data-contents]');if(c&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.button){e.preventDefault();closeDrawers();openContents(c.dataset.contents);return;}const a=e.target.closest('a[data-seq]');if(!a||e.metaKey||e.ctrlKey||e.shiftKey||e.button) return;e.preventDefault();(async()=>{if(DOC){keepPos();await saveState(true);}openBook(a.dataset.seq);})();}); // this book's place is kept first, as leaving for the shelf does
 function buildReader(){
   const col=$('#col');blockIndex={};order={};secOf={};picIndex={};
-  PAGES=isPages(DOC);col.classList.toggle('paged',PAGES);col.classList.toggle('one',PAGES&&DOC.sections.length<2);
+  PAGES=isPages(DOC);PGON=PAGES&&pgMode();col.classList.toggle('paged',PAGES);col.classList.toggle('one',PAGES&&DOC.sections.length<2);
   const S=DOC.sections,N=S.length,mins=minsOf(DOC.words),nPages=PAGES?DOC.blocks.length:0,pgs=`${nPages} page${nPages===1?'':'s'}`;
   $('#barTitle').innerHTML=esc(DOC.title)+`<small>${PAGES?pgs:mins+' min'}</small>`;
   document.title=DOC.title+' · own-shelf';
@@ -1279,7 +1281,7 @@ function buildReader(){
   hd.onpointerdown=e=>{ptr=e.pointerType;};
   hd.onclick=e=>{clearTimeout(hdT);if(e.detail>1) return;hdT=setTimeout(()=>{if(DOC&&getSelection().isCollapsed) openDetails(DOC.id);},ptr==='mouse'?300:0);};
   col.querySelector('.hero .ed').onclick=()=>openDetails(DOC.id);
-  updateCount();observeCheckpoints();lastH=0;
+  updateCount();observeCheckpoints();lastH=0;pgSync();
 }
 function tocItems(){
   return DOC.sections.map((s,i)=>{
@@ -1316,10 +1318,11 @@ const bmEl=pid=>[...document.querySelectorAll(BM_EL)].find(e=>e.dataset.pid===pi
 const bmTop=()=>parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop)||90;
 // the paragraph at the top of the screen: the first whose bottom clears the bar by a line
 function topBlock(){
+  if(PGON) return bmEl(pgPid(Math.min(PGI,DOC.blocks.length-1)))||null; // Pages mode: the page on screen
   const y=bmTop()+24;
   return [...document.querySelectorAll(BM_EL)].find(e=>!e.closest('.fn-card')&&e.getBoundingClientRect().bottom>y)||null;
 }
-const bmPlace=b=>{const e=bmEl(b.pid);return e?Math.min(1,Math.max(0,(e.getBoundingClientRect().top+scrollY-bmTop())/Math.max(1,document.documentElement.scrollHeight-innerHeight))):0;};
+const bmPlace=b=>{if(PGON){const n=DOC.blocks.length,i=pgIdx(b.pid);return n>1&&i>0?i/(n-1):0;}const e=bmEl(b.pid);return e?Math.min(1,Math.max(0,(e.getBoundingClientRect().top+scrollY-bmTop())/Math.max(1,document.documentElement.scrollHeight-innerHeight))):0;};
 const bmSorted=()=>[...bmList()].filter(b=>blockIndex[b.pid]||picIndex[b.pid]).sort((a,z)=>((order[a.pid]??1e9)-(order[z.pid]??1e9))||(a.at-z.at));
 const wordsOf=(t,n)=>{const w=(t||'').trim().split(/\s+/).filter(Boolean);return w.slice(0,n).join(' ')+(w.length>n?'…':'');};
 const bmWords=(pid,n=8)=>picIndex[pid]?`Page ${Object.keys(picIndex).indexOf(pid)+1}`:wordsOf(blockIndex[pid]&&blockIndex[pid].text,n);
@@ -1343,6 +1346,7 @@ function layoutBm(){
   const on=new Set(bmSorted().map(b=>b.pid)); // a small ribbon hangs from each bookmarked paragraph (styles.css, .bmk)
   document.querySelectorAll(BM_EL).forEach(e=>e.classList.toggle('bmk',on.has(e.dataset.pid)&&!e.closest('.fn-card')));
   $('#rbm').innerHTML=l.map(p=>`<b style="top:${(p*100).toFixed(2)}%"></b>`).join('');
+  pgRibbons();
 }
 // the toolbar's button: a ribbon, filled when the paragraph is bookmarked (then it removes the bookmark)
 function bmButton(pid){
@@ -1362,6 +1366,7 @@ function bmAdd(at){
 function bmGo(id){
   const b=bmList().find(x=>x.id===id),e=b&&bmEl(b.pid);
   if(!e){closeDrawers();toast('Can’t find that place');return;}
+  if(PGON){const back=PGI;closeDrawers();pgGo(pgIdx(b.pid));toast('Jumped to a bookmark',{label:'Back',run:()=>pgGo(back)});return;}
   const back=scrollY;closeDrawers();e.scrollIntoView();
   toast('Jumped to a bookmark',{label:'Back',run:()=>{window.scrollTo(0,back);onScroll();}});
 }
@@ -1389,6 +1394,7 @@ function observeCheckpoints(){
   if(cpObs) cpObs.disconnect();
   if(!('IntersectionObserver' in window)) return;
   cpObs=new IntersectionObserver(es=>es.forEach(en=>{
+    if(!ST) return; // the book was left meanwhile
     const el=en.target;
     if(el.id==='land'){ landSeen=en.isIntersecting; maybeFinish(); return; }
     if(!en.isIntersecting) return;
@@ -1412,7 +1418,7 @@ function layoutRail(){
 }
 const secAt=y=>{let i=0;legPos.forEach(l=>{if(y>=l.y-5)i=l.i;});return i;}; // the section at scroll position y
 function onScroll(){
-  if(!DOC) return;
+  if(!DOC||PGON) return;
   const H=document.documentElement.scrollHeight;if(H!==lastH){lastH=H;layoutRail();}
   const p=Math.min(1,Math.max(0,scrollY/Math.max(1,H-innerHeight)));
   $('#routeFg').setAttribute('stroke-dasharray',`${(p*1000).toFixed(1)} 1000`);
@@ -1426,7 +1432,7 @@ function onScroll(){
     document.querySelectorAll('#col .hp').forEach(el=>{const r=el.getBoundingClientRect();if(r.bottom<0||r.top>innerHeight)return;const dd=r.top<=mid&&r.bottom>=mid?0:Math.min(Math.abs(r.top-mid),Math.abs(r.bottom-mid));if(dd<bd){bd=dd;best=el;}});
     document.querySelectorAll('#col .hp.lit').forEach(el=>el!==best&&el.classList.remove('lit'));if(best)best.classList.add('lit');
   }
-  clearTimeout(onScroll.t);onScroll.t=setTimeout(()=>{if(DOC&&!holdPos){ST.pos=scrollY;saveState();}},400);
+  clearTimeout(onScroll.t);onScroll.t=setTimeout(()=>{if(DOC&&!holdPos){keepPos();saveState();}},400);
 }
 addEventListener('scroll',()=>{if(!ticking){ticking=true;requestAnimationFrame(()=>{ticking=false;onScroll();});}},{passive:true});
 addEventListener('resize',()=>{lastH=0;onScroll();});
@@ -1514,6 +1520,153 @@ $('#bHl').onclick=()=>openDrawer('#drawer');
 function openDrawer(id){closeDrawers();if(id==='#drawer')renderDrawer();$(id).classList.add('open');$('#scrim').classList.add('on');}
 function closeDrawers(){document.querySelectorAll('.drawer').forEach(d=>d.classList.remove('open'));$('#scrim').classList.remove('on');}
 $('#scrim').onclick=closeDrawers;document.querySelectorAll('[data-close]').forEach(b=>b.onclick=closeDrawers);
+
+/* ================= Pages mode (a page book, one page at a time) =================
+   A page book (isPages) reads in one of two modes, a setting of this device (ls 'pgmode', 'pages' by default, never
+   synced): Pages, below, or Scroll, the vertical strip of full-width pages. The pager (#pager) is one horizontal
+   scroll-snap strip, so the browser's own momentum swipe and snap turn the pages; direction:rtl puts page 1 at the
+   right (manga), ltr (ls 'pgdir') for comics. Its slides, in reading order: [a start slide if the book has a chapter
+   before it], one slide per page, the end page, [an end slide if a chapter follows]. A swipe onto either outer slide
+   opens that chapter, at its first page going on, at its last going back. Only the pages near the current one hold
+   their <img>, so a long chapter's pictures aren't all in memory twice. Pinch zoom is the browser's: while the page is
+   zoomed (visualViewport.scale > 1) the strip stops scrolling, so a swipe pans.
+   The place is ST.pg, the page index (a plain field, synced). keepPos() writes it in both modes, and ST.pos too in Scroll
+   mode; Scroll mode opens at ST.pos only when it is on page ST.pg, so a place moved by another device's Pages mode wins.
+   Progress: the page's share of the chapter (maxP); the last page counts as finished. */
+const ICO_PAGE='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="1.5"/><path d="M3 9v6M21 9v6"/></svg>';
+const ICO_SCROLL='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><rect x="6" y="2" width="12" height="9" rx="1.5"/><rect x="6" y="13" width="12" height="9" rx="1.5"/></svg>';
+const ICO_RTL='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M20 12H5M10 6l-6 6 6 6"/></svg>';
+const ICO_LTR='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M4 12h15M14 6l6 6-6 6"/></svg>';
+const pgMode=()=>ls.get('pgmode','pages')!=='scroll';
+const pgRtl=()=>ls.get('pgdir','rtl')!=='ltr';
+let PGI=0,pgOff=0,pgLeaving=false,pgT=0,pgW=0; // PGI: the page shown, DOC.blocks.length for the end page; pgOff: 1 when a start slide leads
+const pgPid=i=>DOC&&DOC.blocks[i]&&DOC.blocks[i].id;
+const pgIdx=pid=>DOC?DOC.blocks.findIndex(b=>b.id===pid):-1;
+function keepPos(){ // the place, to be saved
+  if(!DOC||!ST||holdPos) return;
+  if(PGON){ST.pg=Math.min(PGI,DOC.blocks.length-1);return;}
+  ST.pos=scrollY;
+  if(PAGES){const e=topBlock(),i=e?pgIdx(e.dataset.pid):-1;if(i>=0) ST.pg=i;}
+}
+// Scroll mode: the page ST.pg is the one at the top, else scroll to it
+function pgAlignScroll(){
+  if(!PAGES||ST.pg===undefined) return;
+  const e=topBlock();if(e&&pgIdx(e.dataset.pid)===ST.pg) return;
+  const f=bmEl(pgPid(ST.pg));if(f) f.scrollIntoView();
+}
+// before the reader is built: which page the pager starts on
+function pgStart(d,opts){
+  if(!isPages(d)){PGI=0;return;}
+  const n=d.blocks.length;
+  if(opts&&opts.pg!==undefined) ST.pg=opts.pg==='last'?n-1:opts.pg;
+  const bi=opts&&opts.pid?d.blocks.findIndex(b=>b.id===opts.pid):-1;
+  PGI=Math.max(0,Math.min(n-1,bi>=0?bi:(ST.pg||0)));
+}
+function pgSync(){ // after buildReader: the pager follows PGON
+  const pg=$('#pager'),body=document.body;
+  $('#bPgMode').classList.toggle('hidden',!PAGES);$('#bPgDir').classList.toggle('hidden',!PGON);
+  if(PAGES){
+    $('#bPgMode').innerHTML=PGON?ICO_SCROLL:ICO_PAGE;
+    const mt=PGON?'Scroll view: all pages in a column':'Page view: one page at a time';$('#bPgMode').title=mt;$('#bPgMode').setAttribute('aria-label',mt);
+  }
+  body.classList.toggle('pgon',PGON);
+  if(!PGON){pg.innerHTML='';pg.removeAttribute('dir');return;}
+  const sr=seriesOf(DOC.id),N=DOC.blocks.length,sq=seriesHTML(),rtl=pgRtl();
+  pgOff=sr&&sr.prev?1:0;pgLeaving=false;
+  pg.dir=rtl?'rtl':'ltr';pg.classList.remove('zoomed');
+  $('#bPgDir').innerHTML=rtl?ICO_RTL:ICO_LTR;
+  const dt=rtl?'Reading right to left (manga). Tap to read left to right':'Reading left to right (comics). Tap to read right to left';$('#bPgDir').title=dt;$('#bPgDir').setAttribute('aria-label',dt);
+  pg.innerHTML=(pgOff?`<div class="pgs side" data-side="prev"><span>‹ ${esc(seqTitle(sr.pre,sr.prev.title))}</span></div>`:'')
+    +DOC.blocks.map((b,i)=>`<div class="pgs" data-i="${i}" data-pid="${b.id}"></div>`).join('')
+    +`<div class="pgs endp" data-end><h2>The end.</h2><p class="et">${esc(DOC.title)}</p>${sq.top}${sq.end}<p><button class="btn ghost" id="pgShelf">Back to shelf</button></p></div>`
+    +(sr&&sr.next?`<div class="pgs side" data-side="next"><span>${esc(seqTitle(sr.pre,sr.next.title))} ›</span></div>`:'');
+  $('#pgShelf').onclick=goShelf;
+  pgFill();pgAlign();pgSeen(false);
+}
+const pgSlide=i=>$('#pager').children[i+pgOff];
+function pgFill(){ // the pages near the current one hold their picture
+  $('#pager').querySelectorAll('.pgs[data-i]').forEach(s=>{
+    const i=+s.dataset.i,near=Math.abs(i-PGI)<=2,im=s.firstElementChild;
+    if(near&&!im){const b=DOC.blocks[i],e=document.createElement('img');e.alt=b.alt||'Page '+(i+1);e.decoding='async';e.draggable=false;e.src=b.src;s.append(e);}
+    else if(!near&&im) im.remove();
+  });
+  pgRibbons();
+}
+function pgRibbons(){
+  if(!PGON||!DOC) return;
+  const on=new Set(bmList().map(b=>b.pid));
+  $('#pager').querySelectorAll('.pgs[data-pid]').forEach(s=>s.classList.toggle('bmk',on.has(s.dataset.pid)));
+}
+function pgAlign(){ // put the strip on slide PGI (after building, and when the width changes)
+  const pg=$('#pager');pgW=pg.clientWidth;pg.scrollLeft=(pgRtl()?-1:1)*(PGI+pgOff)*pgW;
+}
+function pgSeen(user){ // the page shown counts: the place, the progress, the last page finishes
+  const N=DOC.blocks.length,p=Math.min(PGI,N-1);
+  ST.pg=p;
+  const prog=N>1?p/(N-1):1;if(prog>(ST.maxP||0)+.004) ST.maxP=prog;
+  if(p===N-1&&!ST.finished){ST.finished=true;ST.maxP=1;}
+  $('#barTitle small').textContent=PGI>=N?`${N} pages`:`${PGI+1} / ${N}`;
+  if(user) saveState();
+}
+function pgBars(on){document.body.classList.toggle('pgbars',on);}
+// the strip came to rest: on a page, the end page, or a chapter beyond (opened)
+function pgSettle(){
+  const pg=$('#pager'),k=Math.round(Math.abs(pg.scrollLeft)/Math.max(1,pg.clientWidth)),s=pg.children[k];
+  if(!s||!DOC) return;
+  if(pg.clientWidth!==pgW){pgAlign();return;} // the width changed (a turned phone, a resized window): the strip is put back on its page, not read
+  if(s.dataset.side){pgSide(s.dataset.side);return;}
+  const i=s.hasAttribute('data-end')?DOC.blocks.length:+s.dataset.i;
+  if(i===PGI) return;
+  PGI=i;pgFill();pgSeen(true);pgBars(false);
+}
+async function pgSide(side){
+  if(pgLeaving) return;
+  const sr=seriesOf(DOC.id),to=sr&&sr[side==='next'?'next':'prev'];if(!to) return;
+  pgLeaving=true;keepPos();await saveState(true);openBook(to.id,{pg:side==='next'?0:'last'});
+}
+function pgGo(i){ // to page i (the end page is DOC.blocks.length), as a swipe would
+  const pg=$('#pager'),s=pgSlide(i);if(!s) return;
+  pg.scrollLeft=(pgRtl()?-1:1)*(i+pgOff)*pg.clientWidth;pgSettle();
+}
+$('#pager').addEventListener('scroll',()=>{clearTimeout(pgT);pgT=setTimeout(pgSettle,100);},{passive:true});
+if('ResizeObserver' in window) new ResizeObserver(()=>{if(PGON&&DOC&&$('#pager').clientWidth!==pgW) pgAlign();}).observe($('#pager'));
+if(window.visualViewport) visualViewport.addEventListener('resize',()=>{if(PGON) $('#pager').classList.toggle('zoomed',visualViewport.scale>1.02);});
+// a tap: the left third and right third turn (to the next page on the side the book reads toward), the middle shows or hides the bars
+$('#pager').addEventListener('click',e=>{
+  if(!PGON||e.target.closest('a,button')||$('#pager').classList.contains('zoomed')) return;
+  const r=$('#pager').getBoundingClientRect(),x=(e.clientX-r.left)/r.width;
+  if(x>1/3&&x<2/3){pgBars(!document.body.classList.contains('pgbars'));return;}
+  const left=x<=1/3;pgGo(PGI+(left===pgRtl()?1:-1));
+});
+function pgKey(e){
+  if(!PGON||e.metaKey||e.ctrlKey||e.altKey||document.querySelector('.modal:not(.hidden),.drawer.open')) return false;
+  if(e.key===' '&&e.target.closest('button,a,select,[role=slider]')) return false; // Space presses the focused control
+  let d=0;
+  if(e.key==='ArrowLeft') d=pgRtl()?1:-1;
+  else if(e.key==='ArrowRight') d=pgRtl()?-1:1;
+  else if(e.key==='PageDown'||(e.key===' '&&!e.shiftKey)) d=1;
+  else if(e.key==='PageUp'||(e.key===' '&&e.shiftKey)) d=-1;
+  if(!d) return false;
+  e.preventDefault();pgGo(PGI+d);return true;
+}
+// the bar's two buttons: the mode (kept at the page) and the order
+$('#bPgMode').onclick=()=>{
+  if(!DOC||!PAGES) return;
+  if(!PGON){const e=topBlock(),i=e?pgIdx(e.dataset.pid):-1;PGI=Math.max(0,i<0?ST.pg||0:i);} // from Scroll: the page at the top
+  else PGI=Math.min(PGI,DOC.blocks.length-1);
+  ST.pg=PGI;ls.set('pgmode',PGON?'scroll':'pages');
+  const toScroll=PGON;
+  holdPos=toScroll;buildReader();pgBars(true);
+  if(toScroll) requestAnimationFrame(()=>Promise.race([Promise.all([...document.querySelectorAll('#col figure.fig img')].map(im=>im.decode().catch(()=>{}))),new Promise(r=>setTimeout(r,8000))]).then(()=>{
+    holdPos=false;const f=bmEl(pgPid(ST.pg));if(f) f.scrollIntoView();lastH=0;onScroll();}));
+  else window.scrollTo(0,0);
+  saveState();
+};
+$('#bPgDir').onclick=()=>{
+  if(!PGON) return;
+  ls.set('pgdir',pgRtl()?'ltr':'rtl');pgSync();
+  toast(pgRtl()?'Right to left (manga)':'Left to right (comics)');
+};
 
 /* footnotes, images, marks */
 $('#col').addEventListener('click',e=>{
@@ -1638,6 +1791,7 @@ addEventListener('scroll',()=>{if(tool.classList.contains('hidden')||coarse)retu
 document.addEventListener('keydown',e=>{
   if(e.key==='Escape'){hideTool();closeDrawers();saveNote();saveEntry();$('#lightbox').classList.add('hidden');document.querySelectorAll('.modal:not(.hidden)').forEach(dismiss);return;}
   if(e.target.matches('textarea,input,[contenteditable]'))return;
+  if(pgKey(e)) return;
   if(e.key==='b'&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&DOC&&!$('#reader').classList.contains('hidden')&&!document.querySelector('.modal:not(.hidden)')){e.preventDefault();bmAdd();return;}
   if(/^[1-9]$/.test(e.key)&&PICKS[+e.key-1]&&(pendingSegs||picPid&&!editing)&&!tool.classList.contains('hidden')){
     const c=PICKS[+e.key-1][0];if(pendingSegs){addHighlight(pendingSegs,c);getSelection().removeAllRanges();}else addPic(picPid,c);hideTool();}
@@ -3498,7 +3652,7 @@ $('#devClear').onclick=async e=>{
   if(!await confirmTyped('Remove downloaded books from this device?','They stay in your account and download again when you open them.','Remove',true)) return;
   const label=b.textContent;b.disabled=true;b.textContent='Removing…';
   try{
-    if(DOC){ST.pos=scrollY;await saveState(true);}
+    if(DOC){keepPos();await saveState(true);}
     syFlush();
     const r=await clearDeviceCopy({db:fb.db,F:fb.F,flush:()=>DB.flush(),online:()=>navigator.onLine!==false,
       after:async()=>{const d=await lixDb();if(d) d.close();LIX.p=null;await new Promise(res=>{const q=indexedDB.deleteDatabase('own-shelf-libix');q.onsuccess=q.onerror=q.onblocked=()=>res();});}});
@@ -4022,7 +4176,7 @@ async function redirectSignIn(p){
   try{await fb.A.signInWithRedirect(fb.auth,p);}catch(e){ls.set('redirectAt',null);authError(e);}
 }
 async function signOut(){
-  if(DOC){ST.pos=scrollY;await saveState(true);}
+  if(DOC){keepPos();await saveState(true);}
   if(DB) await DB.flush();
   closeModal('#setM');
   await fb.A.signOut(fb.auth); // onAuthStateChanged shows the sign-in screen
@@ -4083,7 +4237,7 @@ addEventListener('popstate',async()=>{
 // Everything goes out before the first await: marks already went with their change; this sends the plain fields and flushes the store's queue.
 function persist(){
   syFlush();
-  if(DOC&&ST){ST.pos=scrollY;clearTimeout(stT);saveFields();saveMeta();}
+  if(DOC&&ST){keepPos();clearTimeout(stT);saveFields();saveMeta();}
   if(DB) DB.flush();
 }
 addEventListener('pagehide',persist);

@@ -1,0 +1,195 @@
+// Pages mode of a page book (a book whose blocks are all pictures, drawn here on a canvas): one page at a time in a
+// horizontal scroll-snap strip. Right to left by default (a swipe right or a tap on the left third turns forward), left to
+// right by a switch; arrow keys; the middle third shows or hides the bars; pinch zoom (a page scale set through the
+// DevTools protocol) stops a swipe turning; the end page, with the next chapter, and one more swipe opening it; a swipe
+// back from page 1 opening the chapter before at its last page; the place (ST.pg) surviving a reload and a mode switch;
+// progress and finishing; a bookmark on a page and its jump; Scroll mode and a book with text unchanged.
+// Usage: node tests/browser/pager.mjs [repo dir]
+// Screenshots: out/pager-*.png, and manga-paged-*.png in $SHOTS_DIR when it is set.
+import {writeFileSync} from 'node:fs';
+import {join} from 'node:path';
+import {start,sleep,enterLocalMode} from './lib.mjs';
+
+const t=await start('pager',8201);
+const {ok,must,vis,text,until}=t;
+const page=t.page;
+
+const draw=(n,w,h)=>page.evaluate((n,w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,w,h);const col=['#3E7CC9','#2FBF8A','#F2668A','#F28C28','#7A4E2D','#4E8FF0','#6C5CE7','#00A8A8'][n%8];
+  g.fillStyle=col;g.fillRect(w*.08,h*.06,w*.84,h*.34);g.fillStyle='#ddd';g.fillRect(w*.08,h*.44,w*.4,h*.24);g.fillRect(w*.52,h*.44,w*.4,h*.24);g.fillStyle='#222';g.font=`bold ${Math.min(w,h)*.35}px sans-serif`;g.textAlign='center';g.fillText(String(n+1),w/2,h*.9);
+  g.strokeStyle='#ff00aa';g.lineWidth=6;g.strokeRect(3,3,w-6,h-6);return c.toDataURL('image/png');},n,w,h);
+const doc=(id,title,blocks)=>({id,title,author:'',written:'',source:'',words:blocks.reduce((a,b)=>a+(b.text?b.text.split(/\s+/).length:0),0),
+  sections:[{i:0,heading:null,subs:[],words:0,title:'Chapter',auto:false}],secLevel:1,notes:[],thanks:'',blocks:blocks.map((b,i)=>({id:'b'+i,sec:0,...b}))});
+const P=(n)=>draw(n,780,1170),S=(n)=>draw(n,1400,900); // a page and a spread
+const ch2=[await P(0),await S(1),await P(2),await P(3)],ch1=[await P(4),await P(5)],ch3=[await P(6),await P(7)];
+const book=(id,title,imgs)=>({meta:{id,shelf:'s1'},doc:doc(id,title,imgs.map(src=>({t:'img',src}))),state:{hl:[],pos:0,maxP:0,done:[],shelf:'s1'}});
+const mixed={meta:{id:'mix1'},doc:doc('mix1','Pictures at Sea',[{t:'p',text:'First paragraph of a book with words. '.repeat(8),marks:[],fns:[]},{t:'img',src:ch1[0],alt:'A blue harbour'},{t:'p',text:'Second paragraph. '.repeat(8),marks:[],fns:[]}]),state:{hl:[],pos:0,maxP:0,done:[]}};
+writeFileSync(join(t.tmp,'pager.json'),JSON.stringify({app:'upwind',version:1,exported:new Date().toISOString(),shelves:[{id:'s1',name:'Manga'}],
+  books:[book('c1','Test Manga · 1. One',ch1),book('c2','Test Manga · 2. Two',ch2),book('c3','Test Manga · 3. Three',ch3),mixed]}));
+
+const stateOf=(p,id)=>p.evaluate(id=>new Promise((res,rej)=>{const r=indexedDB.open('upwind',1);r.onerror=()=>rej(r.error);
+  r.onsuccess=()=>{const g=r.result.transaction('kv').objectStore('kv').get('state:'+id);g.onsuccess=()=>{r.result.close();res(g.result);};};}),id);
+const shots=process.env.SHOTS_DIR;
+const shot=async(label)=>{await t.shot(label);if(shots) await page.screenshot({path:join(shots,`manga-paged-${label.replace(/^(.*)-(\d+)-(light|dark)$/,'$1-$2-$3')}.png`)});};
+const openBook=async title=>{await page.click(`.cover[aria-label^="${title}"]`);await t.reader();await sleep(300);};
+const where=()=>text('#barTitle small'); // "3 / 4", or "4 pages" on the end page
+const at=async s=>until(s=>document.querySelector('#barTitle small').textContent===s,s);
+// a finger drag across the page by dx, 10 steps, so the strip's snap sees a real swipe
+const swipe=async dx=>{const y=400,x0=dx>0?80:340;await page.touchscreen.touchStart(x0,y);for(let i=1;i<=10;i++){await page.touchscreen.touchMove(x0+dx*i/10,y);await sleep(8);}await page.touchscreen.touchEnd();};
+const tapAt=async fx=>{await page.touchscreen.tap(Math.round(fx*414),420);await sleep(200);};
+const barsOn=()=>page.evaluate(()=>getComputedStyle(document.querySelector('#bar')).visibility==='visible'&&document.body.classList.contains('pgbars'));
+const home=async()=>{if(!(await barsOn())){await tapAt(.5);}await page.click('#bHome');await page.waitForSelector('#shelf:not(.hidden)');};
+// the place is saved about a second after the last move: wait for it to land
+const saved=async(id,f)=>{for(let i=0;i<60;i++){const s=await stateOf(page,id);if(s&&f(s)) return true;await sleep(100);}return false;};
+
+await t.run(async()=>{
+  await page.setViewport({width:414,height:896,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+  await page.emulateMediaFeatures([{name:'prefers-color-scheme',value:'light'}]);
+  if(process.env.THROTTLE) await page.emulateCPUThrottling(+process.env.THROTTLE);
+  await enterLocalMode(t,must);
+  await page.click('#setBtn');await page.waitForSelector('#setM:not(.hidden)');
+  await (await page.$('#restoreFile')).uploadFile(join(t.tmp,'pager.json'));
+  await until(()=>/Restored|Added/i.test(document.querySelector('#toast').textContent));
+  await page.waitForSelector('.cover[aria-label^="Test Manga · 2"]');
+
+  // ---- Pages mode is the default for a page book
+  await openBook('Test Manga · 2');
+  ok('a page book opens in Pages mode: the pager shows, the column does not',await vis('#pager')&&!(await vis('#reader')));
+  ok('page 1 of 4, the bars hidden',(await where())==='1 / 4'&&!(await barsOn()));
+  let r=await page.$eval('#pager .pgs[data-i="0"] img',i=>{const b=i.getBoundingClientRect();return {x:b.x,y:b.y,w:b.width,h:b.height,iw:innerWidth,ih:innerHeight,fit:getComputedStyle(i).objectFit};});
+  ok('the page fills the screen, fitted whole (contain), no margins',r.x===0&&r.y===0&&r.w===r.iw&&r.h===r.ih&&r.fit==='contain');
+  ok('the picture itself touches both sides: its drawn width is the screen width (portrait phone), and the app adds no padding, border, radius or shadow',await page.$eval('#pager .pgs[data-i="0"] img',i=>{const cs=getComputedStyle(i),k=Math.min(innerWidth/i.naturalWidth,innerHeight/i.naturalHeight);return Math.abs(i.naturalWidth*k-innerWidth)<.5&&['paddingLeft','paddingRight','borderLeftWidth','borderRightWidth','borderRadius'].every(x=>parseFloat(cs[x])===0)&&cs.boxShadow==='none';}));
+  ok('only the pages near this one hold their picture',await page.$$eval('#pager .pgs[data-i] img',a=>a.length)===3);
+  await until(()=>!document.querySelector('#toast').classList.contains('on'));
+  await sleep(700);
+  await shot('page-bars-hidden-414-light');
+
+  // ---- the bars: a tap in the middle third
+  await tapAt(.5);
+  ok('a tap in the middle shows the bars, and the page did not turn',(await barsOn())&&(await where())==='1 / 4');
+  ok('the mode button and the order switch are in the bar',(await vis('#bPgMode'))&&(await vis('#bPgDir'))&&!(await vis('#bFind')));
+  await shot('bars-shown-414-light');
+  await tapAt(.5);
+  ok('a second middle tap hides them',!(await barsOn()));
+
+  // ---- right to left: swipe right and a tap on the left third turn forward
+  await swipe(250);
+  ok('right to left: a swipe right goes to the next page',await at('2 / 4'));
+  ok('the spread fits whole too: wider than tall, full width',await page.$eval('#pager .pgs[data-i="1"] img',i=>{const n=i.naturalWidth/i.naturalHeight,b=i.getBoundingClientRect();return n>1&&b.width===innerWidth;}));
+  await shot('spread-414-light');
+  await swipe(-250);
+  ok('a swipe left goes back',await at('1 / 4'));
+  await tapAt(.12);
+  ok('a tap on the left third goes to the next page',await at('2 / 4'));
+  await tapAt(.88);
+  ok('a tap on the right third goes back',await at('1 / 4'));
+  await page.keyboard.press('ArrowLeft');
+  ok('ArrowLeft goes to the next page',await at('2 / 4'));
+  await page.keyboard.press('ArrowRight');
+  ok('ArrowRight goes back',await at('1 / 4'));
+
+  // ---- left to right
+  await tapAt(.5);await page.click('#bPgDir');
+  ok('the order switch flips it, kept on the device (not in the book\'s state)',await page.evaluate(()=>localStorage.getItem('upwind:pgdir')==='"ltr"'&&document.querySelector('#pager').dir==='ltr'));
+  await shot('mode-and-order-414-light');
+  await page.click('#bPgDir');await page.click('#bPgDir'); // back to rtl and again to ltr: still working
+  await tapAt(.5);
+  await swipe(-250);
+  ok('left to right: a swipe left goes to the next page',await at('2 / 4'));
+  await tapAt(.12);
+  ok('a tap on the left third goes back',await at('1 / 4'));
+  await tapAt(.88);
+  ok('a tap on the right third goes to the next page',await at('2 / 4'));
+  await page.keyboard.press('ArrowRight');
+  ok('ArrowRight goes forward',await at('3 / 4'));
+  await page.keyboard.press('ArrowLeft');await at('2 / 4');
+  await tapAt(.5);await page.click('#bPgDir');await tapAt(.5); // back to right to left
+  ok('and back to right to left',await page.$eval('#pager',p=>p.dir==='rtl'));
+
+  // ---- zoom: while zoomed, a swipe pans
+  const cdp=await page.createCDPSession();
+  await cdp.send('Emulation.setPageScaleFactor',{pageScaleFactor:2});
+  ok('zoomed in: the strip stops turning',await until(()=>document.querySelector('#pager').classList.contains('zoomed')));
+  await swipe(-250);await sleep(400); // toward the right: not at the left edge, where Chrome's own swipe-back would take the page away
+  ok('a swipe while zoomed does not turn the page, and does not leave the book',(await where())==='2 / 4'&&/book=/.test(await page.evaluate(()=>location.search)));
+  await cdp.send('Emulation.setPageScaleFactor',{pageScaleFactor:1});
+  ok('zoomed out: turning again',await until(()=>!document.querySelector('#pager').classList.contains('zoomed')&&visualViewport.scale===1));
+  await cdp.detach();await sleep(300);
+  await swipe(250);
+  {const good=await at('3 / 4');if(!good) console.log('DIAG',page.url(),await page.evaluate(()=>[history.length,document.body.className,document.querySelector('#barTitle').textContent,document.querySelector('#pager').scrollLeft,document.querySelector('#pager').clientWidth,document.querySelector('#pager').className,visualViewport.scale,visualViewport.offsetLeft,visualViewport.offsetTop,scrollX,scrollY]).catch(e=>String(e)));ok('a swipe turns the page again',good);}
+
+  // ---- progress, finishing, the end page
+  ok('progress follows the page (page 3 of 4 → 2/3)',await saved('c2',s=>Math.abs(s.maxP-2/3)<.02&&s.pg===2));
+  ok('not finished before the last page',!(await stateOf(page,'c2')).finished);
+  await swipe(250);await at('4 / 4');
+  ok('the last page counts as finished and progress is full',await saved('c2',s=>s.finished===true&&s.maxP===1&&s.pg===3));
+  await swipe(250);
+  ok('one swipe past the last page: the end page',(await until(()=>document.querySelector('#barTitle small').textContent==='4 pages'))&&await vis('#pager .endp'));
+  ok('the end page has the series line ("2 of 3"), a link to chapter 3 and one back to chapter 1',await page.$eval('#pager .endp',e=>/2 of 3/.test(e.textContent)&&!!e.querySelector('a.next')&&!!e.querySelector('a.prev')));
+  await shot('end-page-414-light');
+  await swipe(250);
+  ok('one more swipe opens the next chapter at its first page',(await until(()=>/Three/.test(document.querySelector('.hero h1').textContent)))&&await at('1 / 2'));
+  ok('…and the pager is on it (the first page, the bars hidden)',await vis('#pager')&&!(await barsOn()));
+
+  // ---- back before the first page: the chapter before, at its last page
+  await swipe(-250);
+  ok('a swipe back from page 1 opens the chapter before, at its last page',(await until(()=>/Two/.test(document.querySelector('.hero h1').textContent)))&&await at('4 / 4'));
+  ok('its end page link goes to chapter 3 (a link, as on any chapter end)',await page.$eval('#pager .endp a.next',a=>/Three/.test(a.textContent)));
+
+  // ---- the place survives a reload and a mode switch
+  await tapAt(.12);await tapAt(.88);await tapAt(.88); // 4 → end → 4 → 3
+  ok('on page 3',await at('3 / 4'));
+  ok('the place is saved as a page number',await saved('c2',s=>s.pg===2));
+  await page.reload({waitUntil:'networkidle0'});await t.reader();await sleep(500);
+  ok('after a reload: back on page 3',(await where())==='3 / 4'&&await page.evaluate(()=>{const p=document.querySelector('#pager');return p.children[Math.round(Math.abs(p.scrollLeft)/p.clientWidth)].dataset.i==='2';}));
+  await tapAt(.5);await page.click('#bPgMode');
+  ok('the mode button switches to Scroll: the column shows, the pager is gone, the button is kept on the device',(await until(()=>!!document.querySelector('#col.paged img[src]')))&&await vis('#reader')&&!(await vis('#pager'))&&await page.evaluate(()=>localStorage.getItem('upwind:pgmode')==='"scroll"'));
+  await until(()=>{const f=document.querySelector('#col figure.fig[data-pid="b2"]');return f&&f.getBoundingClientRect().top<200&&f.getBoundingClientRect().top>-50;});
+  ok('Scroll mode is at page 3 (the page that was on screen)',await page.$eval('#col figure.fig[data-pid="b2"]',f=>{const y=f.getBoundingClientRect().top;return y>-50&&y<200;}));
+  await shot('scroll-mode-414-light');
+  await page.evaluate(()=>document.querySelector('#col figure.fig[data-pid="b3"]').scrollIntoView());await sleep(300);
+  ok('Scroll mode saves the page too (page 4 at the top)',await saved('c2',s=>s.pg===3));
+  await page.reload({waitUntil:'networkidle0'});await t.reader();
+  await until(()=>{const f=document.querySelector('#col figure.fig[data-pid="b3"]');return f&&f.getBoundingClientRect().top<200&&f.getBoundingClientRect().top>-50;});
+  ok('a reload in Scroll mode keeps its place, and it stays in Scroll mode',await vis('#reader')&&!(await vis('#pager'))&&await page.$eval('#col figure.fig[data-pid="b3"]',f=>f.getBoundingClientRect().top>-50&&f.getBoundingClientRect().top<200));
+  ok('Scroll mode: the order switch is not shown, the mode button is',!(await vis('#bPgDir'))&&(await vis('#bPgMode')));
+  await page.click('#bPgMode');
+  ok('back to Pages: on page 4 (kept across the switch)',(await until(()=>document.querySelector('#barTitle small').textContent==='4 / 4'))&&await vis('#pager'));
+
+  // ---- bookmarks on a page
+  await tapAt(.88);await tapAt(.88);await at('2 / 4'); // 4 → 3 → 2
+  await tapAt(.5);await t.openDrawer('#bToc','#toc');await page.click('#bmAdd');await until(()=>/Bookmarked/.test(document.querySelector('#toast').textContent));
+  let st=await stateOf(page,'c2');
+  ok('the bookmark button marks the page on screen (its block id is page 2\'s)',st&&st.bm&&st.bm.length===1&&st.bm[0].pid==='b1');
+  ok('the page shows a ribbon',await page.$eval('#pager .pgs[data-i="1"]',e=>e.classList.contains('bmk')&&getComputedStyle(e,'::after').content!=='none'));
+  await t.closeDrawer();await tapAt(.5);await tapAt(.88);await at('1 / 4'); // away to page 1
+  await tapAt(.5);await t.openDrawer('#bToc','#toc');
+  ok('Contents lists it as "Page 2"',(await text('#tocList .bmg')).includes('Page 2'));
+  await page.click('#tocList .bmgo');
+  ok('a tap on it opens that page',await at('2 / 4'));
+  await t.closeDrawer();
+
+  // ---- the first chapter has no chapter before it: no start slide, and a swipe back from page 1 stays
+  await home();await openBook('Test Manga · 1');
+  ok('chapter 1: no slide before page 1',await page.$eval('#pager',p=>!p.querySelector('.side[data-side="prev"]')&&!!p.querySelector('.side[data-side="next"]')));
+
+  // ---- a wide window
+  await home();await openBook('Test Manga · 2');
+  await page.setViewport({width:1280,height:800,deviceScaleFactor:1});await sleep(500);
+  ok('a wide window: it opens at its saved place (page 2) and the page is fitted whole inside the window',(await where())==='2 / 4'&&await page.$eval('#pager .pgs[data-i="1"] img',i=>{const b=i.getBoundingClientRect();return b.width<=innerWidth&&b.height<=innerHeight&&(b.width===innerWidth||b.height===innerHeight);}));
+  await page.keyboard.press('ArrowLeft');
+  ok('a Mac: ArrowLeft turns the page',await at('3 / 4'));
+  await page.mouse.click(1280*.9,400);
+  ok('a mouse click on the right third goes back',await at('2 / 4'));
+  await page.mouse.click(1280*.1,400);
+  ok('a click on the left third goes forward',await at('3 / 4'));
+  await page.mouse.click(640,400);
+  ok('a click in the middle shows the bars',await barsOn());
+  await shot('desktop-1280-light');
+  await saved('c2',s=>s.pg===2); // the viewport change below reloads the page (isMobile): the place must have landed
+  await page.setViewport({width:414,height:896,deviceScaleFactor:2,isMobile:true,hasTouch:true});await sleep(400);
+  ok('back at phone width: still on page 3, aligned',(await where())==='3 / 4'&&await page.evaluate(()=>{const p=document.querySelector('#pager');return p.children[Math.round(Math.abs(p.scrollLeft)/p.clientWidth)].dataset.i==='2';}));
+
+  // ---- a book with text: nothing changes
+  await home();await openBook('Pictures at Sea');
+  ok('a book with text: no pager, no mode button, its figures and caption-less pictures as before',!(await vis('#pager'))&&!(await vis('#bPgMode'))&&!(await vis('#bPgDir'))&&await vis('#reader')&&(await vis('#bFind')));
+});
