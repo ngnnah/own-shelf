@@ -231,40 +231,42 @@ await t.run(async()=>{
   await home();await openBook('Pictures at Sea');
   ok('a book with text: no pager, no mode button, its figures and caption-less pictures as before',!(await vis('#pager'))&&!(await vis('#bPgMode'))&&!(await vis('#bPgDir'))&&await vis('#reader')&&(await vis('#bFind')));
 
-  // ---- the page number: a tap opens a box for digits; the page opens as soon as no more digits could follow
+  // ---- the page number: a tap shows a slider under the mini bar; dragging it turns to that page
   await home();await openBook('Test Manga · 2');if(await barsOn()) await tapAt(.5);
-  const asked=()=>page.evaluate(()=>{const f=document.querySelector('#pmAsk input');return !!f&&document.activeElement===f;});
-  const closed=()=>until(()=>!document.querySelector('#pmAsk')&&!document.querySelector('#pmNum').hidden);
+  const slid=()=>page.evaluate(()=>{const w=document.querySelector('#pmSlide');return !!w&&!w.hidden&&getComputedStyle(w).display!=='none';});
+  const sval=()=>page.$eval('#pmSlide input',r=>+r.value);
+  // a drag on the slider's thumb from its value to fraction f of the track (0 = the left end), by finger
+  const drag=async f=>{const g=await page.$eval('#pmSlide input',r=>{const b=r.getBoundingClientRect(),n=+r.max-+r.min,k=(+r.value-+r.min)/(n||1),rtl=getComputedStyle(r).direction==='rtl',tw=16;
+      return {y:b.y+b.height/2,x0:b.x+tw/2+(rtl?1-k:k)*(b.width-tw),l:b.x+tw/2,w:b.width-tw};});
+    const x1=g.l+f*g.w;await page.touchscreen.touchStart(g.x0,g.y);for(let i=1;i<=12;i++){await page.touchscreen.touchMove(g.x0+(x1-g.x0)*i/12,g.y);await sleep(16);}await page.touchscreen.touchEnd();await sleep(150);};
   const from=await where();
+  ok('the slider starts hidden',!(await slid()));
   await tapEl('#pmNum');
-  ok(`a tap on the page number opens a box, focused, the page shown (${from}) as its hint, for digits`,await asked()&&await page.$eval('#pmAsk input',(f,p)=>f.placeholder===p&&f.value===''&&f.inputMode==='numeric'&&getComputedStyle(f).fontSize==='16px',from.split(' ')[0])&&(await where())===from&&!(await barsOn()));
-  ok('the mini bar stays one small row with the box open',await page.$eval('#pgMini',m=>m.getBoundingClientRect().height<44));
-  await page.keyboard.type('1');
-  ok('4 pages: a "1" can\'t grow, so page 1 opens at once and the box closes',(await at('1 / 4'))&&await closed()&&(await text('#pmNum'))==='1 / 4');
-  await tapEl('#pmNum');await page.keyboard.type('9');
-  ok('a number past the last page opens the last page, not the end page',(await at('4 / 4'))&&await closed());
-  await tapEl('#pmNum');await page.keyboard.type('0');
-  ok('a 0 opens the first page',(await at('1 / 4'))&&await closed());
-  await tapEl('#pmNum');await page.keyboard.type('x.');
-  ok('anything but digits stays out of the box',await asked()&&(await page.$eval('#pmAsk input',f=>f.value))==='');
+  ok(`a tap on the page number shows the slider, on the page shown (${from}), pages 1 to 4`,(await slid())&&(await sval())===+from.split(' ')[0]&&await page.$eval('#pmSlide input',r=>r.min==='1'&&r.max==='4'&&r.step==='1')&&(await where())===from&&!(await barsOn()));
+  ok('it sits under the mini bar, nearly the screen\'s width',await page.evaluate(()=>{const s=document.querySelector('#pmSlide').getBoundingClientRect(),m=document.querySelector('#pgMini').getBoundingClientRect();return s.top>=m.bottom&&s.width>=innerWidth-30&&s.height<50;}));
+  ok('manga order: it runs right to left, page 1 at the right',await page.$eval('#pmSlide input',r=>getComputedStyle(r).direction==='rtl'));
+  await drag(0);
+  ok('a drag to the left end turns to page 4, the last page (not the end page)',(await at('4 / 4'))&&(await text('#pmNum'))==='4 / 4');
+  await drag(1);
+  ok('a drag to the right end turns back to page 1',await at('1 / 4'));
+  ok('the slider stays a moment after the finger lifts',await slid());
+  ok('…then hides, the page kept',(await until(()=>document.querySelector('#pmSlide').hidden))&&(await where())==='1 / 4');
+  await tapEl('#pmNum');await page.keyboard.press('ArrowLeft');
+  ok('with the slider focused, an arrow key moves a page (left is forward in manga order)',await at('2 / 4'));
   await page.keyboard.press('Escape');
-  ok('Escape closes it and keeps the page',await closed()&&(await where())==='1 / 4');
+  ok('Escape hides it, the page kept',!(await slid())&&(await where())==='2 / 4');
   await tapEl('#pmNum');await tapAt(.5);
-  ok('a tap on the page with the box empty closes it, keeps the page, and doesn\'t show the bars',await closed()&&(await where())==='1 / 4'&&!(await barsOn()));
+  ok('a tap on the page while it shows hides it, and neither turns the page nor shows the bars',!(await slid())&&(await where())==='2 / 4'&&!(await barsOn()));
+  await tapEl('#pmNum');await swipe(250);
+  ok('a swipe while it shows turns the page, and the slider follows',(await at('3 / 4'))&&(await sval())===3);
+  await page.keyboard.press('Escape');
   await home();await openBook('Long Pages');if(await barsOn()) await tapAt(.5);
-  await tapEl('#pmNum');await page.keyboard.type('7');
-  ok('12 pages: a "7" opens page 7 at once',(await at('7 / 12'))&&await closed());
-  await tapEl('#pmNum');await page.keyboard.type('12');
-  ok('"12" opens page 12 once its second digit is in',(await at('12 / 12'))&&await closed());
-  await tapEl('#pmNum');await page.keyboard.type('1');await sleep(500);
-  ok('a "1" could be 10, 11 or 12, so it waits',await asked()&&(await where())==='12 / 12');
-  ok('…then after a pause opens page 1',(await at('1 / 12'))&&await closed());
-  await tapEl('#pmNum');await page.keyboard.type('5');await at('5 / 12');
-  await tapEl('#pmNum');await page.keyboard.type('1');await page.keyboard.press('Enter');
-  ok('Enter opens it straight away',(await until(()=>document.querySelector('#barTitle small').textContent==='1 / 12',null))&&await closed());
-  await tapEl('#pmNum');await page.keyboard.type('00');
-  ok('"00" opens the first page too',(await where())==='1 / 12'&&await closed());
-  await shot('pagebox-414-light');
+  await tapEl('#pmNum');
+  ok('12 pages: the slider runs 1 to 12',(await slid())&&await page.$eval('#pmSlide input',r=>r.max==='12'));
+  await drag(.5);
+  {const w=await where(),n=+w.split(' ')[0];ok(`a drag to the middle lands mid-chapter (${w})`,n>=5&&n<=8&&(await sval())===n);}
+  await shot('pageslider-414-light');
+  await until(()=>document.querySelector('#pmSlide').hidden); // it hides itself after the drag
 
   // ---- screenshots of the mini bar (only when SHOTS_DIR is set): dark, and a landscape phone
   if(shots){
@@ -272,7 +274,9 @@ await t.run(async()=>{
     const sh=n=>page.screenshot({path:join(shots,n)});
     await sh('pager-minibar-414-light.png');
     await home();await openBook('Long Pages');if(await barsOn()) await tapAt(.5);
-    await tapEl('#pmNum');await sh('pager-jump-open-414-light.png');await page.keyboard.type('1');await sh('pager-jump-typed-414-light.png');
+    await tapEl('#pmNum');await sh('pager-slider-414-light.png');
+    await page.emulateMediaFeatures([{name:'prefers-color-scheme',value:'dark'}]);await sleep(300);await sh('pager-slider-414-dark.png');
+    await page.emulateMediaFeatures([{name:'prefers-color-scheme',value:'light'}]);
     await page.keyboard.press('Escape');await home();await openBook('Test Manga · 2');if(await barsOn()) await tapAt(.5);
     await page.emulateMediaFeatures([{name:'prefers-color-scheme',value:'dark'}]);await sleep(300);await sh('pager-minibar-414-dark.png');
     await page.emulateMediaFeatures([{name:'prefers-color-scheme',value:'light'}]);
