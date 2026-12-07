@@ -1,7 +1,7 @@
 // The local-only flow end to end. Usage: node tests/browser/smoke.mjs [repo dir]
 import {readFileSync,readdirSync} from 'node:fs';
 import {join} from 'node:path';
-import {start,waitForFile,enterLocalMode,addQuietEngine,highlightQuietEngine,addFootnoteBook} from './lib.mjs';
+import {start,waitForFile,enterLocalMode,addQuietEngine,highlightQuietEngine,addFootnoteBook,repo} from './lib.mjs';
 
 const t=await start('smoke',8121);
 const {page,ok,vis,text,until}=t;
@@ -53,6 +53,16 @@ await t.run(async()=>{
   await page.reload({waitUntil:'networkidle0'});
   await until(()=>!!navigator.serviceWorker.controller);
   ok('service worker controls the page',await page.evaluate(()=>!!navigator.serviceWorker.controller));
+
+  // the version: Settings names the one the worker serves; a newer worker taking over offers a reload
+  const swv=readFileSync(join(repo,'sw.js'),'utf8').match(/VERSION = '([^']+)'/)[1];
+  await page.click('#setBtn');await page.waitForSelector('#setM:not(.hidden)');
+  ok(`Settings shows the version (${swv})`,await until(()=>document.querySelector('#sVersion').textContent.startsWith('Version '))&&(await text('#sVersion'))==='Version '+swv);
+  ok('no new-version note while nothing newer has come',!(await page.$('#sReload')));
+  await page.evaluate(()=>navigator.serviceWorker.dispatchEvent(new Event('controllerchange')));
+  ok('a newer worker taking over: "A new version is ready" with Reload, in Settings',await until(()=>!!document.querySelector('#sReload'))&&(await text('#sVersion')).includes('A new version is ready'));
+  ok('and in a toast with Reload',await until(()=>document.querySelector('#toast').classList.contains('on')&&/new version/.test(document.querySelector('#toast').textContent)&&!!document.querySelector('#toast button')));
+  await page.keyboard.press('Escape');
   await page.setOfflineMode(true);
   await page.reload({waitUntil:'domcontentloaded'});await page.waitForSelector('#shelf:not(.hidden)',{timeout:10000}).catch(()=>{});
   await until(()=>document.querySelectorAll('.book').length===2);

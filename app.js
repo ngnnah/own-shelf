@@ -4253,10 +4253,42 @@ function persist(){
 addEventListener('pagehide',persist);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden') persist();});
 
+/* ================= version ================= */
+// The running version is the one the worker that served this page holds (VERSION in sw.js), shown at the bottom of
+// Settings. A newer worker taking over (controllerchange, after its install fetched the whole shell) means a new version
+// is downloaded: a note with Reload, in a toast and in Settings. iOS resumes a home-screen app without loading it again,
+// so no update check runs then: the app asks for one itself whenever it comes back into view (at most once a minute).
+let APPV='',NEWV=false;
+function swVersion(w){return new Promise(res=>{
+  if(!w) return res('');
+  const c=new MessageChannel(),t=setTimeout(()=>res(''),2000);
+  c.port1.onmessage=e=>{clearTimeout(t);res(String(e.data||''));};
+  try{w.postMessage('version',[c.port2]);}catch(e){clearTimeout(t);res('');}
+});}
+function showVersion(){
+  const el=$('#sVersion');if(!el) return;
+  el.innerHTML=(APPV?`Version ${esc(APPV)}`:'')+(NEWV?`${APPV?' · ':''}A new version is ready <button type="button" class="btn ghost" id="sReload">Reload</button>`:'');
+  const b=$('#sReload');if(b) b.onclick=()=>location.reload();
+}
+function swSetup(){
+  if(!('serviceWorker' in navigator&&isSecureContext)) return;
+  const sw=navigator.serviceWorker,had=!!sw.controller;
+  sw.register('sw.js').then(reg=>{
+    let last=Date.now();
+    document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&Date.now()-last>60000){last=Date.now();reg.update().catch(()=>{});}});
+  }).catch(()=>{});
+  swVersion(sw.controller).then(v=>{APPV=v;showVersion();});
+  sw.addEventListener('controllerchange',()=>{
+    if(!had||NEWV){if(!had) swVersion(sw.controller).then(v=>{APPV=v;showVersion();});return;} // the first install serves this same version
+    NEWV=true;showVersion();
+    toast('A new version of own-shelf is ready',{label:'Reload',run:()=>location.reload()});toastWait(60000);
+  });
+}
+
 /* ================= boot ================= */
 (async function(){
   readDeepLink();
-  if('serviceWorker' in navigator&&isSecureContext) navigator.serviceWorker.register('sw.js').catch(()=>{});
+  swSetup();
   const local=ls.get('mode',null)==='local';
   if(local) startLocal();
   let fbErr=null;
