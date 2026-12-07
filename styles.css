@@ -451,9 +451,10 @@ figure.fig.sel .zoom{display:grid}
 @media (min-width:1180px){.col.paged{transform:none}}
 
 /* Pages mode (app.js, "Pages mode"): one horizontal scroll-snap strip over the reader, a page per slide, fitted whole on the theme's paper */
-#pager{display:none;position:fixed;inset:0;z-index:20;background:var(--paper);overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;overscroll-behavior:contain;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+#pager{display:none;position:fixed;inset:0;z-index:20;background:var(--paper);overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;overscroll-behavior:none;scrollbar-width:none;-webkit-overflow-scrolling:touch}
 #pager::-webkit-scrollbar{display:none}
 body.pgon #pager{display:flex}
+html:has(body.pgon),body.pgon{overscroll-behavior:none} /* no pull-to-refresh or swipe-back from the edge while a page is read */
 body.pgon #reader,body.pgon #rail,body.pgon #bar #hbar,body.pgon #bFind,body.pgon #bFocus,body.pgon #bSize,body.pgon #bListen{display:none!important}
 #pager.zoomed{overflow-x:hidden} /* pinch-zoomed in: a swipe pans the page, it doesn't turn it */
 #pager .pgs{flex:0 0 100%;width:100%;height:100%;box-sizing:border-box;scroll-snap-align:start;scroll-snap-stop:always;position:relative;direction:ltr;display:grid;place-items:center;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}

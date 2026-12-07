@@ -45,6 +45,7 @@ const saved=async(id,f)=>{for(let i=0;i<60;i++){const s=await stateOf(page,id);i
 await t.run(async()=>{
   await page.setViewport({width:414,height:896,deviceScaleFactor:2,isMobile:true,hasTouch:true});
   await page.emulateMediaFeatures([{name:'prefers-color-scheme',value:'light'}]);
+  if(process.env.THROTTLE) await page.emulateCPUThrottling(+process.env.THROTTLE);
   await enterLocalMode(t,must);
   await page.click('#setBtn');await page.waitForSelector('#setM:not(.hidden)');
   await (await page.$('#restoreFile')).uploadFile(join(t.tmp,'pager.json'));
@@ -107,11 +108,12 @@ await t.run(async()=>{
   await cdp.send('Emulation.setPageScaleFactor',{pageScaleFactor:2});
   ok('zoomed in: the strip stops turning',await until(()=>document.querySelector('#pager').classList.contains('zoomed')));
   await swipe(250);await sleep(400);
-  ok('a swipe while zoomed does not turn the page',(await where())==='2 / 4');
+  ok('a swipe while zoomed does not turn the page, and does not leave the book',(await where())==='2 / 4'&&/book=/.test(await page.evaluate(()=>location.search)));
   await cdp.send('Emulation.setPageScaleFactor',{pageScaleFactor:1});
-  ok('zoomed out: turning again',await until(()=>!document.querySelector('#pager').classList.contains('zoomed')));
+  ok('zoomed out: turning again',await until(()=>!document.querySelector('#pager').classList.contains('zoomed')&&visualViewport.scale===1));
+  await cdp.detach();await sleep(300);
   await swipe(250);
-  ok('a swipe turns the page again',await at('3 / 4'));
+  {const good=await at('3 / 4');if(!good) console.log('DIAG',page.url(),await page.evaluate(()=>[history.length,document.body.className,document.querySelector('#barTitle').textContent]).catch(e=>String(e)));ok('a swipe turns the page again',good);}
 
   // ---- progress, finishing, the end page
   ok('progress follows the page (page 3 of 4 → 2/3)',await saved('c2',s=>Math.abs(s.maxP-2/3)<.02&&s.pg===2));
