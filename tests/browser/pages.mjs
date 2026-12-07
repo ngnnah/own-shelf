@@ -45,6 +45,7 @@ const shot=async(label)=>{await t.shot(label);if(shots) await t.page.screenshot(
 await t.run(async()=>{
   await t.page.emulateMediaFeatures([{name:'prefers-color-scheme',value:'light'}]); // the Mac running this may be in dark mode
   await enterLocalMode(t,must);
+  await t.page.evaluate(()=>localStorage.setItem('upwind:pgmode','"scroll"')); // this file tests Scroll mode (pager.mjs tests Pages mode)
   ok('the page allows pinch zoom: no maximum-scale or user-scalable=no',!/maximum-scale|user-scalable\s*=\s*(no|0)/.test(await metaOf(t.page)));
 
   // local mode: the library is this device's IndexedDB, so no clearing offered
