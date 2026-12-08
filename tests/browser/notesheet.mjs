@@ -8,7 +8,7 @@
 // and a long note scrolled to its start stays there as the visible area moves; with the keyboard down, Safari's
 // toolbar changing the page's height; a long note opened on a fresh page shows its end. Then a tap outside (the text, the bar, the scrim; on a phone the top strip) saves the note as Done does, a cleared one going
 // to the Trash with Undo; the note autosaves about 1 s after typing stops and closing it offers "Note saved · Undo"; on a phone the sheet leaves the top 12% as dimmed page, a tap there or on the quoted passage closes it; Escape saves; scrolling, a press that selects text and a drag don't count;
-// opening another note or the word card saves the open note first. The word card the same: a tap outside saves,
+// opening another note or the word card saves the open note first. A finger dragging the page while the note field (or the word card's meaning) has the focus drops the keyboard and leaves the sheet open with its text; a tap on the field brings it back; a drag inside the field, and the app's own scrolling, don't drop it. The word card the same: a tap outside saves,
 // Cancel drops, Escape saves. With a mouse, the note box still floats by the passage.
 // Dictionaries are mocked (none has the word). Usage: node tests/browser/notesheet.mjs [repo dir]
 // Screenshots (both sizes with a short and a long note above the keyboard, light and dark) go to tests/browser/out/notesheet/.
@@ -212,6 +212,51 @@ await t.run(async()=>{
     await iosKeyboard(460,844-460);s=await sheet();
     ok('and still does once the keyboard is up and iOS has panned to it',s.end&&s.inside&&s.buttons&&s.above<=24);
     await iosKeyboard(null);await tap('#noteSave');await hidden('#noteBox');
+  }
+
+  /* ---------- 1c. a finger scrolling the page drops the keyboard; the sheet stays ---------- */
+  // Messages' way: a drag that starts on the page (not in the sheet) while the field has the focus blurs it, so the
+  // keyboard goes and nothing sinks behind it; the sheet stays open with its text, a tap on the field brings the
+  // keyboard back. A drag inside a long note's field scrolls the note and keeps the focus; the app's own scrolling
+  // (the caret into view as the keyboard opens, iOS panning the visible area) never drops it.
+  {
+    const active=()=>page.evaluate(()=>document.activeElement&&document.activeElement.id);
+    const dragIn=async sel=>{const c=await page.$eval(sel,e=>{const r=e.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};});
+      await page.touchscreen.touchStart(c.x,c.y);for(let i=1;i<=6;i++) await page.touchscreen.touchMove(c.x,c.y-i*20);await page.touchscreen.touchEnd();await sleep(100);};
+    const stripDrag=async(dy=-150)=>{const y=await page.evaluate(()=>Math.round(innerHeight*.11));
+      await page.touchscreen.touchStart(195,y);for(let i=1;i<=6;i++) await page.touchscreen.touchMove(195,y+i*dy/6);await page.touchscreen.touchEnd();await sleep(100);};
+    await openNote('mark','ledger');await clearNote();await typeAtEnd('\n'+LONG);
+    await iosKeyboard(460,844-460);await sleep(300);
+    ok('the app’s own scrolling as the keyboard opens leaves the note field focused',(await active())==='noteTa');
+    await iosScroll(-150);await iosScroll(300);await page.evaluate(()=>scrollBy(0,-40));await sleep(100);
+    ok('and so do the visible area panning and a scroll by the app itself',(await active())==='noteTa');
+    await page.$eval('#noteTa',e=>{e.scrollTop=0;});await dragIn('#noteTa');
+    ok('a drag inside a long note’s field keeps the focus',(await active())==='noteTa'&&await vis('#noteBox'));
+    const before=await noteText();
+    await stripDrag();
+    ok('a finger dragging the page with the keyboard up blurs the field',(await active())!=='noteTa');
+    ok('the sheet stays open with its text',await vis('#noteBox')&&(await noteText())===before);
+    await iosKeyboard(null);await sleep(50);let s=await sheet();
+    ok('the keyboard gone, the sheet is in view with Done on it',s.inside&&s.buttons);
+    await tap('#noteTa');
+    ok('a tap on the field focuses it again',(await active())==='noteTa'&&await vis('#noteBox'));
+    await iosKeyboard(460,844-460);await typeAtEnd(' Again.');
+    ok('and typing goes on where it left off',(await noteText()).endsWith('Again.'));
+    await stripDrag(150);
+    ok('a drag toward the start of the text does the same',(await active())!=='noteTa'&&await vis('#noteBox'));
+    await iosKeyboard(null);await tap('#noteSave');
+    ok('Done still saves after the keyboard dropped',await hidden('#noteBox')&&await noteIs('ledger',before+' Again.'));
+    await quiet();
+    // the word card's meaning behaves the same
+    await select(P2,'obdurate');await tap('#tool [data-a="word"]');await shown('#wordBox');
+    await page.focus('#wbDef');await page.keyboard.sendCharacter(' Kept.');
+    await dragIn('#wbDef');
+    ok('word card: a drag inside the meaning keeps the focus',(await active())==='wbDef');
+    await stripDrag();
+    ok('word card: a drag on the page blurs the meaning, the card stays open with its text',(await active())!=='wbDef'&&await vis('#wordBox')&&await page.$eval('#wbDef',e=>e.value.endsWith('Kept.')));
+    await tap('#wbDef');
+    ok('word card: a tap on the meaning focuses it again',(await active())==='wbDef');
+    await tap('#wbClose');await hidden('#wordBox');await quiet();
   }
 
   // the sheet: the passage quoted at the top, the editor under it, the bar (B I U, Done) at the bottom, the page showing above

@@ -475,11 +475,17 @@ export async function exportShelf(db, metas, shelves, studyLog, bookplates) {
 // (so a starting shelf deleted in the backup stays deleted). → res.shelves when the stored list changed.
 // The backup's study log joins this one (mergeLog: per day, the larger counts). → res.studyLog when it changed.
 // All of them land in settings:app in one write.
-export async function importShelf(db, data, existing, metaFor, shelves = []) {
+// opts.res: the result object to fill, so a caller still has what was restored when this throws. opts.onProgress({phase,
+// i, n, title}) is awaited before each book ('books': i of n valid books, 0-based, its title) and before the notes
+// ('notes': words, entries); a caller that wants the page to paint returns a promise.
+export async function importShelf(db, data, existing, metaFor, shelves = [], opts = {}) {
   if (!data || data.app !== 'upwind' || !Array.isArray(data.books)) throw new Error('not_backup');
   if (data.version > 1) throw new Error('newer_version');
   const have = new Set(existing.map(m => m.id));
-  const res = { added: 0, merged: 0, highlights: 0, bookmarks: 0, metas: [], words: 0, entries: 0 };
+  const res = Object.assign(opts.res || {}, { added: 0, merged: 0, highlights: 0, bookmarks: 0, metas: [], words: 0, entries: 0 });
+  const say = opts.onProgress || (() => {});
+  const valid = data.books.filter(b => { const id = b && b.doc && (b.doc.id || (b.meta && b.meta.id)); return id && Array.isArray(b.doc.blocks); });
+  res.total = valid.length; let seen = 0;
   if (Array.isArray(data.shelves) || data.studyLog || Array.isArray(data.bookplates)) {
     const set = (await db.get('settings:app')) || {}, mine = Array.isArray(set.shelves);
     let plateList = null;
@@ -503,6 +509,7 @@ export async function importShelf(db, data, existing, metaFor, shelves = []) {
   for (const b of data.books) {
     const id = b && b.doc && (b.doc.id || (b.meta && b.meta.id));
     if (!id || !Array.isArray(b.doc.blocks)) continue;
+    res.at = b.doc.title || ''; res.seen = ++seen; await say({ phase: 'books', i: seen - 1, n: valid.length, title: res.at });
     if (!have.has(id)) {
       // Not on the shelf. A book in the Trash (only its shelf entry is gone) keeps its stored content and state, which
       // may be newer than the backup's, and gains the backup's highlights missing by id; its content isn't written again.
@@ -539,6 +546,7 @@ export async function importShelf(db, data, existing, metaFor, shelves = []) {
     const meta = metaFor(doc, state); await db.put('meta:' + id, meta);
     res.metas.push(meta); res.merged++; res.highlights += extra.length; res.bookmarks += moreBm.length;
   }
+  res.at = null; await say({ phase: 'notes', i: valid.length, n: valid.length });
   // words: add missing ones; for words already saved, add examples they don't have (same book, block and place), a
   // missing meaning, and missing synonyms, antonyms and dictionary examples (mergeExtras); the rest stays.
   // Fact cards (kind 'fact', no term) are stored with the words: added when missing, else left alone.

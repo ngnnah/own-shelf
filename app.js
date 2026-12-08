@@ -1,4 +1,4 @@
-// own-shelf app (formerly Upwind). Ported from legacy/app-script.js; all data goes through the store.js adapters.
+// own-shelf app (formerly Upwind). Started as a Claude artifact (Upwind); all data goes through the store.js adapters.
 import {MARKS_VERSION,makeLocal,makeCloud,clearDeviceCopy,exportShelf,importShelf,BOOKPLATE_MAX,PLATE_BYTES,validPlates,plateRefs,movePlates} from './store.js';
 import {firebaseConfig,WORKER_URL} from './config.js';
 import {wordId,normTerm,termKey,sentenceAround,isDue,schedule,nextLabel,dayStart,progress,dueByDay,LOG_DAYS,logReview,newOn,pruneLog,reviewsByDay,streak,cloze,datamuseUrl,parseDatamuse,wiktionaryUrl,parseWiktionary,baseForms,isFact,factId,factCloze,wordsIn,snapWords,
@@ -271,7 +271,7 @@ function show(view){
   $('#study').classList.toggle('hidden',view!=='study');
   ['#bar','#rail','#reader'].forEach(s=>$(s).classList.toggle('hidden',view!=='reader'));
   if(view!=='reader') document.body.classList.remove('pgon','pgbars'); // the pager belongs to the reader
-  hideTool();closeDrawers();lsStop(); // leaving the reader, opening another book or signing out stops Listen
+  hideTool();closeDrawers();
   if(view!=='shelf'){endPick();binMenuClose();} // select mode and the bin's menu end with the shelf
 }
 // Addresses: the root for the shelf, ?shelf=<id> for one shelf alone, ?book=<id> while reading (ids are base-36 or
@@ -1610,7 +1610,9 @@ $('#scrim').onclick=closeDrawers;document.querySelectorAll('[data-close]').forEa
    synced): Pages, below, or Scroll, the vertical strip of full-width pages. The pager (#pager) is one horizontal
    scroll-snap strip, so the browser's own momentum swipe and snap turn the pages; direction:rtl puts page 1 at the
    right (manga), ltr (ls 'pgdir') for comics. Its slides, in reading order: [a start slide if the book has a chapter
-   before it], one slide per page, the end page, [an end slide if a chapter follows]. A swipe onto either outer slide
+   before it], one slide per page, then either the next chapter's slide (when a chapter follows: no end page between chapters,
+   Nhat, 2026-12-08: "Dont need the The end screen between chapters") or the end page (the last chapter of a series, a book
+   on its own: Back to shelf and the series links). A swipe onto either outer slide
    opens that chapter, at its first page going on, at its last going back. Only the pages near the current one hold
    their <img>, so a long chapter's pictures aren't all in memory twice. The chapter beyond opens only once the finger is
    off the strip, so a swipe that pauses on its slide doesn't have the strip rebuilt under it; and for a moment after a
@@ -1627,7 +1629,7 @@ const ICO_RTL='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke
 const ICO_LTR='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M4 12h15M14 6l6 6-6 6"/></svg>';
 const pgMode=()=>ls.get('pgmode','pages')!=='scroll';
 const pgRtl=()=>ls.get('pgdir','rtl')!=='ltr';
-let PGI=0,pgOff=0,pgLeaving=false,pgT=0,pgW=0; // PGI: the page shown, DOC.blocks.length for the end page; pgOff: 1 when a start slide leads
+let PGI=0,pgOff=0,pgLeaving=false,pgT=0,pgW=0; // PGI: the page shown, DOC.blocks.length for the end page (only a book with nothing after it has one); pgOff: 1 when a start slide leads
 let pgTouch=0,pgBuilt=0; // fingers on the strip; when it was last built (performance.now())
 const pgPid=i=>DOC&&DOC.blocks[i]&&DOC.blocks[i].id;
 const pgIdx=pid=>DOC?DOC.blocks.findIndex(b=>b.id===pid):-1;
@@ -1667,9 +1669,9 @@ function pgSync(){ // after buildReader: the pager follows PGON
   const dt=rtl?'Reading right to left (manga). Tap to read left to right':'Reading left to right (comics). Tap to read right to left';$('#bPgDir').title=dt;$('#bPgDir').setAttribute('aria-label',dt);
   pg.innerHTML=(pgOff?`<div class="pgs side" data-side="prev"><span>‹ ${esc(seqTitle(sr.pre,sr.prev.title))}</span></div>`:'')
     +DOC.blocks.map((b,i)=>`<div class="pgs" data-i="${i}" data-pid="${b.id}"></div>`).join('')
-    +`<div class="pgs endp" data-end><h2>The end.</h2><p class="et">${esc(DOC.title)}</p>${sq.top}${sq.end}<p><button class="btn ghost" id="pgShelf">Back to shelf</button></p></div>`
+    +(sr&&sr.next?'':`<div class="pgs endp" data-end><h2>The end.</h2><p class="et">${esc(DOC.title)}</p>${sq.top}${sq.end}<p><button class="btn ghost" id="pgShelf">Back to shelf</button></p></div>`)
     +(sr&&sr.next?`<div class="pgs side" data-side="next"><span>${esc(seqTitle(sr.pre,sr.next.title))} ›</span></div>`:'');
-  $('#pgShelf').onclick=goShelf;
+  if($('#pgShelf')) $('#pgShelf').onclick=goShelf;
   // the mini bar. A fixed element doesn't hand its scroll to the strip, so a swipe that starts on it is read here and turns the page
   pg.insertAdjacentHTML('beforeend',`<div id="pgMini" role="toolbar" aria-label="Reading controls"><button type="button" id="pmShelf" title="Back to your shelf" aria-label="Back to your shelf">${ICO_SHELF}</button><span id="pmNum" role="button" tabindex="0" title="Go to a page" aria-controls="pmSlide" aria-expanded="false"></span><button type="button" id="pmMode" aria-label="Scroll view: all pages in a column" title="Scroll view: all pages in a column">${ICO_SCROLL}</button></div>`);
   pg.insertAdjacentHTML('beforeend',`<div id="pmSlide" hidden><div class="pm-track"><div class="pm-ticks" aria-hidden="true"></div><input type="range" min="1" max="${DOC.blocks.length}" step="1" aria-label="Page"></div></div>`);
@@ -1850,7 +1852,7 @@ function rangeToSegs(range){
   return segs;
 }
 function segText(h){return h.segs.map(s=>blockIndex[s.pid]?blockIndex[s.pid].text.slice(s.s,s.e):'').join('\n\n');}
-function rerender(pids){new Set(pids).forEach(pid=>{if(picIndex[pid]){paintPic(pid);return;}const b=blockIndex[pid];if(!b||b.t==='code')return;document.querySelectorAll(`#col .hp[data-pid="${pid}"]`).forEach(el=>{el.innerHTML=inlineHTML(b);});});if(LS) lsMark(null,null,false);}
+function rerender(pids){new Set(pids).forEach(pid=>{if(picIndex[pid]){paintPic(pid);return;}const b=blockIndex[pid];if(!b||b.t==='code')return;document.querySelectorAll(`#col .hp[data-pid="${pid}"]`).forEach(el=>{el.innerHTML=inlineHTML(b);});});}
 // a picture's figure keeps its image (no reload, no flicker): only its classes change
 function paintPic(pid){const h=picHl(pid);document.querySelectorAll(`#col figure.fig[data-pid="${pid}"]`).forEach(f=>{f.className='fig'+picCls(h)+(f.classList.contains('sel')?' sel':'');if(h) f.dataset.h=h.id; else delete f.dataset.h;});}
 function commit(){ST.hl=HL;saveState();updateCount();if($('#drawer').classList.contains('open'))renderDrawer();}
@@ -2481,140 +2483,6 @@ async function libOpen(b){
     const i=FIND.hits.findIndex(h=>h.pid===pid&&h.s===s);
     openHit(i>-1?i:Math.max(0,FIND.hits.findIndex(h=>h.pid===pid)));
   });
-}
-
-/* ================= listen: read aloud with the device's voices ================= */
-// The bar's Listen reads the open text aloud (speechSynthesis; no voice set, so the system's default speaks) from the
-// selection, else the first sentence on screen: headings, paragraphs, lists and quotes in order, code skipped, the
-// Notes only when started there. One short utterance at a time (speechChunks in parse.js: long ones stall or get cut
-// off), the next spoken on the last one's end, the current one kept in LS.u so iOS fires its events. Listen → Pause →
-// Resume. Pause cancels (pause() and resume() are unreliable); Resume says that sentence again, or starts from the
-// screen if it has left it, or from a selection. The sentence and the word being read are CSS Custom Highlights, so
-// the text's DOM (which highlight offsets depend on) never changes; without the API the block gets a class. The page
-// follows unless you scrolled in the last 4 s, a note or word card is open or text is selected. show() stops it.
-// Listening counts as reading for finishing a book: each sentence and word marks you active (markActive).
-const TTS=window.speechSynthesis&&window.SpeechSynthesisUtterance?window.speechSynthesis:null;
-const HLAPI=!!(window.Highlight&&window.CSS&&CSS.highlights);
-const LS_UI={
-  '':['Listen','Listen: read aloud from here','<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4.5 4.5 0 010 6M18.5 6.5a8 8 0 010 11"/>'],
-  on:['Pause','Pause reading aloud','<path d="M8 5.5v13M16 5.5v13" stroke-width="2.8"/>'],
-  paused:['Resume','Resume reading aloud','<path d="M7.5 5.5l11 6.5-11 6.5z" fill="currentColor"/>']};
-let LS=null; // {pids: blocks to read, bi, cs: the block's pieces [[s,e]], ci, u: the utterance speaking, on, heard, quiet, userAt, ownAt}
-function lsBtn(){
-  const b=$('#bListen'),st=!LS?'':LS.on?'on':'paused',[label,title,icon]=LS_UI[st];
-  b.dataset.ls=st;b.title=title;b.setAttribute('aria-label',label);
-  b.innerHTML=`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icon}</svg><span class="lbl">${label}</span>`;
-}
-const lsEl=pid=>[...document.querySelectorAll(`#col .hp[data-pid="${pid}"]`)].find(x=>!x.closest('.fn-card'));
-function lsRange(el,s,e){const r=document.createRange();r.setStart(...textPoint(el,s));r.setEnd(...textPoint(el,e,true));return r;}
-const lsReadable=pid=>{const b=blockIndex[pid];return !!b&&b.t!=='code'&&!!(b.text||'').trim();};
-// the blocks to read from pid on, in reading order (the Notes only when starting in them)
-function lsBlocks(pid){
-  const all=Object.keys(order).sort((x,y)=>order[x]-order[y]),i=all.indexOf(pid),notes=secOf[pid]===-1;
-  return i<0?[]:all.slice(i).filter(p=>lsReadable(p)&&(notes||secOf[p]!==-1));
-}
-const barBottom=()=>$('#bar').getBoundingClientRect().bottom;
-// Where Listen starts: the selection's start (the toolbar's, if a tap has just cleared it), else the first sentence
-// whose top is on screen. {pid, from} or null.
-function lsSelPoint(){
-  const sel=getSelection();let segs=null;
-  if(sel.rangeCount&&!sel.isCollapsed&&$('#col').contains(sel.getRangeAt(0).commonAncestorContainer)) segs=rangeToSegs(sel.getRangeAt(0));
-  const g=(segs&&segs[0])||(pendingSegs&&pendingSegs[0]);return g?{pid:g.pid,from:g.s}:null;
-}
-function lsScreenPoint(){
-  const top=barBottom();
-  for(const el of document.querySelectorAll('#col .hp[data-pid]')){
-    if(el.closest('.fn-card')) continue;const r=el.getBoundingClientRect();if(r.bottom<=top+4) continue;if(r.top>=innerHeight) break;
-    const pid=el.dataset.pid;if(!lsReadable(pid)) continue;
-    const cs=speechChunks(blockIndex[pid].text),box=c=>lsRange(el,c[0],c[1]).getBoundingClientRect();
-    const c=cs.find(c=>box(c).top>=top-2)||cs.find(c=>box(c).bottom>top+4);
-    if(c) return {pid,from:c[0]};
-  }
-  return null;
-}
-// the current block's pieces from offset `from` (moved to the start of its word)
-function lsLoad(from=0){
-  const t=blockIndex[LS.pids[LS.bi]].text;
-  while(from<t.length&&/\s/.test(t[from])) from++;while(from>0&&/\S/.test(t[from-1])) from--;
-  LS.cs=speechChunks(t).filter(c=>c[1]>from).map(c=>[Math.max(c[0],from),c[1]]);LS.ci=0;
-}
-function lsStart(p){
-  const pids=p&&lsBlocks(p.pid);
-  if(!pids||!pids.length){toast('Nothing to read aloud from here');return;}
-  if(TTS.speaking||TTS.pending) TTS.cancel();
-  LS={pids,bi:0,cs:[],ci:0,u:null,on:true,heard:false,quiet:0,userAt:0,ownAt:0};
-  lsLoad(p.pid===pids[0]?p.from:0);lsSpeak();
-}
-function lsSpeak(){
-  while(LS.ci>=LS.cs.length){if(++LS.bi>=LS.pids.length){lsStop();toast('Finished reading aloud');return;}lsLoad();}
-  const [s,e]=LS.cs[LS.ci],text=blockIndex[LS.pids[LS.bi]].text.slice(s,e),u=new SpeechSynthesisUtterance(text);
-  u.rate=prefs.rate||1;LS.u=u;LS.on=true;LS.heard=false;LS.quiet=0;
-  u.onstart=()=>{if(LS&&LS.u===u){LS.heard=true;markActive();}};
-  u.onboundary=ev=>{if(!LS||LS.u!==u||(ev.name&&ev.name!=='word')) return;LS.heard=true;markActive();const [a,b]=speechWord(text,ev.charIndex,ev.charLength);lsMark(s+a,s+b);};
-  u.onend=()=>{if(!LS||LS.u!==u) return;LS.ci++;lsSpeak();};
-  // our own cancel() clears LS.u first, so an error here came from outside (a call, another app's audio, no voice)
-  u.onerror=ev=>{if(!LS||LS.u!==u) return;lsPause();toast(/interrupted|canceled/.test(ev.error)?'Reading aloud paused':'Couldn’t read this aloud'+(ev.error?` (${ev.error})`:''));};
-  lsMark();lsBtn();TTS.speak(u);
-}
-// follow false: just redraw, as after rerender() replaced the block's contents (and the ranges in the marks with them)
-function lsMark(ws,we,follow=true){
-  if(!LS) return;const el=lsEl(LS.pids[LS.bi]);if(!el) return;const [s,e]=LS.cs[LS.ci];
-  document.querySelectorAll('#col .ls-block').forEach(x=>{if(x!==el) x.classList.remove('ls-block','ls-whole');});
-  el.classList.add('ls-block');
-  const r=lsRange(el,s,e),w=ws!=null&&we>ws?lsRange(el,ws,we):null;
-  if(HLAPI){
-    const h=new Highlight(r);h.priority=-2;CSS.highlights.set('listen',h);
-    if(w){const x=new Highlight(w);x.priority=-1;CSS.highlights.set('listen-word',x);}else CSS.highlights.delete('listen-word');
-  }else el.classList.add('ls-whole');
-  if(follow) lsFollow(w||r);
-}
-function lsUnmark(){if(HLAPI){CSS.highlights.delete('listen');CSS.highlights.delete('listen-word');}document.querySelectorAll('#col .ls-block').forEach(x=>x.classList.remove('ls-block','ls-whole'));}
-// Keep what's being read in view: when it leaves the area under the bar, scroll it to a quarter of the way down.
-function lsFollow(r){
-  const now=Date.now();
-  if(now-LS.userAt<4000||now-LS.ownAt<800||!getSelection().isCollapsed||noteTarget||CARD) return;
-  const b=r.getBoundingClientRect(),top=barBottom(),bot=innerHeight;
-  if(!b.height||(b.top>=top+4&&b.bottom<=bot-8)) return;
-  LS.ownAt=now;
-  scrollTo({top:Math.max(0,scrollY+b.top-top-(bot-top)*.25),behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
-}
-function lsPause(){if(!LS) return;LS.on=false;LS.u=null;TTS.cancel();if(HLAPI) CSS.highlights.delete('listen-word');lsBtn();}
-// A paused Listen was cancelled when it paused: cancelling again just before the next speak() can cost that utterance
-// its events in WebKit (bug 238189), so only speech still going is cancelled.
-function lsStop(){if(!LS) return;const on=LS.on;LS=null;if(on||TTS.speaking||TTS.pending) TTS.cancel();lsUnmark();lsBtn();}
-// is the paused sentence still on screen?
-function lsShown(){
-  const el=LS&&lsEl(LS.pids[LS.bi]),c=LS&&LS.cs[LS.ci];if(!el||!c) return false;
-  const b=lsRange(el,c[0],c[1]).getBoundingClientRect();return b.bottom>barBottom()&&b.top<innerHeight;
-}
-if(TTS){
-  $('#bListen').classList.remove('hidden');$('#sListen').classList.remove('hidden');lsBtn();
-  $('#bListen').addEventListener('mousedown',e=>e.preventDefault()); // keeps a selection to start from
-  $('#bListen').onclick=()=>{
-    if(!DOC) return;
-    if(LS&&LS.on){lsPause();return;}
-    const p=lsSelPoint();
-    if(p){getSelection().removeAllRanges();hideTool();}
-    if(LS&&!p&&lsShown()){lsSpeak();return;}
-    const q=p||lsScreenPoint();lsStop();lsStart(q);
-  };
-  // a scroll of yours (not the follow's own) pauses following for 4 s
-  const mine=()=>{if(LS) LS.userAt=Date.now();};
-  addEventListener('wheel',mine,{passive:true});addEventListener('touchmove',mine,{passive:true});
-  addEventListener('scroll',()=>{if(LS&&Date.now()-LS.ownAt>1200) LS.userAt=Date.now();},{passive:true});
-  // Safari doesn't always fire an utterance's end: checked every 2 s, speech gone quiet after it started counts as
-  // ended; one that never started pauses. iOS stops speech when the phone locks or the app goes to the background:
-  // coming back finds it paused at that sentence.
-  setInterval(()=>{
-    if(!LS||!LS.on||!LS.u||document.visibilityState!=='visible'||TTS.speaking||TTS.pending){if(LS) LS.quiet=0;return;}
-    if(++LS.quiet<2) return;
-    if(LS.heard){LS.ci++;lsSpeak();}else{lsPause();toast('Reading aloud stopped · tap Resume');}
-  },2000);
-  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&LS&&LS.on&&!TTS.speaking&&!TTS.pending) lsPause();});
-  addEventListener('pagehide',lsStop);
-  // the speed, per device (Settings)
-  const rates=()=>document.querySelectorAll('#sRate [data-r]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.r===(prefs.rate||1)));
-  rates();$('#sRate').onclick=e=>{const b=e.target.closest('[data-r]');if(!b) return;prefs.rate=+b.dataset.r;savePrefs();rates();};
 }
 
 /* ================= link import ================= */
@@ -3287,7 +3155,7 @@ function extraHTML(w,k){
     return `<div class="w-add" data-x="add">${miss.length?'<span class="w-addl">Add</span>':''}${miss.map(k=>`<button class="w-addb" data-add="${k}">${k==='dex'?'Example':XL[k]}</button>`).join('')}</div>`;
   }
   const v=w[k]||[],val=k==='dex'?v.map(x=>markWord(x)+(x.cite?`<span class="wx-cite"> — ${esc(x.cite)}</span>`:'')).join('\n'):esc(v.join(', '));
-  return `<section class="wx${v.length?'':' hidden'}" data-x="${k}"><h4 class="w-lbl">${XL[k]}</h4><p class="wx-f" data-k="${k}" contenteditable="plaintext-only" role="textbox" aria-label="${XL[k]} of ${esc(w.term)}"${k==='dex'?' aria-multiline="true" data-ph="One a line"':' data-ph="Separate them with commas"'}>${val}</p></section>`;
+  return `<section class="wx${v.length?'':' hidden'}" data-x="${k}"><h3 class="w-lbl">${XL[k]}</h3><p class="wx-f" data-k="${k}" contenteditable="plaintext-only" role="textbox" aria-label="${XL[k]} of ${esc(w.term)}"${k==='dex'?' aria-multiline="true" data-ph="One a line"':' data-ph="Separate them with commas"'}>${val}</p></section>`;
 }
 // Redraws a card's extras where it shows (the word card, the Words tab), except a field being edited; `only` some.
 function showExtras(w,only){
@@ -3410,6 +3278,19 @@ document.addEventListener('pointerup',e=>{
   const o=outTap,s=getSelection();outTap=null;
   if(o&&e.pointerId===o.id&&!far(e,o)&&(s.isCollapsed||inCards(s.anchorNode))){clearTimeout(tapped);tapped=setTimeout(saveCards,400);}
 },true);
+// A finger that starts scrolling the page while a sheet's field has the focus drops the keyboard, as in Messages: the
+// sheet stays open with its text, and a tap on the field brings the keyboard back. On an iPhone the visible area slides
+// inside the page before the page moves, so a sheet pinned to the page sinks behind the keyboard (Save with it) until
+// iOS reports the move; the keyboard gone, there is nothing to sink behind. A touch that starts inside a sheet (a long
+// note scrolling in its field, the word card's body) is not the page's, and the app's own scrolling (keeping the caret
+// in view, the visible area moving as the keyboard opens) makes no touchmove, so neither drops it.
+let padTouch=null;
+const sheetField=()=>{const a=document.activeElement;return a&&a.matches('textarea,input,[contenteditable]')&&a.closest('.sheet:not(.hidden)')?a:null;};
+addEventListener('touchstart',e=>{const t=e.touches[0];
+  padTouch=e.touches.length===1&&sheetField()&&!e.target.closest('#noteBox,#wordBox,#entryBox')?{x:t.clientX,y:t.clientY}:null;},{capture:true,passive:true});
+addEventListener('touchmove',e=>{const t=e.touches[0],f=padTouch&&sheetField();
+  if(f&&Math.hypot(t.clientX-padTouch.x,t.clientY-padTouch.y)>8){padTouch=null;f.blur();}},{capture:true,passive:true});
+addEventListener('touchend',()=>{padTouch=null;},{capture:true,passive:true});addEventListener('touchcancel',()=>{padTouch=null;},{capture:true,passive:true});
 addEventListener('click',()=>{if(tapped) saveCards();}); // on window, after the click's own handlers (opening a card saves too)
 // Tapping a saved word in the text opens its card. Capture: a word inside a highlight opens its card, not the toolbar.
 $('#col').addEventListener('click',e=>{
@@ -3509,7 +3390,7 @@ const wordHTML=w=>{
   const xs=w.examples||[];
   return `<article class="wcard" data-id="${esc(w.id)}"><div class="w-head"><h3 class="w-term">${esc(w.term)}</h3><span class="w-pos">${esc(w.pos||'')}</span><button class="w-del" data-a="del" aria-label="Delete “${esc(w.term)}”">Delete</button></div>`+
     `<p class="w-def" contenteditable="plaintext-only" role="textbox" aria-label="Meaning of ${esc(w.term)}" data-ph="${esc(defPh(w))}">${esc(w.def||'')}</p><p class="w-src">${esc(srcText(w))}</p>`+
-    ['dex','syn','ant'].map(k=>extraHTML(w,k)).join('')+(xs.length?'<h4 class="w-lbl">From your reading</h4>':'')+
+    ['dex','syn','ant'].map(k=>extraHTML(w,k)).join('')+(xs.length?'<h3 class="w-lbl">From your reading</h3>':'')+
     xs.map(x=>`<button class="w-ex" data-book="${esc(x.bookId)}" data-pid="${esc(x.pid)}" data-ws="${x.ws}"><span class="w-q">${exampleHTML(x)}</span><span class="w-bk">${esc(wordBook(x))}</span></button>`).join('')+extraHTML(w,'add')+'</article>';
 };
 // Older words look up their synonyms, antonyms and examples once they're on screen (see enrich).
@@ -3824,31 +3705,87 @@ $('#backupBtn').onclick=async e=>{
   finally{b.disabled=false;b.textContent=label;}
 };
 $('#restoreBtn').onclick=()=>$('#restoreFile').click();
+// Restoring: one file at a time. Files picked while one runs wait their turn (RS.q), and the line names the next one. The page
+// stays usable (the work is awaited in small steps, the dialog may be closed meanwhile): #rsLine in Settings and, while Settings
+// is closed, the same text in the toast say what it is doing. Where the time goes: reading and parsing the file (one
+// synchronous JSON.parse, which nothing can animate), then each book's text and state written here (awaited, book by book), and
+// in the cloud the same writes only queued (never awaited, as everywhere), so the upload runs on after the loop: the last phase.
+const RS={q:[],busy:false,t:0,last:''};
+const clip=(t,k=40)=>t.length>k?t.slice(0,k-1).trimEnd()+'…':t;
+function rsShow(txt,frac){
+  const nx=RS.q.length?` · next: ${clip(RS.q[0].name,28)}${RS.q.length>1?` and ${RS.q.length-1} more`:''}`:'';
+  RS.last=txt;$('#rsLine').classList.remove('hidden');$('#rsTxt').textContent=txt+nx;
+  const bar=$('#rsBar');bar.classList.toggle('hidden',frac==null);if(frac!=null) bar.firstChild.style.width=Math.round(frac*100)+'%';
+  if($('#setM').classList.contains('hidden')){toast(txt+nx);toastWait(8000);} // dialog closed: the same line in the toast
+}
+const rsPaint=()=>new Promise(r=>setTimeout(r,0));
 $('#restoreFile').onchange=async e=>{
-  const f=e.target.files[0];e.target.value='';if(!f) return;
+  const fs=[...e.target.files];e.target.value='';if(!fs.length) return;
   $('#setErr').classList.add('hidden');
-  let data;try{data=JSON.parse(await f.text());}catch(err){setErr('That file isn’t an own-shelf backup.');return;}
-  try{
-    const had=new Set(shelves().map(s=>s.id)),r=await importShelf(DB,data,META,metaFor,shelves());if(r.shelves) SETTINGS={...SETTINGS,shelves:r.shelves};if(r.studyLog) SETTINGS={...SETTINGS,studyLog:r.studyLog};const nPl=r.bookplates?r.bookplates.length-plates().length:0;if(r.bookplates){r.bookplates.forEach(p=>{if(p.src) PLATE_SRC.set(p.id,p.src);});SETTINGS={...SETTINGS,bookplates:plateRefs(r.bookplates)};untrashPlates();}
-    const newShelves=r.shelves?r.shelves.filter(s=>!had.has(s.id)).length:0;
-    r.metas.forEach(m=>{META=META.filter(x=>x.id!==m.id).concat(m);untrashBook(m.id);});if(r.shelves) untrashShelves();
-    cpStale=true;
-    closeModal('#setM');renderShelf();
-    const n=(k,one,many=one+'s')=>`${k} ${k===1?one:many}`,parts=[];
-    if(r.added) parts.push(n(r.added,'book')); // a merge into books already here adds none
-    if(r.highlights) parts.push(n(r.highlights,'highlight'));
-    if(r.bookmarks) parts.push(n(r.bookmarks,'bookmark'));
-    if(r.words) parts.push(n(r.words,'word'));
-    if(r.entries) parts.push(n(r.entries,'entry','entries'));
-    if(newShelves) parts.push(n(newShelves,'shelf','shelves')); // one deleted since the backup is back on the list
-    if(nPl) parts.push(n(nPl,'bookplate'));
-    toast(parts.length?`Restored ${parts.length>1?parts.slice(0,-1).join(', ')+' and '+parts.at(-1):parts[0]}`:'Everything in that backup is already here');
-    if(r.entries&&prefs.nbTab==='cp'&&!$('#notebook').classList.contains('hidden')) openCommonplace();
-  }catch(err){
-    console.error(err);
-    setErr(err.message==='not_backup'?'That file isn’t an own-shelf backup.':err.message==='newer_version'?'That backup comes from a newer version of own-shelf.':'The restore stopped partway. Run it again; books already restored are skipped.');
+  const wait=RS.busy;RS.q.push(...fs);
+  if(wait){rsShow(RS.last||'Restoring…',$('#rsBar').classList.contains('hidden')?null:parseFloat($('#rsBar').firstChild.style.width)/100);return;}
+  RS.busy=true;const run={files:0,added:0,here:0,failed:0};
+  try{while(RS.q.length){const f=RS.q.shift();run.files++;if(!await restoreOne(f,run)){run.failed++;break;}}}
+  finally{
+    const left=RS.q.length;RS.q=[];RS.busy=false;
+    if(run.files>1||left){
+      const m=`${run.files-run.failed} of ${run.files+left} files restored: ${plural(run.added,'book')} added, ${run.here} already here`+(run.failed?', 1 stopped':'')+(left?`, ${left} not started`:'');
+      $('#rsTxt').textContent=m;$('#rsBar').classList.add('hidden');toast(m);
+    }
+  }
+  if(run.added&&DB.kind==='cloud'&&fb&&navigator.onLine!==false){ // queued writes: the books are here already, the upload goes on
+    const keep=$('#rsTxt').textContent;rsShow('Uploading to your account…',null);
+    try{await DB.flush();await Promise.race([fb.F.waitForPendingWrites(fb.db),new Promise(r=>addEventListener('offline',r,{once:true}))]);}catch(err){console.warn('Restore upload',err);}
+    if(!RS.busy){$('#rsTxt').textContent=keep;if($('#setM').classList.contains('hidden')) toastOff();}
   }
 };
+// → true when the file was restored, false when it stopped (the line says why, and what had come in before)
+async function restoreOne(f,run){
+  const name=f.name||'backup',pre=run.files>1?`${name}: `:'';
+  rsShow(`Reading ${clip(name,28)} (${mb(f.size)})…`,null);await rsPaint();
+  let data;try{data=JSON.parse(await f.text());}catch(err){$('#rsLine').classList.add('hidden');setErr(`${pre}That file isn’t an own-shelf backup.`);return false;}
+  const had=new Set(shelves().map(s=>s.id)),r={};
+  const apply=()=>{ // what came in so far, on screen: after a failure too, so the books already restored show on the shelf
+    if(r.shelves) SETTINGS={...SETTINGS,shelves:r.shelves};if(r.studyLog) SETTINGS={...SETTINGS,studyLog:r.studyLog};
+    const nPl=r.bookplates?r.bookplates.length-plates().length:0;if(r.bookplates){r.bookplates.forEach(p=>{if(p.src) PLATE_SRC.set(p.id,p.src);});SETTINGS={...SETTINGS,bookplates:plateRefs(r.bookplates)};untrashPlates();}
+    (r.metas||[]).forEach(m=>{META=META.filter(x=>x.id!==m.id).concat(m);untrashBook(m.id);});if(r.shelves) untrashShelves();
+    cpStale=true;return nPl;
+  };
+  try{
+    await importShelf(DB,data,META,metaFor,shelves(),{res:r,onProgress:async p=>{
+      if(p.phase==='books') rsShow(`${pre}Restoring ${p.i+1} of ${p.n} · ${clip(p.title||'Untitled')}`,(p.i+1)/p.n);
+      else rsShow(`${pre}Restoring words and notes…`,1);
+      if(performance.now()-RS.t>120){RS.t=performance.now();await rsPaint();} // paint now and then, not per book
+    }});
+    const nPl=apply(),newShelves=r.shelves?r.shelves.filter(s=>!had.has(s.id)).length:0,here=r.total-r.added;
+    run.added+=r.added;run.here+=here;
+    $('#rsTxt').textContent=`${pre}${plural(r.added,'book')} added, ${here} already here`;$('#rsBar').classList.add('hidden');
+    if(!RS.q.length) closeModal('#setM');
+    renderShelf();
+    if(!RS.q.length&&run.files===1){
+      const n=(k,one,many=one+'s')=>`${k} ${k===1?one:many}`,parts=[];
+      if(r.added) parts.push(n(r.added,'book')); // a merge into books already here adds none
+      if(r.highlights) parts.push(n(r.highlights,'highlight'));
+      if(r.bookmarks) parts.push(n(r.bookmarks,'bookmark'));
+      if(r.words) parts.push(n(r.words,'word'));
+      if(r.entries) parts.push(n(r.entries,'entry','entries'));
+      if(newShelves) parts.push(n(newShelves,'shelf','shelves')); // one deleted since the backup is back on the list
+      if(nPl) parts.push(n(nPl,'bookplate'));
+      toast(parts.length?`Restored ${parts.length>1?parts.slice(0,-1).join(', ')+' and '+parts.at(-1):parts[0]}`:'Everything in that backup is already here');
+    }
+    if(r.entries&&prefs.nbTab==='cp'&&!$('#notebook').classList.contains('hidden')) openCommonplace();
+    return true;
+  }catch(err){
+    console.warn('Restore stopped',err);apply();renderShelf();run.added+=r.added||0;
+    const total=r.total||0;
+    $('#rsBar').classList.add('hidden');
+    if(err.message==='not_backup'||err.message==='newer_version'){$('#rsLine').classList.add('hidden');setErr(`${pre}${err.message==='not_backup'?'That file isn’t an own-shelf backup.':'That backup comes from a newer version of own-shelf.'}`);return false;}
+    const m=`${pre}The restore stopped${r.at?` at book ${r.seen} of ${total} (${clip(r.at)})`:' before the books'}. ${plural(r.added||0,'book')} came in first. Run it again: books already restored are skipped.`;
+    $('#rsTxt').textContent=m;setErr(m);
+    if($('#setM').classList.contains('hidden')) toast(m);
+    return false;
+  }
+}
 
 /* ================= bookplates ================= */
 // settings:app's `bookplates` is the list and its order, [{id, added}], at most BOOKPLATE_MAX. Each picture (a JPEG data URL,
