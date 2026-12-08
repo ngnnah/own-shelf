@@ -1,0 +1,179 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "skipped-heading",
+        "value": "*",
+        "files": [
+          "tests/fixtures/split-article.html"
+        ],
+        "createdAt": "2026-12-05T17:24:14.875Z",
+        "reason": "Claude: synthetic link-import test fixture that copies real sites' markup on purpose (e.g. Longevity Edition's callout h4 under the page h1); never rendered as UI"
+      },
+      {
+        "rule": "flat-type-hierarchy",
+        "value": "*",
+        "files": [
+          "tests/fixtures/split-article.html"
+        ],
+        "createdAt": "2026-12-05T17:24:14.915Z",
+        "reason": "Claude: synthetic link-import test fixture that copies real sites' markup on purpose (e.g. Longevity Edition's callout h4 under the page h1); never rendered as UI"
+      },
+      {
+        "rule": "skipped-heading",
+        "value": "*",
+        "files": [
+          "tests/fixtures/callout-boxes.html"
+        ],
+        "createdAt": "2026-12-05T17:24:14.962Z",
+        "reason": "Claude: synthetic link-import test fixture that copies real sites' markup on purpose (e.g. Longevity Edition's callout h4 under the page h1); never rendered as UI"
+      },
+      {
+        "rule": "flat-type-hierarchy",
+        "value": "*",
+        "files": [
+          "tests/fixtures/callout-boxes.html"
+        ],
+        "createdAt": "2026-12-05T17:24:15.014Z",
+        "reason": "Claude: synthetic link-import test fixture that copies real sites' markup on purpose (e.g. Longevity Edition's callout h4 under the page h1); never rendered as UI"
+      },
+      {
+        "rule": "gray-on-color",
+        "value": "*",
+        "files": [
+          "design/juice/long-shelf-1.html"
+        ],
+        "createdAt": "2026-12-07T16:44:05.406Z",
+        "reason": "Claude: a Juice reference page kept as delivered for Nhat's pick (the juice skill: never restyle its page); not shipped; the build is checked in app.js and styles.css"
+      },
+      {
+        "rule": "low-contrast",
+        "value": "*",
+        "files": [
+          "design/juice/long-shelf-1.html"
+        ],
+        "createdAt": "2026-12-07T16:44:05.501Z",
+        "reason": "Claude: a Juice reference page kept as delivered for Nhat's pick (the juice skill: never restyle its page); not shipped; the build is checked in app.js and styles.css"
+      },
+      {
+        "rule": "undersized-ui-text",
+        "value": "*",
+        "files": [
+          "design/juice/long-shelf-1.html"
+        ],
+        "createdAt": "2026-12-07T16:44:05.572Z",
+        "reason": "Claude: a Juice reference page kept as delivered for Nhat's pick (the juice skill: never restyle its page); not shipped; the build is checked in app.js and styles.css"
+      },
+      {
+        "rule": "kicker-above-heading",
+        "value": "*",
+        "files": [
+          "design/juice/long-shelf-1.html"
+        ],
+        "createdAt": "2026-12-07T16:44:05.631Z",
+        "reason": "Claude: a Juice reference page kept as delivered for Nhat's pick (the juice skill: never restyle its page); not shipped; the build is checked in app.js and styles.css"
+      },
+      {
+        "rule": "gray-on-color",
+        "value": "*",
+        "files": [
+          "design/juice/long-shelf-2.html"
+        ],
+        "createdAt": "2026-12-07T16:44:05.679Z",
+        "reason": "Claude: a Juice reference page kept as delivered for Nhat's pick (the juice skill: never restyle its page); not shipped; the build is checked in app.js and styles.css"
+      },
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "design/juice/long-shelf-2.html"
+        ],
+        "createdAt": "2026-12-07T16:44:05.716Z",
+        "reason": "Claude: a Juice reference page kept as delivered for Nhat's pick (the juice skill: never restyle its page); not shipped; the build is checked in app.js and styles.css"
+      },
+      {
+        "rule": "low-contrast",
+        "value": "*",
+        "files": [
+          "design/juice/long-shelf-3.html"
+        ],
+        "createdAt": "2026-12-07T16:44:05.757Z",
+        "reason": "Claude: a Juice reference page kept as delivered for Nhat's pick (the juice skill: never restyle its page); not shipped; the build is checked in app.js and styles.css"
+      },
+      {
+        "rule": "kicker-above-heading",
+        "value": "*",
+        "files": [
+          "design/juice/long-shelf-3.html"
+        ],
+        "createdAt": "2026-12-07T16:44:05.793Z",
+        "reason": "Claude: a Juice reference page kept as delivered for Nhat's pick (the juice skill: never restyle its page); not shipped; the build is checked in app.js and styles.css"
+      },
+      {
+        "rule": "flat-type-hierarchy",
+        "value": "*",
+        "files": [
+          "tests/fixtures/nested-paragraph-wrappers.html"
+        ],
+        "createdAt": "2026-12-07T17:39:45.383Z",
+        "reason": "Claude: synthetic parser test fixture that imitates a third-party page's markup on purpose; not app UI"
+      },
+      {
+        "rule": "low-contrast",
+        "value": "*",
+        "files": [
+          "tests/fixtures/kindle-notebook.html"
+        ],
+        "createdAt": "2026-12-07T17:40:02.689Z",
+        "reason": "Claude: synthetic parser test fixture that imitates a third-party page's markup on purpose; never rendered as UI"
+      },
+      {
+        "rule": "overused-font",
+        "value": "*",
+        "files": [
+          "tests/fixtures/kindle-notebook.html"
+        ],
+        "createdAt": "2026-12-07T17:40:02.724Z",
+        "reason": "Claude: synthetic parser test fixture that imitates a third-party page's markup on purpose; never rendered as UI"
+      },
+      {
+        "rule": "flat-type-hierarchy",
+        "value": "*",
+        "files": [
+          "tests/fixtures/chunked-newsletter-links.html"
+        ],
+        "createdAt": "2026-12-07T17:40:02.758Z",
+        "reason": "Claude: synthetic parser test fixture that imitates a third-party page's markup on purpose; never rendered as UI"
+      },
+      {
+        "rule": "skipped-heading",
+        "value": "*",
+        "files": [
+          "tests/fixtures/chunked-newsletter-links.html"
+        ],
+        "createdAt": "2026-12-07T17:40:02.793Z",
+        "reason": "Claude: synthetic parser test fixture that imitates a third-party page's markup on purpose; never rendered as UI"
+      },
+      {
+        "rule": "flat-type-hierarchy",
+        "value": "*",
+        "files": [
+          "tests/fixtures/chunked-article-intro.html"
+        ],
+        "createdAt": "2026-12-07T17:40:02.835Z",
+        "reason": "Claude: synthetic parser test fixture that imitates a third-party page's markup on purpose; never rendered as UI"
+      },
+      {
+        "rule": "skipped-heading",
+        "value": "*",
+        "files": [
+          "tests/fixtures/chunked-article-intro.html"
+        ],
+        "createdAt": "2026-12-07T17:40:02.874Z",
+        "reason": "Claude: synthetic parser test fixture that imitates a third-party page's markup on purpose; never rendered as UI"
+      }
+    ]
+  }
+}
