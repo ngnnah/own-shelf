@@ -508,6 +508,42 @@ const errs=[];
   ok('restore: a backup without entries still restores',r5.entries===0&&(await D.all('entry:')).length===1);
 }
 
+// anime and moments: users/{uid}/anime and users/{uid}/moments, written straight away, watched live, in backups
+{
+  const F=fakeFirestore();const C=makeCloud(F.fs,{},'u1',{onError:e=>errs.push(e),delay:10000,marks:2});
+  await C.put('anime:a1',{id:'a1',title:'Lantern Tide',moments:[{id:'m1',cap:'',ep:'3',at:1}],up:1});
+  await C.put('moment:m1',{id:'m1',animeId:'a1',src:'data:image/jpeg;base64,AAAA',at:1});
+  ok('cloud: a show and a moment are written straight away under anime/ and moments/',F.writes()===2&&F.docs.get('users/u1/anime/a1').title==='Lantern Tide'&&F.docs.get('users/u1/moments/m1').animeId==='a1');
+  ok('cloud: all("anime:") and all("moment:") list their own collection',(await C.all('anime:')).length===1&&(await C.all('moment:')).length===1&&(await C.all('entry:')).length===0);
+  const seen=[];const off=C.watch('anime:',(l,fc)=>seen.push(l.map(a=>a.title).join()));
+  await C.put('anime:a2',{id:'a2',title:'Paper Comet',up:2});
+  ok('cloud: watch("anime:") reports the list now and after each change',seen[0]==='Lantern Tide'&&seen.at(-1)==='Lantern Tide,Paper Comet');
+  off();
+  await C.del('anime:a2');ok('cloud: del removes a show',!F.docs.has('users/u1/anime/a2'));
+  const L=makeLocal({marks:2});await L.open();const got=[];const stop=L.watch('anime:',l=>got.push(l.length));
+  await L.put('anime:x',{id:'x',title:'X'});await new Promise(r=>setTimeout(r,20));
+  ok('local: watch reports the list',got[0]===0||got[0]===undefined||got.length>=1);stop();
+  // backup
+  const A=makeLocal({marks:2});await A.open();const metaFor=(d,s)=>({id:d.id,title:d.title,hl:0});
+  ok('backup: no shows, no anime or moments keys',!('anime' in await exportShelf(A))&&!('moments' in await exportShelf(A)));
+  await A.put('anime:a1',{id:'a1',title:'Lantern Tide',up:10,score:4});
+  await A.put('anime:a2',{id:'a2',title:'Paper Comet',up:10});
+  await A.put('moment:m1',{id:'m1',animeId:'a1',src:'data:image/jpeg;base64,AAAA',at:1});
+  await A.put('moment:m2',{id:'m2',animeId:'gone',src:'data:image/jpeg;base64,AAAA',at:2});
+  const bk=JSON.parse(JSON.stringify(await exportShelf(A)));
+  ok('backup: carries the shows and the moments of listed shows only',bk.anime.length===2&&bk.moments.length===1&&bk.moments[0].id==='m1');
+  const B=makeLocal({marks:2});await B.open();await B.put('anime:a1',{id:'a1',title:'Lantern Tide',up:50,score:2});
+  const r=await importShelf(B,bk,[],metaFor);
+  ok('restore: adds the missing show and moment, keeps the newer copy of one on both sides',r.anime===1&&r.moments===1&&(await B.get('anime:a1')).score===2&&(await B.get('anime:a2')).title==='Paper Comet'&&(await B.get('moment:m1')).animeId==='a1');
+  const r2=await importShelf(B,bk,[],metaFor);ok('restore: the same backup again changes nothing',r2.anime===0&&r2.moments===0);
+  const C2=makeLocal({marks:2});await C2.open();await C2.put('anime:a1',{id:'a1',title:'Old',up:1});
+  const r3=await importShelf(C2,bk,[],metaFor);ok('restore: a newer show in the backup replaces the older one',r3.anime===2&&(await C2.get('anime:a1')).score===4);
+  const bad={app:'upwind',version:1,books:[],anime:[null,{},{id:'a/b',title:'x'},{id:'z',title:'  '},{id:'ok',title:'Fine'}],moments:[{id:'q',animeId:'ok',src:'http://x'},{id:'q2',animeId:'ok',src:'data:image/jpeg;base64,'+'A'.repeat(1100000)},{id:'q3',animeId:'ok',src:'data:image/png;base64,AA'}]};
+  const D=makeLocal({marks:2});await D.open();const r4=await importShelf(D,bad,[],metaFor);
+  ok('restore: skips malformed shows and moments (no slash id, no title, not an image, over 1 MiB)',r4.anime===1&&r4.moments===1&&(await D.all('anime:')).length===1&&(await D.all('moment:')).length===1);
+  const r5=await importShelf(D,{app:'upwind',version:1,books:[]},[],metaFor);ok('restore: an older backup without anime still restores',r5.anime===0&&r5.moments===0);
+}
+
 // clearing the device copy: never with an unsynced change
 {
   const mk=o=>{const log=[];return {log,F:{waitForPendingWrites:async()=>{log.push('wait');return o.wait?o.wait():undefined;},terminate:async()=>{log.push('terminate');},

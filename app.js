@@ -1,6 +1,7 @@
 // own-shelf app (formerly Upwind). Started as a Claude artifact (Upwind); all data goes through the store.js adapters.
 import {MARKS_VERSION,makeLocal,makeCloud,clearDeviceCopy,exportShelf,importShelf,BOOKPLATE_MAX,PLATE_BYTES,validPlates,plateRefs,movePlates} from './store.js';
 import {firebaseConfig,WORKER_URL} from './config.js';
+import * as AN from './anime.js';
 import {wordId,normTerm,termKey,sentenceAround,isDue,schedule,nextLabel,dayStart,progress,dueByDay,LOG_DAYS,logReview,newOn,pruneLog,reviewsByDay,streak,cloze,datamuseUrl,parseDatamuse,wiktionaryUrl,parseWiktionary,baseForms,isFact,factId,factCloze,wordsIn,snapWords,
   datamuseRelUrl,parseDatamuseWords,wikitextUrl,parseWikitext,cleanText,parseList,parseExamples,mergeExtras} from './vocab.js';
 /* ================= utils ================= */
@@ -280,6 +281,7 @@ function show(view){
   $('#signin').classList.toggle('hidden',view!=='signin');
   $('#shelf').classList.toggle('hidden',view!=='shelf');
   $('#notebook').classList.toggle('hidden',view!=='notebook');
+  $('#anime').classList.toggle('hidden',view!=='anime');
   $('#study').classList.toggle('hidden',view!=='study');
   ['#bar','#rail','#reader'].forEach(s=>$(s).classList.toggle('hidden',view!=='reader'));
   if(view!=='reader') document.body.classList.remove('pgon','pgbars'); // the pager belongs to the reader
@@ -2339,6 +2341,9 @@ $('#expDl').onclick=()=>{
   download(`${slug}.${EX.fmt}`,EX.text,{md:'text/markdown',html:'text/html',txt:'text/plain'}[EX.fmt]+';charset=utf-8');toast('Downloaded');
 };
 $('#nbBtn').onclick=()=>openNotebook();
+// The Anime page (anime.js): its own view, address ?view=anime. The shelf's TV button pushes it; Shelf (or Back) returns.
+AN.init({db:()=>DB,toast,movedToTrash,toTrash,shrinkImage,STAR,show,goShelf,back:()=>{if(history.state&&history.state.own==='anime') history.back(); else goShelf();}});
+$('#anBtn').onclick=()=>{AN.open();};
 $('#expBook').onclick=()=>openExport('book');
 
 /* ================= search in book ================= */
@@ -3789,6 +3794,7 @@ async function restoreOne(f,run){
   const apply=()=>{ // what came in so far, on screen: after a failure too, so the books already restored show on the shelf
     if(r.shelves) SETTINGS={...SETTINGS,shelves:r.shelves};if(r.studyLog) SETTINGS={...SETTINGS,studyLog:r.studyLog};
     const nPl=r.bookplates?r.bookplates.length-plates().length:0;if(r.bookplates){r.bookplates.forEach(p=>{if(p.src) PLATE_SRC.set(p.id,p.src);});SETTINGS={...SETTINGS,bookplates:plateRefs(r.bookplates)};untrashPlates();}
+    if(r.animeIds&&r.animeIds.length) AN.untrash(r.animeIds);if(r.anime||r.moments) AN.refresh();
     (r.metas||[]).forEach(m=>{META=META.filter(x=>x.id!==m.id).concat(m);untrashBook(m.id);});if(r.shelves) untrashShelves();
     cpStale=true;return nPl;
   };
@@ -3810,6 +3816,8 @@ async function restoreOne(f,run){
       if(r.bookmarks) parts.push(n(r.bookmarks,'bookmark'));
       if(r.words) parts.push(n(r.words,'word'));
       if(r.entries) parts.push(n(r.entries,'entry','entries'));
+      if(r.anime) parts.push(n(r.anime,'anime show'));
+      if(r.moments) parts.push(n(r.moments,'moment'));
       if(newShelves) parts.push(n(newShelves,'shelf','shelves')); // one deleted since the backup is back on the list
       if(nPl) parts.push(n(nPl,'bookplate'));
       toast(parts.length?`Restored ${parts.length>1?parts.slice(0,-1).join(', ')+' and '+parts.at(-1):parts[0]}`:'Everything in that backup is already here');
@@ -3912,6 +3920,8 @@ function untrashPlates(){const ids=new Set(plates().map(p=>p.id));DB.all('trash:
 //   {id, kind:'word', deletedAt, title, word}                         word: the whole word (title is its term), or a
 //                                                                     fact card (title is its book's)
 //   {id, kind:'entry', deletedAt, title, entry}                       entry: the whole commonplace entry; title is its first line
+//   {id, kind:'anime', deletedAt, title, anime}                       anime: the show as it was (its moments' index too; their pictures stay as records)
+//   {id, kind:'moment', deletedAt, title, animeId, moment}            moment: {id, cap, ep, at} as it was in the show's index; the picture stays as a record
 //   {id, kind:'bookplate', deletedAt, title, plate, at}                plate: {id, src, added} as it was; at: its place in the list
 //   {id, kind:'shelf', deletedAt, title, shelf, at}                   shelf: {id, name} as it was in the list; at: its
 //                                                                     place there. Its books keep its id (Unsorted)
@@ -3934,6 +3944,7 @@ function movedToTrash(e,msg='Moved to Trash'){
 }
 // Shows what came back where it's on screen; restoreEntry itself redraws the open book.
 function afterRestore(e){
+  if(e.kind==='anime'||e.kind==='moment'){AN.refresh();return;}
   const nb=!$('#notebook').classList.contains('hidden'),words=prefs.nbTab==='wd';
   if(onShelf()) renderShelf();
   else if(nb&&words&&e.kind==='word') renderWords();
@@ -3945,6 +3956,7 @@ function afterRestore(e){
 async function restoreEntry(e){
   if(e.kind==='word'){await restoreWord(e.word);DB.del('trash:'+e.id);return '';}
   if(e.kind==='entry'){const x=e.entry;DB.put('entry:'+x.id,x);if(ENTRIES) ENTRIES.set(x.id,x);entryTouched(x.id,x);DB.del('trash:'+e.id);return '';}
+  if(e.kind==='anime'||e.kind==='moment') return AN.restore(e);
   if(e.kind==='shelf') return restoreShelf(e);
   if(e.kind==='bookplate') return restorePlate(e);
   const id=e.bookId,open=!!(DOC&&DOC.id===id);
@@ -3995,6 +4007,7 @@ function untrashShelves(){const ids=new Set(shelves().map(s=>s.id));DB.all('tras
 // Deletes an entry for good; a book takes its content along, unless it's back on the shelf (added again, or restored elsewhere).
 function forget(e,db=DB){
   db.del('trash:'+e.id);
+  if(e.kind==='anime'||e.kind==='moment') AN.forget(e,db);
   if(e.kind==='book'&&!META.some(m=>m.id===e.bookId)){db.del('doc:'+e.bookId);db.del('state:'+e.bookId);}
   if(e.kind==='bookplate'&&e.plate&&!plateRefs(SETTINGS.bookplates).some(p=>p.id===e.plate.id)){db.del('plate:'+e.plate.id);PLATE_SRC.delete(e.plate.id);} // unless it's back in the list
 }
@@ -4014,6 +4027,8 @@ function trashRow(e){
   } else if(e.kind==='entry'){
     const x=e.entry||{};what='Entry';stripe='var(--sea)';
     body=`<p class="q" style="white-space:pre-wrap;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden">${esc(x.text||'')}</p><p class="tr-meta">${esc(ymdHuman(x.date))}</p>`;
+  } else if(e.kind==='anime'||e.kind==='moment'){
+    ({what,stripe,body}=AN.trashParts(e));
   } else if(e.kind==='bookplate'){
     what='Bookplate';stripe='var(--wave)';body=`<img class="tr-plate" src="${esc(PLATE_SRC.get((e.plate||{}).id)||(e.plate||{}).src||'')}" alt="">`;
   } else if(e.kind==='shelf'){
@@ -4225,7 +4240,7 @@ async function loadFirebase(){
 }
 async function start(store){
   unwatch();syFlush();if(DB) await DB.flush();
-  closeStateWatch();DB=store;await DB.open();DOC=null;ST=null;HL=[];
+  closeStateWatch();AN.reset();DB=store;await DB.open();DOC=null;ST=null;HL=[];
   // first shelf: wait briefly for the server when the offline cache is empty (a new device)
   META=await new Promise(res=>{let first=true,t=null;
     const settle=l=>{if(first){first=false;clearTimeout(t);res(l);}};
@@ -4238,7 +4253,7 @@ async function start(store){
   purgeTrash();
   const last=ls.get('last',null);
   shelfOnly=null; // a book or shelf link from another account or session isn't kept
-  if(!incoming&&/[?&](book|shelf)=/.test(location.search)) history.replaceState(null,'',location.pathname);
+  if(!incoming&&/[?&](book|shelf|view)=/.test(location.search)) history.replaceState(null,'',location.pathname);
   if(incoming){show('shelf');renderShelf();runIncoming();}
   else if(last&&META.find(m=>m.id===last)) openBook(last,{nav:'replace'}); else {show('shelf');renderShelf();}
 }
@@ -4250,7 +4265,7 @@ function startCloud(user){
 }
 const siErr=m=>{$('#siErr').textContent=m||'';$('#siErr').classList.toggle('hidden',!m);};
 function showSignin(msg){
-  unwatch();unwatch=()=>{};closeStateWatch();DB=null;META=[];DOC=null;ST=null;HL=[];SETTINGS={};PLATE_SRC.clear();impDraft=false;
+  unwatch();unwatch=()=>{};closeStateWatch();DB=null;META=[];DOC=null;ST=null;HL=[];SETTINGS={};PLATE_SRC.clear();impDraft=false;AN.reset();
   document.querySelectorAll('.modal').forEach(m=>m.classList.add('hidden'));
   show('signin');document.title='own-shelf';
   $('#siGoogle').classList.toggle('hidden',!fb);
@@ -4308,7 +4323,7 @@ $('#signOut').onclick=signOut;
 /* ================= deep links: ?add=, ?url=, ?text= (iOS Shortcut, Android share), ?study=1 ================= */
 function readDeepLink(){
   const raw=new URLSearchParams(location.search);const v=raw.get('add')||raw.get('url')||raw.get('text')||'';
-  if(!v.trim()){if(raw.has('study'))incoming={study:true};else if(raw.get('book')||raw.get('shelf'))incoming={route:true};return;}
+  if(!v.trim()){if(raw.has('study'))incoming={study:true};else if(raw.get('book')||raw.get('shelf')||raw.get('view')==='anime')incoming={route:true};return;}
   const url=firstUrl(v);incoming=url?{url}:{text:v};
 }
 async function runIncoming(){
@@ -4329,6 +4344,11 @@ async function addLink(url){openImport();$('#link').value=url;if(await importLin
 // and shows the shelf. It runs for a link at boot (after sign-in, as the address stays until then) and on popstate.
 async function applyRoute(){
   const q=new URLSearchParams(location.search),b=q.get('book');let s=q.get('shelf');
+  if(q.get('view')==='anime'&&!b){ // ?view=anime: the Anime page (a link, or Forward to it)
+    if(DOC){keepPos();await saveState(true);closeStateWatch();DOC=null;ST=null;HL=[];}
+    await AN.open({nav:'none'});return;
+  }
+  if(AN.isOpen()&&!b){shelfOnly=s&&shelves().some(x=>x.id===s)?s:null;await goShelf(true);return;} // Back from the Anime page
   if(b){
     if(DOC&&DOC.id===b) return;
     if(META.some(m=>m.id===b)) await openBook(b,{nav:'none'});

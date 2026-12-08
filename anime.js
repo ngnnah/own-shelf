@@ -1,0 +1,561 @@
+// The Anime view: a list of shows watched (posters, status from Nhat's own dates, a take in picked phrases and his own
+// words) and Moments, the screenshots he keeps of a show. Spec: HANDOFF "Anime". The page's logic with no DOM is in
+// anime-core.js; phrases and places in anime-phrases.js; the lookup (MyAnimeList, then AniList) in anime-lookup.js,
+// loaded the first time it's needed so a missing or blocked lookup never stops the view.
+// Data: one record `anime:<id>` per show; each moment's picture is its own record `moment:<id>` = {id, animeId, src, at},
+// and the show's record holds only the small index of them: moments [{id, cap, ep, at}] (cap and ep are edited there).
+import {statusOf, STATUS_NAME, dayCount, sinceLabel, dateShort, dateLong, hasDetails, epsText, statsLine, groupFinished, byStarted, byAdded, byFinished, matches, chipCounts, passes, wallOf, fromShow, withDetails, ymd} from './anime-core.js';
+import {PHRASE_GROUPS, FIRST_GROUPS, PLACES} from './anime-phrases.js';
+import {MOMENT_BYTES} from './store.js';
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+const SEARCH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>';
+const PLUS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M12 5v14M5 12h14"/></svg>';
+const XI = s => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>`;
+const MCI = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="3"/><rect x="8" y="8" width="8" height="8" rx="1.5" fill="currentColor"/></svg>';
+const PEN = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 013 3L8 19z"/></svg>';
+const BIN = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M5.5 7l1 12a2 2 0 002 2h7a2 2 0 002-2l1-12M9 7V4h6v3"/></svg>';
+const TV = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2.5"/><path d="M9 21h6M8 3l4 3 4-3"/></svg>';
+const CHEV = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
+const newId = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const today = () => ymd(new Date());
+
+let ctx = null;                    // what app.js gives: db(), toast, movedToTrash, toTrash, shrinkImage, STAR, show, goShelf
+let A = new Map();                 // id → show, the account's list (kept live by watch)
+let M = new Map();                 // moment id → {id, animeId, src, at}: pictures, never change once written
+let loaded = null, unwatch = () => {}, gen = 0;
+let chip = 'all', query = '', lk = null, lkTried = false;
+const S = { open: null };          // the open sheet: {rec (draft), orig (JSON of what was last saved), isNew, more, otherPlace}
+const db = () => ctx.db();
+const listOf = () => [...A.values()];
+
+/* ---------- the lookup, loaded on first use ---------- */
+async function lookup() {
+  if (lk || lkTried) return lk;
+  lkTried = true;
+  try { lk = await import('./anime-lookup.js'); } catch (e) { lk = null; }
+  return lk;
+}
+
+/* ---------- loading and live updates ---------- */
+export function reset() {   // the store changed (sign in or out): forget everything
+  unwatch(); unwatch = () => {}; A = new Map(); M = new Map(); loaded = null; gen++;
+  closeLayers();
+}
+function load() {
+  if (!db()) return Promise.resolve();
+  if (loaded) return loaded;
+  const my = gen;
+  loaded = new Promise(res => {
+    let first = true;
+    unwatch = db().watch('anime:', list => {
+      if (my !== gen) return;
+      A = new Map(list.filter(a => a && a.id).map(a => [a.id, a]));
+      if (first) { first = false; res(); }
+      else { if (visible()) render(); if (S.open) sheetSeen(); }
+    }, () => { if (first) { first = false; res(); } });
+  });
+  return loaded;
+}
+const visible = () => { const e = $('#anime'); return !!e && !e.classList.contains('hidden'); };
+async function getMoments(ids) {
+  await Promise.all(ids.filter(id => !M.has(id)).map(async id => { try { const m = await db().get('moment:' + id); if (m) M.set(id, m); } catch (e) {} }));
+}
+async function loadAllMoments() {
+  try { for (const m of await db().all('moment:')) M.set(m.id, m); } catch (e) {}
+}
+const save = a => { a.up = Date.now(); A.set(a.id, a); db().put('anime:' + a.id, JSON.parse(JSON.stringify(a))); };
+
+/* ---------- posters ---------- */
+// A lookup's poster is a link; kept as a small picture in the record so it shows offline. When the fetch fails (CORS,
+// offline) the link stays and the page shows it with a plain <img>.
+async function fetchPoster(url) {
+  if (!/^https?:/.test(url || '')) return null;
+  const ac = new AbortController(), t = setTimeout(() => ac.abort(), 8000);
+  try { const r = await fetch(url, { signal: ac.signal }); if (!r.ok) return null; return await ctx.shrinkImage(await r.blob(), 450, .8) || null; }
+  catch (e) { return null; } finally { clearTimeout(t); }
+}
+async function keepPoster(id) {   // after a save: the poster link becomes a picture in the record, if it can
+  const a = A.get(id);
+  if (!a || !/^https?:/.test(a.poster || '')) return;
+  const url = a.poster, src = await fetchPoster(url), now = A.get(id);
+  if (!src || !now || now.poster !== url) return;
+  save({ ...now, poster: src });
+  if (visible()) render();
+}
+const poster = (a, big) => a.poster ? `<div class="an-pos"><img src="${esc(a.poster)}" alt="" ${big ? '' : 'loading="lazy"'}></div>` : plainPoster(a);
+const plainPoster = (a, tag) => `<div class="an-pos plain">${tag ? `<span class="tag">${esc(tag)}</span>` : ''}<b>${esc(a.title)}</b></div>`;
+
+/* ---------- the page ---------- */
+const BAR = `<div class="sh-top"><button class="home" id="anBack" type="button" title="Back to your shelf"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M4 4h4v16H4zM10 4h4v16h-4z"/><path d="M16.5 5.2l3.6-1 3.4 15.4-3.6 1z"/></svg>Shelf</button></div>`;
+function build() {
+  if ($('#anime')) return;
+  const s = document.createElement('section');
+  s.id = 'anime'; s.className = 'hidden';
+  s.innerHTML = `${BAR}<div class="sh-hero nb-hero"><div><h1>Anime</h1><p class="motto">Every season, remembered.</p><p class="sh-stats" id="anStats"></p></div></div>
+  <div class="an-ctrl"><div class="an-row"><label class="search">${SEARCH}<input class="f" id="anQ" type="search" autocomplete="off" placeholder="Search your anime" aria-label="Search your anime"></label><button class="btn sea" id="anAdd" type="button">${PLUS}Add anime</button></div><div class="nb-chips" id="anChips" role="group" aria-label="Show"></div></div>
+  <div id="anNoDet"></div><div id="anBody"></div>`;
+  document.body.appendChild(s);
+  $('#anBack').onclick = () => ctx.back();
+  $('#anQ').oninput = () => { query = $('#anQ').value; clearTimeout(build.t); build.t = setTimeout(render, 120); };
+  $('#anAdd').onclick = () => openAdd();
+  $('#anChips').onclick = e => { const b = e.target.closest('[data-c]'); if (b) { chip = b.dataset.c; render(); } };
+  $('#anNoDet').onclick = e => { if (e.target.closest('[data-fill]')) openFill(); };
+  $('#anBody').onclick = e => {
+    const c = e.target.closest('[data-id]'); if (c) return openSheet(A.get(c.dataset.id));
+    const w = e.target.closest('[data-mid]'); if (w) openWall(w.dataset.mid);
+  };
+  // a poster link that fails (offline, refused) falls back to the plain poster
+  s.addEventListener('error', e => { const i = e.target; if (i.tagName === 'IMG' && i.closest('.an-pos')) { const p = i.closest('.an-pos'), c = i.closest('[data-id]'), a = c && A.get(c.dataset.id); if (a) p.outerHTML = plainPoster(a); } }, true);
+}
+function card(a, tod) {
+  const st = statusOf(a), n = (a.moments || []).length, d = st === 'watching' ? dayCount(a, tod) : null;
+  const tag = d ? `Day ${d}` : '';
+  const pos = a.poster ? `<div class="an-pos"><img src="${esc(a.poster)}" alt="" loading="lazy">${tag ? `<span class="tag">${tag}</span>` : ''}</div>` : plainPoster(a, tag);
+  const second = [a.source, epsText(a) || (!hasDetails(a) ? 'No details yet' : '')].filter(Boolean);
+  const l2 = second.length ? `<span class="pl">${esc(second[0])}</span>${second[1] ? `<span aria-hidden="true">·</span><span>${esc(second[1])}</span>` : ''}` : '';
+  const mc = n ? `${l2 ? '<span aria-hidden="true">·</span>' : ''}<span class="mc" aria-label="${plural(n, 'moment')}">${MCI}${n}</span>` : '';
+  return `<button class="an-card" type="button" data-id="${esc(a.id)}">${pos}<p class="an-name">${esc(a.title)}</p>`
+    + (a.score ? `<div class="an-meta">${stars(a.score)}</div>` : '')
+    + (st === 'watching' && a.started ? `<div class="an-meta"><span>${esc(sinceLabel(a, tod))}</span></div>` : '')
+    + (l2 || mc ? `<div class="an-meta">${l2}${mc}</div>` : '') + '</button>';
+}
+const stars = n => `<span class="mst" role="img" aria-label="${plural(n, 'star')}">` + [1, 2, 3, 4, 5].map(i => `<i class="${i <= n ? 'on' : ''}">${ctx.STAR}</i>`).join('') + '</span>';
+const grid = (list, tod) => `<div class="an-grid">${list.map(a => card(a, tod)).join('')}</div>`;
+function render() {
+  if (!visible()) return;
+  const all = listOf(), tod = today(), cc = chipCounts(all);
+  const stat = statsLine(all, tod);
+  $('#anStats').innerHTML = stat ? `<b>${esc(stat.slice(0, 5))}</b>${esc(stat.slice(5))}` : '';
+  if (chip !== 'all' && chip !== 'moments' && !/^(watching|finished|towatch|dropped)$/.test(chip) && !cc.places.some(p => 'place:' + p[0] === chip)) chip = 'all';
+  const cb = (c, label, n, icon) => `<button class="chip" type="button" data-c="${esc(c)}" aria-pressed="${chip === c}">${icon || ''}${esc(label)} <span class="n">${n}</span></button>`;
+  $('#anChips').innerHTML = cb('all', 'All', cc.all) + cb('watching', 'Watching', cc.watching) + cb('finished', 'Finished', cc.finished) + cb('towatch', 'To watch', cc.towatch) + cb('dropped', 'Dropped', cc.dropped)
+    + cb('moments', 'Moments', cc.moments, MCI.replace('<svg', '<svg width="13" height="13"'))
+    + (cc.places.length ? '<span class="chip-sep"></span>' + cc.places.map(([p, n]) => cb('place:' + p, p, n)).join('') : '');
+  const nd = all.filter(a => !hasDetails(a)).length;
+  $('#anNoDet').innerHTML = nd ? `<p class="an-nodet"><span>${plural(nd, 'show')} without details</span><span aria-hidden="true">·</span><button class="an-link" type="button" data-fill>Fill in</button></p>` : '';
+  const shown = all.filter(a => passes(a, chip) && (!query.trim() || matches(a, query)));
+  const body = $('#anBody');
+  if (chip === 'moments') return renderWall(shown, body);
+  if (!all.length) { body.innerHTML = '<div class="empty">No anime yet.<br>Add a show to start your list.</div>'; return; }
+  if (!shown.length) { body.innerHTML = '<div class="empty">Nothing matches.</div>'; return; }
+  const sec = (title, list, extra) => list.length ? `<section class="an-sec"><h2>${title} <small>${extra || list.length}</small></h2>${grid(list, tod)}</section>` : '';
+  const by = s => shown.filter(a => statusOf(a) === s);
+  const fin = groupFinished(shown), y = tod.slice(0, 4);
+  body.innerHTML = sec('Watching now', by('watching').sort(byStarted))
+    + (fin.length ? `<section class="an-sec"><h2>Finished <small>${fin.reduce((n, g) => n + g.items.length, 0)}</small></h2>${fin.map(g => `<h3>${g.year}</h3>${grid(g.items, tod)}`).join('')}</section>` : '')
+    + sec('To watch', by('towatch').sort(byAdded)) + sec('Dropped', by('dropped').sort((a, b) => (b.up || 0) - (a.up || 0)));
+}
+async function renderWall(shown, body) {
+  const my = ++renderWall.n;
+  body.innerHTML = '<div class="empty">Gathering your moments…</div>';
+  await loadAllMoments();
+  if (my !== renderWall.n || chip !== 'moments') return;
+  const w = wallOf(shown);
+  body.innerHTML = w.length ? `<section class="an-sec"><h2>Moments <small>${w.length}, newest first</small></h2><div class="an-wall">${w.map(({ m, a }) => `<button class="an-wt" type="button" data-mid="${esc(m.id)}" aria-label="${esc(a.title)}${m.ep ? ', ' + esc(epLabel(m.ep)) : ''}"><div class="mom">${M.get(m.id) ? `<img src="${esc(M.get(m.id).src)}" alt="">` : ''}</div><div class="st"><span>${esc(a.title)}</span>${m.ep ? `<span class="ep">${esc(epLabel(m.ep))}</span>` : ''}</div></button>`).join('')}</div></section>`
+    : '<div class="empty">No moments yet.<br>Open a show and add screenshots to keep its best scenes.</div>';
+}
+renderWall.n = 0;
+const epLabel = e => /^\d+$/.test(String(e).trim()) ? 'Ep ' + String(e).trim() : String(e);
+
+/* ---------- layers: sheets and the viewer ---------- */
+const layers = new Map();
+function layer(name, html, cls) {
+  closeLayer(name);
+  const d = document.createElement('div'); d.id = name; d.className = cls || ''; d.innerHTML = html;
+  document.body.appendChild(d); layers.set(name, d);
+  document.documentElement.classList.add('an-lock');
+  return d;
+}
+function closeLayer(name) {
+  const d = layers.get(name); if (!d) return;
+  d.remove(); layers.delete(name);
+  if (![...layers.keys()].length) document.documentElement.classList.remove('an-lock');
+  dock();
+}
+function closeLayers() { [...layers.keys()].forEach(n => closeLayer(n)); S.open = null; }
+// a sheet sits above the keyboard (iOS keeps fixed boxes on the full-height frame)
+function dock() {
+  const vv = window.visualViewport;
+  document.querySelectorAll('.an-sheet').forEach(sh => {
+    if (!vv) return;
+    const kb = Math.max(0, innerHeight - vv.height - vv.offsetTop);
+    sh.style.bottom = kb > 80 ? kb + 'px' : ''; sh.style.maxHeight = kb > 80 ? Math.round(vv.height * .94) + 'px' : '';
+  });
+}
+if (window.visualViewport) { visualViewport.addEventListener('resize', dock); visualViewport.addEventListener('scroll', dock); }
+const sheetHTML = (id, label, title, body, foot) => `<div class="an-scrim" data-close></div><div class="an-sheet wide" role="dialog" aria-modal="true" aria-label="${esc(label)}" id="${id}"><div class="an-grab"></div><div class="an-head"><h2>${esc(title)}</h2><button class="an-x" type="button" aria-label="Close" data-close>${XI(20)}</button></div><div class="an-body">${body}</div>${foot ? `<div class="an-foot">${foot}</div>` : ''}</div>`;
+
+/* ---------- add ---------- */
+let AD = null;   // {fill: id of a show to fill in, n: search counter}
+export function openAdd(opts = {}) {
+  AD = { fill: opts.fill || '', n: 0 };
+  const d = layer('anAddL', sheetHTML('anAddS', 'Add anime', opts.fill ? 'Find details' : 'Add anime',
+    `<label class="search" style="display:block;flex:none">${SEARCH}<input class="f" id="anAddQ" type="search" autocomplete="off" placeholder="Search anime by title" aria-label="Search anime" style="min-height:48px"></label><p class="an-hint" id="anAddNote" role="status"></p><ul class="an-res" id="anRes"></ul><ul class="an-res an-just hidden" id="anJust"></ul>`));
+  const inp = d.querySelector('#anAddQ'); inp.value = opts.q || '';
+  let t; inp.oninput = () => { clearTimeout(t); t = setTimeout(() => runSearch(inp.value), 350); drawJust(inp.value); };
+  inp.onkeydown = e => { if (e.key === 'Enter') { clearTimeout(t); runSearch(inp.value); } };
+  d.onclick = e => {
+    if (e.target.closest('[data-close]')) return closeLayer('anAddL');
+    const r = e.target.closest('[data-i]'); if (r) return pickResult(AD.list[+r.dataset.i]);
+    if (e.target.closest('[data-title]')) return pickTitle(inp.value.trim());
+  };
+  drawJust(inp.value); drawRes([]);
+  setTimeout(() => inp.focus(), 30);
+  if (opts.q) runSearch(opts.q);
+}
+function drawJust(q) {
+  const j = $('#anJust'); if (!j) return;
+  q = q.trim();
+  if (!q || AD.fill) { j.classList.add('hidden'); return; }
+  j.classList.remove('hidden');
+  j.innerHTML = `<li data-title tabindex="0" role="button">${plainPoster({ title: q })}<div style="min-width:0"><b>Add “${esc(q)}” with just its title</b><span class="m">No details yet. You can fill them in later.</span></div></li>`;
+}
+function drawRes(list) {
+  AD.list = list;
+  $('#anRes').innerHTML = list.map((s, i) => `<li data-i="${i}" tabindex="0" role="button">${s.poster ? `<div class="an-pos"><img src="${esc(s.poster)}" alt=""></div>` : plainPoster(s)}<div style="min-width:0"><b>${esc(s.title)}</b><span class="m">${esc([s.year || (s.aired || '').slice(0, 4), epsText(s) || (s.type === 'Movie' ? 'Movie' : '')].filter(Boolean).join(' · '))}</span></div>${s.type ? `<span class="tp">${esc(s.type)}</span>` : ''}</li>`).join('');
+}
+async function runSearch(q) {
+  q = q.trim(); const my = ++AD.n, note = $('#anAddNote'); if (!note) return;
+  if (q.length < 2) { drawRes([]); note.textContent = 'Type a title to look it up.'; return; }
+  note.textContent = 'Searching…'; drawRes([]);
+  if (navigator.onLine === false) { note.textContent = 'You’re offline, so there’s no search. You can still add it by its title.'; return; }
+  const L = await lookup();
+  if (!L) { if (my === AD.n && $('#anAddNote')) $('#anAddNote').textContent = 'The search isn’t available right now. You can still add it by its title.'; return; }
+  let r; try { r = await L.searchAnime(q, { timeoutMs: L.LOOKUP_TIMEOUT_MS }); } catch (e) { r = { results: [], error: String(e) }; }
+  if (my !== AD.n || !$('#anAddNote')) return;
+  drawRes(r.results || []);
+  $('#anAddNote').textContent = r.error && !(r.results || []).length ? 'Couldn’t reach the search just now. You can still add it by its title.' : (r.results || []).length ? 'Tap a show to fill in its details.' : 'Nothing found. You can still add it by its title.';
+}
+function pickResult(s) {
+  if (!s) return;
+  if (AD.fill) { const a = A.get(AD.fill); closeLayer('anAddL'); if (a) { save(withDetails(a, s)); keepPoster(a.id); ctx.toast(`Filled in ${a.title}`); render(); } return; }
+  const dup = listOf().find(a => (s.mal && a.mal === s.mal) || (s.anilist && a.anilist === s.anilist));
+  closeLayer('anAddL');
+  if (dup) { ctx.toast(`${dup.title} is already on your list`); openSheet(dup); return; }
+  openSheet(fromShow(s), true);
+}
+function pickTitle(t) { if (!t) return; closeLayer('anAddL'); openSheet(fromShow({ title: t }), true); }
+
+/* ---------- a show's sheet ---------- */
+const snapshot = a => JSON.stringify({ ...a, moments: undefined, up: undefined });
+function pinned(rec) {  // the show as the store has it now (its moments change there at once)
+  return A.get(rec.id) || rec;
+}
+export function openSheet(a, isNew) {
+  if (!a) return;
+  const rec = JSON.parse(JSON.stringify(a)); rec.tags = rec.tags || []; rec.moments = rec.moments || [];
+  S.open = { rec, orig: snapshot(rec), isNew: !!isNew, more: false, otherPlace: false, syn: false };
+  const d = layer('anSheetL', sheetHTML('anSheet', rec.title, 'Anime details', sheetBody(rec),
+    `<button class="btn ghost" type="button" data-close>Cancel</button><button class="btn sea" type="button" id="anSave">Save</button>`));
+  d.onclick = sheetClick; d.oninput = sheetInput; d.onchange = sheetInput;
+  drawAll(); fillStrip();
+  const syn = d.querySelector('.an-syn'); if (syn && syn.scrollHeight <= syn.clientHeight + 1) d.querySelector('[data-more]').classList.add('hidden');
+}
+function sheetBody(a) {
+  const facts = [a.aired ? 'First aired ' + dateLong(a.aired) : '', a.type, epsText(a) && a.type !== 'Movie' ? epsText(a) : ''].filter(Boolean).join(' · ');
+  const alt = [a.titleEn && a.titleEn !== a.title ? a.titleEn : '', a.titleJa].filter(Boolean).join(' · ');
+  return `<div class="an-show">${a.poster ? `<div class="an-pos"><img src="${esc(a.poster)}" alt=""></div>` : plainPoster(a)}<div style="min-width:0"><h3>${esc(a.title)}</h3>${alt ? `<p class="an-jp">${esc(alt)}</p>` : ''}<p class="an-facts">${esc(facts || 'No details yet')}</p></div></div>
+  ${a.synopsis ? `<p class="an-syn" id="anSyn">${esc(a.synopsis)}</p>` : ''}
+  ${a.synopsis || a.url ? `<div class="an-linkrow"><button class="an-link" type="button" data-more>More</button>${a.url ? `<a class="an-link" href="${esc(a.url)}" target="_blank" rel="noopener">${/anilist/.test(a.url) ? 'AniList' : 'MyAnimeList'} ↗</a>` : ''}</div>` : ''}
+  <div class="an-mh"><h4>Moments</h4><span id="anMomN"></span></div><div class="an-strip" id="anStrip"></div>
+  <input type="file" id="anFile" accept="image/*" multiple hidden>
+  <div class="an-yours"><h4>Yours</h4>
+    <div class="an-f"><span class="lb">Where I watch</span><div class="an-chips" id="anPlaces" role="radiogroup" aria-label="Where I watch"></div><div class="an-other hidden" id="anOther"><input class="f" id="anOtherIn" maxlength="40" placeholder="Where?" aria-label="Where I watch" enterkeyhint="done"><button class="btn sea" type="button" id="anOtherGo">Add</button></div></div>
+    <div class="an-f"><div class="an-date"><span class="dl">Started</span><input type="date" id="anStarted" aria-label="Started"><button class="tb" type="button" data-today="started">Today</button><button class="tb clr" type="button" data-clear="started" aria-label="Clear Started">${XI(16)}</button></div>
+    <div class="an-date"><span class="dl">Finished</span><input type="date" id="anFinished" aria-label="Finished"><button class="tb" type="button" data-today="finished">Today</button><button class="tb clr" type="button" data-clear="finished" aria-label="Clear Finished">${XI(16)}</button></div></div>
+    <p class="an-status" id="anStatus" role="status"></p>
+    <div class="an-f"><div class="an-sw"><div><span class="lb" id="anDropLb">Dropped</span></div><button class="sw" type="button" role="switch" id="anDrop" aria-checked="false" aria-labelledby="anDropLb"></button></div></div>
+    <div class="an-f"><span class="lb">My score</span><div class="sc-pick" id="anScore" role="radiogroup" aria-label="My score"><span class="sc-stars"></span><button type="button" class="sc-clear" data-score="0">Clear</button></div></div>
+    <div class="an-f" id="take"><span class="lb">My take</span><div class="an-picked" id="anPicked"></div><div id="anGroups"></div><button class="an-more" type="button" id="anMoreBtn"></button></div>
+    <label class="an-f"><span class="lb">In my own words</span><textarea id="anNote" placeholder="What stayed with you?" rows="3"></textarea></label>
+  </div>
+  ${S.open && S.open.isNew ? '' : `<div class="an-rm"><button class="btn danger" type="button" id="anRemove">Remove from my list</button></div>`}`;
+}
+function drawAll() {
+  const r = S.open.rec;
+  $('#anStarted').value = r.started || ''; $('#anFinished').value = r.finished || ''; $('#anNote').value = r.note || '';
+  drawPlaces(); drawStatus(); drawScore(); drawTake();
+}
+function placeList(r) {
+  const extra = new Set(); listOf().forEach(a => { if (a.source) extra.add(a.source); }); if (r.source) extra.add(r.source);
+  return [...PLACES, ...[...extra].filter(p => !PLACES.includes(p)).sort()];
+}
+function drawPlaces() {
+  const r = S.open.rec;
+  $('#anPlaces').innerHTML = placeList(r).map(p => `<button class="chip" type="button" role="radio" aria-checked="${r.source === p}" aria-pressed="${r.source === p}" data-place="${esc(p)}">${esc(p)}</button>`).join('')
+    + `<button class="chip" type="button" data-other aria-pressed="${S.open.otherPlace}">Other…</button>`;
+  $('#anOther').classList.toggle('hidden', !S.open.otherPlace);
+}
+function drawStatus() {
+  const r = S.open.rec, st = statusOf(r), d = st === 'watching' ? dayCount(r, today()) : null;
+  $('#anStatus').innerHTML = `Status: <b>${STATUS_NAME[st]}</b>${d ? `, day ${d}` : st === 'finished' ? ` ${esc(dateShort(r.finished, today()))}` : ''}`;
+  $('#anDrop').setAttribute('aria-checked', String(!!r.dropped));
+  document.querySelector('[data-clear="started"]').classList.toggle('hidden', !r.started);
+  document.querySelector('[data-clear="finished"]').classList.toggle('hidden', !r.finished);
+}
+function drawScore() {
+  const n = S.open.rec.score || 0;
+  $('#anScore .sc-stars').innerHTML = [1, 2, 3, 4, 5].map(i => `<button type="button" class="sc-star${i <= n ? ' on' : ''}" data-score="${i}" role="radio" aria-checked="${i === n}" aria-label="${plural(i, 'star')}">${ctx.STAR}</button>`).join('');
+  $('#anScore .sc-clear').classList.toggle('hidden', !n);
+}
+function drawTake() {
+  const o = S.open, tags = o.rec.tags;
+  $('#anPicked').innerHTML = tags.length ? tags.map(t => `<button class="chip" type="button" aria-pressed="true" data-tag="${esc(t)}" aria-label="${esc(t)}, picked. Tap to remove">${esc(t)}</button>`).join('') : '<span class="none">Tap phrases below</span>';
+  const groups = o.more ? PHRASE_GROUPS : PHRASE_GROUPS.slice(0, FIRST_GROUPS);
+  $('#anGroups').innerHTML = groups.map(([g, l]) => { const rest = l.filter(t => !tags.includes(t)); return rest.length ? `<div class="an-grp"><p class="gl">${g}</p><div class="an-chips">${rest.map(t => `<button class="chip" type="button" aria-pressed="false" data-tag="${esc(t)}">${esc(t)}</button>`).join('')}</div></div>` : ''; }).join('');
+  $('#anMoreBtn').innerHTML = (o.more ? 'Fewer phrases' : 'More phrases') + CHEV.replace('<svg', `<svg style="transform:rotate(${o.more ? 180 : 0}deg)"`);
+  $('#anMoreBtn').setAttribute('aria-expanded', String(o.more));
+}
+function sheetInput(e) {
+  const r = S.open && S.open.rec; if (!r) return;
+  if (e.target.id === 'anStarted' || e.target.id === 'anFinished') { r[e.target.id === 'anStarted' ? 'started' : 'finished'] = e.target.value; drawStatus(); }
+  else if (e.target.id === 'anNote') r.note = e.target.value;
+  else if (e.target.id === 'anFile') { const f = [...e.target.files]; e.target.value = ''; if (f.length) addMoments(f); }
+}
+function sheetClick(e) {
+  const o = S.open; if (!o) return;
+  const r = o.rec, t = e.target;
+  if (t.closest('[data-close]')) return dismissSheet(t.closest('.an-scrim') ? true : false, !t.closest('.an-scrim'));
+  let b;
+  if ((b = t.closest('[data-place]'))) { r.source = r.source === b.dataset.place ? '' : b.dataset.place; o.otherPlace = false; drawPlaces(); }
+  else if (t.closest('[data-other]')) { o.otherPlace = !o.otherPlace; drawPlaces(); if (o.otherPlace) $('#anOtherIn').focus(); }
+  else if (t.closest('#anOtherGo')) { const v = $('#anOtherIn').value.trim(); if (v) { r.source = v; o.otherPlace = false; drawPlaces(); } }
+  else if ((b = t.closest('[data-today]'))) { r[b.dataset.today] = today(); $('#an' + (b.dataset.today === 'started' ? 'Started' : 'Finished')).value = r[b.dataset.today]; drawStatus(); }
+  else if ((b = t.closest('[data-clear]'))) { r[b.dataset.clear] = ''; $('#an' + (b.dataset.clear === 'started' ? 'Started' : 'Finished')).value = ''; drawStatus(); }
+  else if (t.closest('#anDrop')) { r.dropped = !r.dropped; drawStatus(); }
+  else if ((b = t.closest('[data-score]'))) { r.score = +b.dataset.score; drawScore(); if (!r.score) $('#anScore .sc-star').focus(); }
+  else if ((b = t.closest('[data-tag]'))) { const x = b.dataset.tag; r.tags = r.tags.includes(x) ? r.tags.filter(y => y !== x) : [...r.tags, x]; drawTake(); }
+  else if (t.closest('#anMoreBtn')) { o.more = !o.more; drawTake(); }
+  else if (t.closest('[data-more]')) { o.syn = !o.syn; $('#anSyn').classList.toggle('open', o.syn); t.closest('[data-more]').textContent = o.syn ? 'Less' : 'More'; }
+  else if (t.closest('#anSave')) saveSheet();
+  else if (t.closest('#anRemove')) removeShow();
+  else if (t.closest('[data-addm]')) addMomentsTap();
+  else if ((b = t.closest('[data-mom]'))) openViewer(momentItems(pinned(r)), +b.dataset.mom);
+}
+const dirty = () => { const o = S.open; return !!o && (snapshot(o.rec) !== o.orig); };
+function saveSheet() {
+  const o = S.open; if (!o) return;
+  const r = o.rec, cur = A.get(r.id);
+  const out = { ...r, moments: cur ? cur.moments : r.moments };   // moments change in the store at once
+  if (!out.source) delete out.source;
+  closeLayer('anSheetL'); S.open = null;
+  save(out); keepPoster(out.id); render();
+}
+// a tap outside, Escape or Back: an open show keeps what was changed (as Book details does); a new one is dropped
+function dismissSheet(outside, cancel) {
+  const o = S.open; if (!o) return;
+  if (!cancel && !o.isNew && dirty()) return saveSheet();
+  closeLayer('anSheetL'); S.open = null;
+}
+function sheetSeen() { /* another device changed the list while a sheet is open: the sheet keeps its draft */ }
+function removeShow() {
+  const o = S.open, a = A.get(o.rec.id); if (!a) return;
+  closeLayer('anSheetL'); S.open = null;
+  const e = ctx.toTrash('anime', { title: a.title, anime: JSON.parse(JSON.stringify(a)) });
+  A.delete(a.id); db().del('anime:' + a.id); render();
+  ctx.movedToTrash(e);
+}
+
+/* ---------- moments ---------- */
+async function ensureSaved() {   // a new show is saved before it gets a picture, so the picture has a show
+  const o = S.open; if (!o) return null;
+  if (o.isNew) { const out = { ...o.rec }; if (!out.source) delete out.source; save(out); o.isNew = false; o.orig = snapshot(o.rec); document.querySelector('#anRemove') || (document.querySelector('.an-body').insertAdjacentHTML('beforeend', '<div class="an-rm"><button class="btn danger" type="button" id="anRemove">Remove from my list</button></div>')); keepPoster(o.rec.id); render(); }
+  return A.get(o.rec.id);
+}
+function addMomentsTap() { const f = $('#anFile'); if (f) f.click(); }
+async function addMoments(files) {
+  const base = await ensureSaved(); if (!base) return;
+  const id0 = base.id; let bad = 0, n = 0;
+  for (const f of files) {
+    const src = await ctx.shrinkImage(f, 1280, .85);
+    if (!src || src.length > MOMENT_BYTES) { bad++; continue; }
+    const at = Date.now() + n++, m = { id: newId('m'), animeId: id0, src, at };
+    M.set(m.id, m); db().put('moment:' + m.id, m);                 // the picture first, then the index that names it
+    const cur = A.get(id0); if (!cur) break;
+    cur.moments = [...(cur.moments || []), { id: m.id, cap: '', ep: '', at }]; save(cur);
+    if (S.open && S.open.rec.id === id0) S.open.rec.moments = cur.moments;
+  }
+  if (bad) ctx.toast(`${plural(bad, 'picture')} couldn’t be added`);
+  fillStrip(); if (visible()) render();
+}
+async function fillStrip() {
+  const o = S.open; if (!o) return;
+  const a = pinned(o.rec), ms = (a.moments || []).slice().sort((x, y) => x.at - y.at);
+  const strip = $('#anStrip'); if (!strip) return;
+  await getMoments(ms.map(m => m.id));
+  if (!S.open || !$('#anStrip')) return;
+  $('#anMomN').textContent = ms.length ? plural(ms.length, 'picture') : '';
+  $('#anStrip').innerHTML = ms.map((m, i) => `<button class="an-mi" type="button" data-mom="${i}" aria-label="Moment ${i + 1} of ${ms.length}${m.ep ? ', ' + esc(epLabel(m.ep)) : ''}"><div class="mom">${M.get(m.id) ? `<img src="${esc(M.get(m.id).src)}" alt="">` : ''}</div>${m.ep || m.cap ? `<div class="cap">${m.ep ? `<span class="ep">${esc(epLabel(m.ep))}</span>` : ''}${m.cap ? `<span>${esc(m.cap)}</span>` : ''}</div>` : ''}</button>`).join('')
+    + `<button class="an-add" type="button" data-addm aria-label="Add moments"><span style="display:grid;place-items:center;gap:.2rem">${PLUS}<span>Add moments</span><small>Pick pictures from your photos</small></span></button>`;
+}
+const momentItems = a => (a.moments || []).slice().sort((x, y) => x.at - y.at).map(m => ({ m, a }));
+
+/* ---------- the full-screen viewer ---------- */
+const V = { items: [], i: 0, from: '' };
+async function openViewer(items, i) {
+  if (!items.length) return;
+  V.items = items; V.i = i; V.from = S.open ? 'sheet' : 'wall';
+  await getMoments(items.map(x => x.m.id));
+  const slides = () => V.items.map(x => `<div class="mv-slide">${M.get(x.m.id) ? `<img src="${esc(M.get(x.m.id).src)}" alt="${esc(x.m.cap || x.a.title)}">` : ''}</div>`).join('');
+  const d = layer('anViewL', `<div class="mv" role="dialog" aria-modal="true" aria-label="Moment"><div class="mv-top"><button type="button" aria-label="Close" data-vx>${XI(22)}</button><div class="t" id="mvT"></div><button type="button" aria-label="Edit caption and episode" data-vedit>${PEN}</button><button type="button" aria-label="Remove this moment" data-vdel>${BIN}</button></div>
+    <div class="mv-mid"><div class="mv-stage" id="mvStage">${slides()}</div><div class="mv-info" id="mvInfo"></div></div></div>`);
+  d.onclick = e => {
+    if (e.target.closest('[data-vx]')) return closeViewer();
+    if (e.target.closest('[data-vedit]')) return editMoment();
+    if (e.target.closest('[data-vdel]')) return removeMoment();
+    const dot = e.target.closest('[data-dot]'); if (dot) goMoment(+dot.dataset.dot);
+  };
+  const st = d.querySelector('#mvStage');
+  let tm; st.addEventListener('scroll', () => { clearTimeout(tm); tm = setTimeout(() => { const j = Math.round(st.scrollLeft / st.clientWidth); if (j !== V.i && j >= 0 && j < V.items.length) { V.i = j; drawInfo(); } }, 60); });
+  st.scrollLeft = V.i * st.clientWidth; drawInfo();
+  requestAnimationFrame(() => { st.scrollLeft = V.i * st.clientWidth; });
+}
+function drawInfo() {
+  const x = V.items[V.i]; if (!x) return;
+  $('#mvT').innerHTML = `${esc(x.a.title)}<small>Moment ${V.i + 1} of ${V.items.length}</small>`;
+  const n = V.items.length;
+  $('#mvInfo').innerHTML = `${x.m.cap ? `<p class="c">${esc(x.m.cap)}</p>` : ''}${x.m.ep ? `<span class="ep">${esc(epLabel(x.m.ep))}</span>` : ''}${n > 1 && n <= 14 ? `<div class="mv-dots">${V.items.map((_, i) => `<i class="${i === V.i ? 'on' : ''}" data-dot="${i}"></i>`).join('')}</div>` : ''}`;
+}
+function goMoment(j) {
+  j = Math.max(0, Math.min(V.items.length - 1, j)); const st = $('#mvStage'); if (!st) return;
+  V.i = j; st.scrollTo({ left: j * st.clientWidth, behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }); drawInfo();
+}
+function closeViewer() { closeLayer('anViewL'); if (S.open) fillStrip(); }
+function editMoment() {
+  const x = V.items[V.i]; if (!x) return;
+  const mv = $('#anViewL .mv'); if ($('#mvEdit')) return;
+  mv.insertAdjacentHTML('beforeend', `<div class="mv-edit" id="mvEdit" role="dialog" aria-label="Edit moment"><div class="mv-card"><label class="fl">Caption<input class="f" id="mvCap" maxlength="200" value="${esc(x.m.cap || '')}" placeholder="What is this scene?"></label><label class="fl">Episode<input class="f" id="mvEp" maxlength="12" value="${esc(x.m.ep || '')}" placeholder="e.g. 7" inputmode="numeric"></label><div class="an-foot" style="padding:.8rem 0 0;border:0;background:none"><button class="btn ghost" type="button" data-ec>Cancel</button><button class="btn sea" type="button" data-es>Save</button></div></div></div>`);
+  const ed = $('#mvEdit'); ed.querySelector('#mvCap').focus();
+  const done = ok => {
+    if (ok) {
+      const cap = $('#mvCap').value.trim(), ep = $('#mvEp').value.trim(), a = A.get(x.a.id);
+      if (a) { a.moments = a.moments.map(m => m.id === x.m.id ? { ...m, cap, ep } : m); save(a); x.m = a.moments.find(m => m.id === x.m.id); x.a = a; if (S.open && S.open.rec.id === a.id) S.open.rec.moments = a.moments; if (visible()) render(); }
+    }
+    ed.remove(); drawInfo();
+  };
+  ed.onclick = e => { if (e.target.closest('[data-ec]')) done(false); else if (e.target.closest('[data-es]')) done(true); };
+  ed.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); done(true); } };
+}
+function removeMoment() {
+  const x = V.items[V.i]; if (!x) return;
+  const a = A.get(x.a.id); if (!a) return;
+  const e = ctx.toTrash('moment', { title: a.title, animeId: a.id, moment: { ...x.m } });
+  a.moments = a.moments.filter(m => m.id !== x.m.id); save(a);
+  if (S.open && S.open.rec.id === a.id) S.open.rec.moments = a.moments;
+  V.items.splice(V.i, 1); if (visible()) render();
+  ctx.movedToTrash(e);
+  if (!V.items.length) { closeViewer(); return; }
+  V.i = Math.min(V.i, V.items.length - 1);
+  rebuildSlides();
+}
+function rebuildSlides() {
+  const st = $('#mvStage'); if (!st) return;
+  st.innerHTML = V.items.map(x => `<div class="mv-slide">${M.get(x.m.id) ? `<img src="${esc(M.get(x.m.id).src)}" alt="${esc(x.m.cap || x.a.title)}">` : ''}</div>`).join('');
+  st.scrollLeft = V.i * st.clientWidth; drawInfo();
+}
+async function openWall(mid) {
+  const w = wallOf(listOf().filter(a => passes(a, chip) && (!query.trim() || matches(a, query))));
+  const items = w.map(({ m, a }) => ({ m, a })), i = items.findIndex(x => x.m.id === mid);
+  if (i >= 0) openViewer(items, i);
+}
+
+/* ---------- Fill in ---------- */
+const FILL = { skip: new Set() };
+async function openFill() {
+  const todo = listOf().filter(a => !hasDetails(a)).sort(byAdded);
+  if (!todo.length) return;
+  const d = layer('anFillL', sheetHTML('anFillS', 'Fill in details', 'Fill in details',
+    `<p class="an-facts" style="margin:0 0 .9rem">Best match for each show, from MyAnimeList first, then AniList.</p><div class="an-fill" id="anFillList">${todo.map(a => `<div class="an-fi" data-fid="${esc(a.id)}"><p class="was">You typed <b>“${esc(a.title)}”</b></p><div class="fi-body"><p class="an-facts">Looking…</p></div></div>`).join('')}</div>`,
+    `<button class="btn ghost" type="button" data-close>Done</button>`));
+  const hits = new Map();
+  d.onclick = e => {
+    if (e.target.closest('[data-close]')) return closeLayer('anFillL');
+    const row = e.target.closest('[data-fid]'), b = e.target.closest('[data-fa]'); if (!row || !b) return;
+    const id = row.dataset.fid, a = A.get(id), s = hits.get(id);
+    if (b.dataset.fa === 'no') row.remove();
+    else if (b.dataset.fa === 'use' && a && s) { save(withDetails(a, s)); keepPoster(id); row.querySelector('.fi-body').innerHTML = '<p class="an-facts">Filled in.</p>'; setTimeout(() => row.remove(), 600); render(); }
+    else if (b.dataset.fa === 'hand') { closeLayer('anFillL'); openAdd({ fill: id, q: a ? a.title : '' }); }
+  };
+  const L = await lookup();
+  for (let i = 0; i < todo.length; i++) {
+    const a = todo[i], row = () => document.querySelector(`#anFillList [data-fid="${a.id}"] .fi-body`);
+    if (!layers.has('anFillL')) return;
+    let r = { show: null };
+    if (!L) r = { show: null, error: 'x' };
+    else { try { r = await L.bestMatch(a.title, { timeoutMs: L.LOOKUP_TIMEOUT_MS }); } catch (e) { r = { show: null, error: String(e) }; } }
+    const el = row(); if (!el) { if (!layers.has('anFillL')) return; continue; }
+    if (r.show) {
+      hits.set(a.id, r.show); const s = r.show, src = r.source === 'anilist' ? 'AniList' : 'MyAnimeList';
+      el.innerHTML = `<div class="hit">${s.poster ? `<div class="an-pos"><img src="${esc(s.poster)}" alt=""></div>` : plainPoster(s)}<div style="min-width:0"><b>${esc(s.title)}<span class="an-src">${src}</span></b><span class="m">${esc([s.year || (s.aired || '').slice(0, 4), s.type, epsText(s)].filter(Boolean).join(' · '))}</span></div></div><div class="btns"><button class="btn ghost" type="button" data-fa="no">Not this one</button><button class="btn sea" type="button" data-fa="use">Use this</button></div>`;
+    } else {
+      el.innerHTML = `<div class="hit"><div style="min-width:0"><b style="font-weight:500;font-style:italic;color:var(--muted)">${r.error ? 'Couldn’t look this up (offline?)' : 'No match on either site'}</b></div></div><div class="btns"><button class="btn ghost" type="button" data-fa="hand">Search by hand</button></div>`;
+    }
+    if (i < todo.length - 1) await new Promise(res => setTimeout(res, FILL.delay ?? 400));   // Jikan allows three requests a second
+  }
+}
+
+/* ---------- trash ---------- */
+// {kind:'anime', title, anime: the show as it was, with its moments' index; the pictures stay as records}
+// {kind:'moment', title (the show's), animeId, moment: {id, cap, ep, at}; the picture stays as a record}
+export function trashParts(e) {
+  if (e.kind === 'anime') {
+    const a = e.anime || {}, n = (a.moments || []).length;
+    return { what: 'Anime', stripe: 'var(--wave)', body: `<p class="tr-meta">${esc([a.source, epsText(a), n ? plural(n, 'moment') : ''].filter(Boolean).join(' · ') || 'No details')}</p>` };
+  }
+  const m = e.moment || {};
+  return { what: 'Moment', stripe: 'var(--wave)', body: `<p class="q">${esc(m.cap || 'A saved scene')}</p><p class="tr-meta">${esc(m.ep ? epLabel(m.ep) : 'Picture')}</p>` };
+}
+export async function restore(e) {
+  const d = db();
+  if (e.kind === 'anime') {
+    const a = e.anime; if (!a || !a.id) { d.del('trash:' + e.id); return ''; }
+    if (!A.has(a.id)) { a.up = Date.now(); d.put('anime:' + a.id, a); A.set(a.id, a); }
+    d.del('trash:' + e.id); return '';
+  }
+  let a = A.get(e.animeId) || await d.get('anime:' + e.animeId);
+  if (!a) return 'Can’t restore: that show is gone. If it’s in the Trash, restore it first.';
+  A.set(a.id, a);
+  if (!(a.moments || []).some(m => m.id === e.moment.id)) { a.moments = [...(a.moments || []), e.moment].sort((x, y) => x.at - y.at); save(a); }
+  d.del('trash:' + e.id); return '';
+}
+export async function forget(e, d) {
+  if (e.kind === 'anime' && e.anime) {
+    if (!(await d.get('anime:' + e.anime.id))) for (const m of e.anime.moments || []) d.del('moment:' + m.id);
+  } else if (e.kind === 'moment' && e.moment) {
+    const a = await d.get('anime:' + e.animeId);
+    if (!a || !(a.moments || []).some(m => m.id === e.moment.id)) d.del('moment:' + e.moment.id);
+  }
+}
+// a show or moment back from a backup leaves the Trash
+export async function untrash(ids) {
+  const s = new Set(ids); if (!s.size) return;
+  try { (await db().all('trash:')).forEach(e => { if (e.kind === 'anime' && e.anime && s.has(e.anime.id)) db().del('trash:' + e.id); }); } catch (x) {}
+}
+export function refresh() { if (visible()) { loaded ? render() : load().then(render); } }
+export const isOpen = visible;
+
+/* ---------- opening ---------- */
+export async function open(o = {}) {
+  build(); chip = 'all'; query = ''; $('#anQ').value = '';
+  ctx.show('anime'); window.scrollTo(0, 0);
+  if (o.nav !== 'none') history.pushState({ own: 'anime' }, '', location.pathname + '?view=anime');
+  $('#anBody').innerHTML = '<div class="empty">Gathering your anime…</div>';
+  await load(); render();
+}
+export function init(c) {
+  ctx = c; build();
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') {
+      if ($('#mvEdit')) { $('#mvEdit').remove(); drawInfo(); e.preventDefault(); return; }
+      if (layers.has('anViewL')) { closeViewer(); e.preventDefault(); return; }
+      if (layers.has('anAddL')) { closeLayer('anAddL'); e.preventDefault(); return; }
+      if (layers.has('anFillL')) { closeLayer('anFillL'); e.preventDefault(); return; }
+      if (S.open) { dismissSheet(true); e.preventDefault(); }
+    } else if (layers.has('anViewL') && !$('#mvEdit') && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { goMoment(V.i + (e.key === 'ArrowRight' ? 1 : -1)); e.preventDefault(); }
+  });
+  addEventListener('popstate', () => { if (layers.size) { if (layers.has('anViewL')) closeViewer(); if (S.open) dismissSheet(true); closeLayer('anAddL'); closeLayer('anFillL'); } });
+  window.__anime = { fillDelay: ms => { FILL.delay = ms; } };
+}
