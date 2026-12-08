@@ -447,6 +447,12 @@ figure.fig.sel .zoom{display:grid}
 .col.paged figure.fig{margin:0 auto;width:100%;min-width:0;max-width:none;border-radius:0}
 .col.paged figure.fig img{width:100%;max-width:none;margin:0;border-radius:0;cursor:default;background:none;-webkit-user-drag:none}
 .col.paged .hp.bmk,.col.paged figure.fig.bmk{position:relative}
+/* a page is as wide as the screen, so a picture highlight's wash and ring (box-shadows outside the figure) would be clipped: the
+   frame is an outline on the picture, inside it, in the swatch colour; the pick ring and the pencil badge move in with it */
+.col.paged figure.fig.pic{box-shadow:none;background:none}
+.col.paged figure.fig.pic img{outline:10px solid var(--ps);outline-offset:-10px}
+.col.paged figure.fig.sel{outline-offset:-26px}
+.col.paged figure.fig.pic.noted::before{top:16px;left:16px}
 .col.paged figure.fig.bmk::after{content:"";position:absolute;top:0;right:12px;width:12px;height:20px;background:var(--buoy);clip-path:polygon(0 0,100% 0,100% 100%,50% 72%,0 100%);pointer-events:none}
 @media (max-width:700px){.col.paged figure.fig{width:100vw;margin-left:calc(50% - 50vw)}}
 @media (min-width:1180px){.col.paged{transform:none}}

@@ -1367,7 +1367,7 @@ function buildReader(){
   col.querySelectorAll('.pull button').forEach(btn=>btn.onclick=()=>{const [pid,s,e]=btn.dataset.pq.split(':');addHighlight([{pid,s:+s,e:+e}],'sun','','Highlighted');});
   col.querySelectorAll('figure.fig img').forEach(im=>{im.onerror=()=>{const f=im.closest('figure');f.innerHTML=`<span class="imgfail">This image can't load here${/^https?:/.test(im.src)?` · <a href="${esc(im.src)}" target="_blank" rel="noopener noreferrer">open it</a>`:''}</span>`;};});
   $('#landCopy').onclick=copyAll;$('#landOpen').onclick=()=>openDrawer('#drawer');$('#landShelf').onclick=goShelf;$('#landExp').onclick=()=>openExport('book');
-  if(PAGES) $('#landCopy').classList.add('hidden'),$('#landExp').classList.add('hidden'); // nothing to copy or export: a page takes bookmarks only
+  if(PAGES) $('#landCopy').classList.add('hidden'),$('#landExp').classList.add('hidden'); // nothing to copy or export: a page's highlights stay in the Highlights drawer and the Notebook
   // The heading opens Details on every screen (phones hide the bar's title), on a plain tap only: not after selecting
   // its text. A mouse waits out a double click, which selects a word.
   const hd=col.querySelector('.hero h1');let ptr='',hdT=0;
@@ -1849,7 +1849,7 @@ $('#col').addEventListener('click',e=>{
     document.querySelectorAll('.fn-card').forEach(c=>c.remove());document.querySelectorAll('.fn[aria-expanded="true"]').forEach(f=>f.setAttribute('aria-expanded','false'));
     if(!ex){const note=DOC.notes.find(x=>String(x.n)===n);const c=document.createElement('div');c.className='fn-card';c.dataset.n=n;const nb=note&&blockIndex[note.id];c.innerHTML=`<b>${n}</b>`+(nb?`<span class="hp" data-pid="${note.id}">${inlineHTML(nb)}</span>`:esc(note?note.text:'Note not found.'));p.after(c);fn.setAttribute('aria-expanded','true');}
     return;}
-  if(PAGES&&e.target.closest('figure.fig')){hideTool();return;} // a page: a tap does nothing (no toolbar, no viewer)
+  if(PGON&&e.target.closest('figure.fig')){hideTool();return;} // a page in page view: a tap turns the page (the strip's own handler). In Scroll a page is picked like a picture
   const z=e.target.closest('figure.fig .zoom');if(z){const im=z.parentElement.querySelector('img');if(im){$('#lightbox img').src=im.src;$('#lightbox').classList.remove('hidden');}return;}
   const fg=e.target.closest('figure.fig[data-pid]');if(fg){if(picTapped(e)&&!e.target.closest('a')) pickPic(fg); else hideTool();return;}
   const m=e.target.closest('mark.hl');if(m&&getSelection().isCollapsed&&!e.target.closest('a')) showTool(m.getBoundingClientRect(),HL.find(h=>h.id===m.dataset.h));
@@ -1927,11 +1927,12 @@ function showTool(rect,h,pic){
   editing=h||null;picPid=pic||null;markPicked();
   // background-color, not the background shorthand, so the stylesheet's background-clip holds (styles.css, #tool .sw)
   tool.innerHTML=PICKS.map((c,i)=>{const m=`${esc(meaning(c[0]))} (${i+1})`;return `<button class="sw${h&&h.color===c[0]?' on':''}" style="background-color:var(--${c[0]}S)" data-c="${c[0]}" aria-label="${m}" title="${m}"></button>`;}).join('')+
-    `<span class="sep"></span><button class="tb" data-a="note">${h&&h.note?'Edit note':'Note'}</button>`+(h?`<button class="tb" data-a="del">Remove</button>`:pic?'':`<button class="tb" data-a="word">Word</button>`+bmButton(pendingSegs&&pendingSegs[0]&&pendingSegs[0].pid));
+    `<span class="sep"></span><button class="tb" data-a="note">${h&&h.note?'Edit note':'Note'}</button>`+(h?`<button class="tb" data-a="del">Remove</button>`:pic?'':`<button class="tb" data-a="word">Word</button>`+bmButton(pendingSegs&&pendingSegs[0]&&pendingSegs[0].pid))+(pic&&PAGES?bmButton(pic):''); // a page also takes the ribbon; a picture in a text book does not
   tool.classList.remove('hidden');
   if(coarse){tool.classList.add('docked');return;}
   tool.classList.remove('docked');const w=tool.offsetWidth,hh=tool.offsetHeight;
   let top=rect.top-hh-10;if(top<70)top=rect.bottom+10;
+  top=Math.max(70,Math.min(top,innerHeight-hh-10)); // a page taller than the window: the bar floats over it, on screen
   tool.style.top=top+'px';tool.style.left=Math.max(10,Math.min(innerWidth-w-10,rect.left+rect.width/2-w/2))+'px';tool.style.transform='none';
 }
 function hideTool(){tool.classList.add('hidden');pendingSegs=null;editing=null;if(picPid){picPid=null;markPicked();}if(remotePending&&DOC) applyHeld();dropGone();}
@@ -1944,8 +1945,8 @@ tool.addEventListener('click',e=>{
     else if(picPid) addPic(picPid,b.dataset.c);
     hideTool();return;}
   if(b.dataset.a==='del'&&editing){const pids=editing.segs.map(s=>s.pid),tr=trashHighlights([editing]);HL=HL.filter(x=>x!==editing);commit();rerender(pids);hideTool();movedToTrash(tr);return;}
-  if(b.dataset.a==='bm'&&pendingSegs){ // bookmarks, or un-bookmarks, the paragraph where the selection starts
-    const pid=pendingSegs[0].pid,had=bmList().find(x=>x.pid===pid);getSelection().removeAllRanges();hideTool();
+  if(b.dataset.a==='bm'&&(pendingSegs||picPid)){ // bookmarks, or un-bookmarks, the paragraph where the selection starts, or the picked page
+    const pid=pendingSegs?pendingSegs[0].pid:picPid,had=bmList().find(x=>x.pid===pid);getSelection().removeAllRanges();hideTool();
     if(had) bmRemove(had.id); else bmAdd(pid);return;}
   if(b.dataset.a==='word'&&pendingSegs){saveWordFromSel(pendingSegs);return;}
   if(b.dataset.a==='note'){let h=editing;if(!h&&pendingSegs){h=addHighlight(pendingSegs,null);getSelection().removeAllRanges();}else if(!h&&picPid) h=addPic(picPid,null);if(h)openNote(h,tool.getBoundingClientRect());hideTool();}
@@ -2086,7 +2087,7 @@ function renderDrawer(){
   const items=[...sorted().filter(keep).map(h=>({k:[order[h.segs[0].pid]??1e9,h.segs[0].s],h})),...(filter==='all'||filter==='bm'?bms.map(b=>({k:[order[b.pid]??1e9,-1],b})):[])]
     .sort((x,y)=>(x.k[0]-y.k[0])||(x.k[1]-y.k[1])).map(x=>x.h||{bm:true,color:'',id:x.b.id,pid:x.b.pid});
   const card=h=>h.bm?`<div class="hcard bmcard" data-bm="${esc(h.id)}"><div class="sec">${bmTag()} · ${esc(bmSec(h.pid))}</div><p class="q" tabindex="0">${picIndex[h.pid]?pagePic(picIndex[h.pid],bmWords(h.pid)):esc(bmWords(h.pid,12))}</p><div class="acts"><button data-a="bmdel">Remove</button></div></div>`
-    :`<div class="hcard" style="border-left-color:var(--${h.color}S)" data-id="${h.id}"><div class="sec">${esc(secName(h))}</div><p class="q" tabindex="0">${h.img&&picIndex[h.segs[0].pid]?picCard(picIndex[h.segs[0].pid]):esc(segText(h)).replace(/\n\n/g,' <span style="color:var(--muted)">¶</span> ')}</p>${h.note?`<div class="nt">${noteHTML(h.note)}</div>`:''}<div class="acts"><button data-a="note">${h.note?'Edit note':'Add note'}</button><button data-a="del">Remove</button></div></div>`;
+    :`<div class="hcard" style="border-left-color:var(--${h.color}S)" data-id="${h.id}"><div class="sec">${esc(secName(h))}</div><p class="q" tabindex="0">${h.img&&picIndex[h.segs[0].pid]?picCard(openPic(h.segs[0].pid)):esc(segText(h)).replace(/\n\n/g,' <span style="color:var(--muted)">¶</span> ')}</p>${h.note?`<div class="nt">${noteHTML(h.note)}</div>`:''}<div class="acts"><button data-a="note">${h.note?'Edit note':'Add note'}</button><button data-a="del">Remove</button></div></div>`;
   $('#drList').innerHTML=!items.length?`<div class="empty">No highlights yet.<br>Select any passage and pick a color.</div>`
     :prefs.hlGroup==='color'?groupedList(items,card):items.map(card).join('');
   $('#drList').querySelectorAll('.hcard[data-id]').forEach(card=>{
@@ -2113,15 +2114,17 @@ $('#clearAll').onclick=async()=>{
   const pids=HL.flatMap(h=>h.segs.map(s=>s.pid));HL=[];commit();rerender(pids);movedToTrash(tr);
 };
 // A picture highlight's picture p (its block: src, alt, caption) in the drawer and Notebook cards and in the exports
-const picWords=p=>p.caption||p.alt||'';
-const picLabel=p=>'Picture'+(picWords(p)?': '+picWords(p):'');
+// A page of a pages book (p.page: its number among the pictures, as bmWords counts) has no caption: its name is "Page N" (the alt the reader gives it)
+const picWords=p=>p.caption||p.alt||(p.page?`Page ${p.page}`:'');
+const picLabel=p=>p.page?picWords(p):'Picture'+(picWords(p)?': '+picWords(p):'');
+const openPic=pid=>{const p=picIndex[pid];return p&&PAGES?{...p,page:Object.keys(picIndex).indexOf(pid)+1}:p;}; // the open book's picture, with its page number in a pages book
 const picCard=p=>`<span class="hpic"><img src="${esc(p.src)}" alt="${esc(p.alt||'')}" loading="lazy" referrerpolicy="no-referrer"><span>${picWords(p)?esc(picWords(p)):'<i>Picture</i>'}</span></span>`;
 // a page bookmark: the page's picture as a picture highlight shows it, with "Page N" as its caption
 const pagePic=(p,label)=>`<span class="hpic"><img src="${esc(p.src)}" alt="" loading="lazy" referrerpolicy="no-referrer"><span>${esc(label)}</span></span>`;
-const picMd=p=>`![${(p.alt||p.caption||'').replace(/[[\]]/g,'')}](${p.src})`+(p.caption&&p.caption!==p.alt?`\n\n_${p.caption}_`:'');
-const picHtml=p=>`<figure><img src="${esc(p.src)}" alt="${esc(p.alt||'')}">${p.caption?`<figcaption>${esc(p.caption)}</figcaption>`:''}</figure>`;
+const picMd=p=>`![${(p.alt||p.caption||(p.page?picWords(p):'')).replace(/[[\]]/g,'')}](${p.src})`+(p.caption&&p.caption!==p.alt?`\n\n_${p.caption}_`:'');
+const picHtml=p=>`<figure><img src="${esc(p.src)}" alt="${esc(p.alt||(p.page?picWords(p):''))}">${p.caption?`<figcaption>${esc(p.caption)}</figcaption>`:''}</figure>`;
 function exportText(){
-  const picOf=h=>h.img&&picIndex[h.segs[0].pid];
+  const picOf=h=>h.img&&openPic(h.segs[0].pid);
   const list=[...sorted().map(h=>({k:[order[h.segs[0].pid]??1e9,h.segs[0].s],h})),...bmSorted().map(b=>({k:[order[b.pid]??1e9,-1],b}))]
     .sort((x,y)=>(x.k[0]-y.k[0])||(x.k[1]-y.k[1]));
   if(prefs.fmt==='md'){
@@ -2159,9 +2162,10 @@ function entriesFor(doc,hl,bm=[]){
   const map={},sec={},ord={},pics={},pg={};let i=0,np=0;
   doc.blocks.forEach(b=>{if(b.text!==undefined){map[b.id]=b.text;sec[b.id]=b.sec;ord[b.id]=i++;}else if(b.t==='img'){pics[b.id]=b;pg[b.id]=++np;sec[b.id]=b.sec;ord[b.id]=i++;}});
   (doc.notes||[]).forEach(n=>{map[n.id]=n.text;sec[n.id]=-1;ord[n.id]=i++;});
+  const pagesBook=isPages(doc);
   const secOfPid=pid=>{const si=sec[pid];return si===-1?'Notes':(doc.sections[si]&&doc.sections.length>1?`${si+1}. ${doc.sections[si].title}`:'');};
   const hs=[...hl].filter(h=>h.segs&&h.segs.length&&(h.img?!!pics[h.segs[0].pid]:map[h.segs[0].pid]!==undefined))
-    .map(h=>({o:ord[h.segs[0].pid],s:h.segs[0].s,e:{id:h.id,at:h.at,text:h.img?[]:h.segs.map(s=>(map[s.pid]||'').slice(s.s,s.e)).filter(Boolean),...(h.img?{pic:pics[h.segs[0].pid]}:{}),note:h.note||'',color:h.color,section:secOfPid(h.segs[0].pid)}}));
+    .map(h=>({o:ord[h.segs[0].pid],s:h.segs[0].s,e:{id:h.id,at:h.at,text:h.img?[]:h.segs.map(s=>(map[s.pid]||'').slice(s.s,s.e)).filter(Boolean),...(h.img?{pic:pagesBook&&pg[h.segs[0].pid]?{...pics[h.segs[0].pid],page:pg[h.segs[0].pid]}:pics[h.segs[0].pid]}:{}),note:h.note||'',color:h.color,section:secOfPid(h.segs[0].pid)}}));
   // a bookmark is an entry of its own kind: the first 20 words of its paragraph (full: all of them, for the Notebook's search), no note, no colour
   const bs=(bm||[]).filter(b=>b&&b.pid&&(map[b.pid]!==undefined||(isPages(doc)&&pics[b.pid])))
     .map(b=>({o:ord[b.pid],s:-1,e:{id:b.id,at:b.at,bm:true,pid:b.pid,...(pics[b.pid]?{pagePic:pics[b.pid]}:{}),text:[map[b.pid]!==undefined?wordsOf(map[b.pid],20):`Page ${pg[b.pid]}`],full:map[b.pid]!==undefined?map[b.pid]:`Page ${pg[b.pid]}`,note:'',color:'',section:secOfPid(b.pid)}}));
@@ -3909,7 +3913,7 @@ function untrashPlates(){const ids=new Set(plates().map(p=>p.id));DB.all('trash:
 const TRASH_DAYS=30,DAY=864e5;
 let TRASH=[]; // the open Trash dialog's entries, newest first
 // a highlight's text in about 140 characters, its blocks joined as in the plain-text export ("Picture: caption" for one)
-const quoteOf=h=>{const p=h.img&&picIndex[h.segs[0].pid],s=(p?picLabel(p):segText(h).replace(/\n\n/g,' … ')).replace(/\s+/g,' ').trim();return s.length>140?s.slice(0,140).replace(/\s+\S*$/,'')+'…':s;};
+const quoteOf=h=>{const p=h.img&&openPic(h.segs[0].pid),s=(p?picLabel(p):segText(h).replace(/\n\n/g,' … ')).replace(/\s+/g,' ').trim();return s.length>140?s.slice(0,140).replace(/\s+\S*$/,'')+'…':s;};
 function toTrash(kind,o){
   const e=JSON.parse(JSON.stringify(Object.assign({id:kind[0]+Date.now().toString(36)+Math.random().toString(36).slice(2,6),kind,deletedAt:Date.now()},o)));
   DB.put('trash:'+e.id,e);return e;

@@ -1,6 +1,6 @@
 // Pages mode and clearing the device's downloaded books. A book whose blocks are all pictures (a manga chapter made of
 // screenshots; drawn here on a canvas) reads as pages: each at the phone's full width, edge to edge, no gaps, no caption,
-// no toolbar or viewer on a tap, pinch zoom not blocked (viewport meta, touch-action), centred at a reading width on a wide
+// a tap picks a page for a highlight or a bookmark (see the Scroll block), pinch zoom not blocked (viewport meta, touch-action), centred at a reading width on a wide
 // screen; the title, page count, bookmarks (placed on a page, jumped to, listed), the reading place after a reload and
 // the end-of-chapter ← → links all work. A book with some text keeps its figures, captions, toolbar and viewer.
 // Settings → On this device: not offered in local mode; signed in (Firebase faked, fakefirebase.mjs) the cache starts with no
@@ -74,13 +74,73 @@ await t.run(async()=>{
   await until(()=>!document.querySelector('#toast').classList.contains('on'));await t.page.evaluate(y=>scrollTo(0,y),Math.max(0,f[0].top-150));await sleep(300);
   await shot('book-390-light');
 
-  // a tap does nothing: no toolbar, no viewer, nothing picked
-  await t.page.$$eval('#col figure.fig',fs=>fs[3].scrollIntoView({block:'center'}));await sleep(300);
-  const mid=await t.page.evaluate(()=>({x:innerWidth/2,y:innerHeight/2}));
-  await t.page.mouse.click(mid.x,mid.y);await sleep(450);
-  ok('a tap on a page opens no toolbar and no viewer, and picks nothing',!(await vis('#tool'))&&!(await vis('#lightbox'))&&!(await t.page.$('#col figure.sel')));
-  await t.page.keyboard.press('1');await sleep(200);
-  ok('key 1 highlights nothing',(await text('#hlCount'))==='0');
+  // Scroll: a tap on a page picks it like a picture in a text book (a ring, the toolbar without Word, with the ribbon); a colour
+  // highlights the whole page ("Page N" in the drawer), tapped again it offers Remove; the ribbon bookmarks it. Touch at 390 and 320, mouse at 1280.
+  const toolInfo=()=>t.page.evaluate(()=>{const tl=document.querySelector('#tool'),r=tl.getBoundingClientRect(),kids=[...tl.children].map(k=>k.getBoundingClientRect()).filter(k=>k.width>0),b=tl.querySelector('[data-a="bm"]');
+    return {docked:tl.classList.contains('docked'),btns:[...tl.querySelectorAll('button')].map(x=>x.dataset.c||(x.dataset.a==='bm'?'bm':x.textContent)),fits:tl.scrollWidth<=tl.clientWidth,inside:r.left>=0&&r.right<=innerWidth,oneRow:Math.max(...kids.map(k=>k.top+k.height/2))-Math.min(...kids.map(k=>k.top+k.height/2))<3,
+      bw:b&&b.getBoundingClientRect().width,pressed:b&&b.getAttribute('aria-pressed'),sw:Math.min(...[...tl.querySelectorAll('.sw')].map(x=>x.getBoundingClientRect().width))};});
+  const stored=async cond=>{let st;for(let i=0;i<40;i++){st=await stateOf(t.page,'ch1');if(cond(st||{})) return st||{};await sleep(100);}return st||{};};
+  const pageXY=async n=>t.page.$$eval('#col figure.fig',(fs,n)=>{fs[n].scrollIntoView({block:'center'});const r=fs[n].getBoundingClientRect();return [innerWidth/2,Math.max(r.top,0)+Math.min(r.bottom,innerHeight)/2-Math.max(r.top,0)/2];},n);
+  const tapPage=async(n,touch)=>{const [x,y]=await pageXY(n);await sleep(250);if(touch) await t.page.touchscreen.tap(x,y);else await t.page.mouse.click(x,y);await sleep(350);};
+  const toolShown=()=>vis('#tool');
+  const flow=async(touch,w)=>{
+    const tag=`${w} px ${touch?'touch':'mouse'}`;
+    await t.page.setViewport({width:w,height:touch?844:900,deviceScaleFactor:touch?2:1,hasTouch:touch,isMobile:touch});
+    await t.page.reload({waitUntil:'networkidle0'});await t.reader();await settle();await sleep(500);
+    const ids=(await figs(t.page)).map(x=>x.id);
+    await tapPage(3,touch);
+    ok(`${tag}: a tap on a page picks it: a ring on that page only, no viewer`,await toolShown()&&!(await vis('#lightbox'))&&await t.page.$$eval('#col figure.sel',fs=>fs.length===1&&fs[0].dataset.pid===document.querySelectorAll('#col figure.fig')[3].dataset.pid)&&(await text('#hlCount'))==='0');
+    let ti=await toolInfo();
+    ok(`${tag}: the toolbar has four colours, Note and the ribbon, no Word`,ti.btns.join()==='sun,coral,sky,amber,Note,bm'&&ti.pressed==='false'&&ti.docked===touch);
+    ok(`${tag}: the toolbar fits: one row, inside the screen, ribbon and swatches wide enough`,ti.fits&&ti.inside&&ti.oneRow&&ti.bw>=28&&ti.sw>=(w===390?40:30));
+    if(touch&&w===390) await t.page.screenshot({path:join(process.env.SHOTS_DIR||t.tmp,'page-picked-390.png')});
+    ok(`${tag}: the pick ring shows (dashed outline)`,await t.page.$eval('#col figure.sel',f=>getComputedStyle(f).outlineStyle==='dashed'));
+    await t.page.click('#tool [data-c="sky"]');
+    let st=await stored(s=>(s.hl||[]).length===1);
+    ok(`${tag}: a colour makes a picture highlight on that page: img true, one seg on its pid`,st.hl.length===1&&st.hl[0].img===true&&st.hl[0].color==='sky'&&st.hl[0].segs.length===1&&st.hl[0].segs[0].pid===ids[3]&&st.hl[0].segs[0].s===0&&st.hl[0].segs[0].e===0);
+    ok(`${tag}: the page shows the highlight look and the count is 1`,await t.page.$eval(`#col figure.fig[data-pid="${ids[3]}"]`,f=>f.classList.contains('pic')&&f.classList.contains('c-sky'))&&(await text('#hlCount'))==='1'&&!(await toolShown()));
+    ok(`${tag}: the highlighted page is framed inside itself in the swatch colour (an outline on its picture)`,await t.page.$eval(`#col figure.fig[data-pid="${ids[3]}"] img`,i=>{const c=getComputedStyle(i);return c.outlineStyle==='solid'&&parseFloat(c.outlineWidth)>=8&&parseFloat(c.outlineOffset)<0;}));
+    if(touch&&w===390){await t.page.evaluate(()=>scrollBy(0,-100));await sleep(250);await t.page.screenshot({path:join(process.env.SHOTS_DIR||t.tmp,'page-highlighted-390.png')});}
+    await t.page.click('#bHl');await t.page.waitForSelector('#drawer.open');
+    ok(`${tag}: the Highlights drawer lists it as "Page 4" with a small square of the page`,(await text('#drList .hcard .q')).trim()==='Page 4'&&await t.page.$eval('#drList .hcard .hpic img',i=>i.getBoundingClientRect().width>0&&i.getBoundingClientRect().width<=64));
+    await t.closeDrawer();
+    await tapPage(3,touch);ti=await toolInfo();
+    ok(`${tag}: tapped again it shows its colour, Note, Remove and the ribbon`,ti.btns.join()==='sun,coral,sky,amber,Note,Remove,bm'&&await t.page.$eval('#tool [data-c="sky"]',b=>b.classList.contains('on')));
+    ok(`${tag}: that toolbar fits too`,ti.fits&&ti.inside&&ti.oneRow&&ti.bw>=28&&ti.sw>=(w===390?40:30));
+    // the ribbon on the picked page: bookmarks it, then un-bookmarks it
+    await t.page.click('#tool [data-a="bm"]');
+    st=await stored(s=>(s.bm||[]).length===1);
+    ok(`${tag}: the ribbon bookmarks the picked page (its pid), and closes the toolbar`,st.bm.length===1&&st.bm[0].pid===ids[3]&&!(await toolShown())&&await t.page.$eval(`#col figure.fig[data-pid="${ids[3]}"]`,f=>f.classList.contains('bmk')));
+    await tapPage(3,touch);ti=await toolInfo();
+    ok(`${tag}: the ribbon shows pressed on a bookmarked page`,ti.pressed==='true');
+    await t.page.click('#tool [data-a="bm"]');
+    st=await stored(s=>!(s.bm||[]).length);
+    ok(`${tag}: the ribbon again un-bookmarks it`,!(st.bm||[]).length&&!(await t.page.$('#col figure.fig.bmk')));
+    // Remove: to the Trash as "Page 4"
+    await tapPage(3,touch);await t.page.click('#tool [data-a="del"]');
+    st=await stored(s=>!(s.hl||[]).length);
+    ok(`${tag}: Remove takes the highlight off the page and into the Trash as "Page 4"`,!(st.hl||[]).length&&(await text('#hlCount'))==='0'&&!(await t.page.$('#col figure.fig.pic')));
+    await home();await t.page.click('#setBtn');await t.page.waitForSelector('#setM:not(.hidden)');await t.page.click('#trashBtn');await t.page.waitForSelector('#trashList .tr-row');
+    ok(`${tag}: the Trash quotes it as "Page 4"`,(await t.page.$$eval('#trashList .tr-row .q',qs=>qs.map(q=>q.textContent.trim()))).includes('Page 4'));
+    for(let i=0;i<3&&await t.page.$('.modal:not(.hidden)');i++){await t.page.keyboard.press('Escape');await sleep(150);}
+    await openBook('Test Manga · 1');
+    // a swipe that starts on a page scrolls; it doesn't pick it
+    if(touch){
+      const [x,y]=await pageXY(1);await sleep(250);const y0=await t.page.evaluate(()=>scrollY);
+      await t.page.touchscreen.touchStart(x,y);for(let i=1;i<=6;i++) await t.page.touchscreen.touchMove(x,y-i*14);await t.page.touchscreen.touchEnd();await sleep(450);
+      ok(`${tag}: a swipe that starts on a page scrolls and picks nothing`,(await t.page.evaluate(()=>scrollY))>y0+20&&!(await toolShown())&&!(await t.page.$('#col figure.sel')));
+    }else{
+      const [x,y]=await pageXY(1);await t.page.mouse.move(x,y);await t.page.mouse.down();await t.page.mouse.move(x+40,y+30,{steps:4});await t.page.mouse.up();await sleep(350);
+      ok(`${tag}: a mouse drag across a page picks nothing`,!(await toolShown())&&!(await t.page.$('#col figure.sel')));
+      await t.page.keyboard.press('1');await sleep(200);
+      ok(`${tag}: key 1 with nothing picked highlights nothing`,(await text('#hlCount'))==='0');
+    }
+  };
+  await flow(true,390);
+  await flow(true,320);
+  await flow(false,1280);
+  await t.page.setViewport({width:390,height:844,deviceScaleFactor:2,hasTouch:false,isMobile:false});
+  await t.page.reload({waitUntil:'networkidle0'});await t.reader();await settle();await sleep(400);
   ok('no page takes focus from the keyboard',await t.page.$$eval('#col figure.fig',fs=>fs.every(f=>f.tabIndex===-1)));
 
   // bookmarks: the Contents drawer's "Bookmark this page" marks the page at the top; the Contents drawer lists it and jumps to it
