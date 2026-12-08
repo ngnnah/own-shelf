@@ -435,6 +435,8 @@ await t.run(async()=>{
 
   // ---- the corner: a swipe down from the page's top right bookmarks it; a mark in that corner shows a picture highlight
   const cshot=async n=>{await t.shot('corner-'+n+'-390-light');if(shots) await page.screenshot({path:join(shots,`page-corner-${n}.png`)});}; // out/pager-corner-*.png, and $SHOTS_DIR when set
+  // to page n one key at a time, waiting for each turn (ArrowLeft goes forward in this right-to-left book); a slow run can be on any page
+  const goPage=async n=>{for(let i=0;i<10;i++){const c=await where(),k=/pages$/.test(c)?99:+c.split(' ')[0];if(k===n) return;await page.keyboard.press(k<n?'ArrowLeft':'ArrowRight');await sleep(600);}};
   const bmsOf=id=>stateOf(page,id).then(s=>(s&&s.bm)||[]);
   const trashN=()=>page.evaluate(()=>new Promise((res,rej)=>{const r=indexedDB.open('upwind',1);r.onerror=()=>rej(r.error);
     r.onsuccess=()=>{const q=r.result.transaction('kv').objectStore('kv').getAll();q.onsuccess=()=>{r.result.close();res(q.result.filter(x=>x&&x.kind==='bookmark'&&x.bookId==='hl1').length);};};}));
@@ -445,8 +447,7 @@ await t.run(async()=>{
     await page.setViewport({width:w,height:h,deviceScaleFactor:2,isMobile:touch,hasTouch:touch});await sleep(900);
     if(!(await vis('#shelf'))){if(!(await barsOn())) await page.touchscreen.tap(Math.round(w/2),420).catch(()=>page.mouse.click(w/2,420));await sleep(250);await page.click('#bHome');await page.waitForSelector('#shelf:not(.hidden)');}
     await openBook('Marked Pages');
-    for(let i=0;i<4&&(await where())!=='4 / 4';i++){await page.keyboard.press('ArrowLeft');await sleep(250);} // to page 4 (right-to-left: ArrowLeft goes forward)
-    for(let i=0;i<4&&(await where())!=='1 / 4';i++){await page.keyboard.press('ArrowRight');await sleep(250);}
+    await goPage(1);
     const zone=await page.$eval('#pgCorner',z=>{const r=z.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height,iw:innerWidth,pe:getComputedStyle(z).touchAction};});
     ok(`${tag}: the corner zone is the top right 30% of the screen, 110 px tall, vertical drags reach the page's handlers (touch-action pan-x pinch-zoom)`,Math.abs(zone.w-zone.iw*.3)<1.5&&zone.h===110&&zone.x+zone.w===zone.iw&&zone.pe==='pan-x pinch-zoom');
     const X=Math.round(zone.x+zone.w*.6),Y=Math.round(zone.y+30+20);
@@ -457,7 +458,7 @@ await t.run(async()=>{
       await sleep(300);};
     const none=async()=>{const c=await cur(),n=(await bmsOf('hl1')).length;return {c,n};};
     let before=await none();
-    ok(`${tag}: page 1 starts unbookmarked`,before.n===0&&before.c.bmk===0&&!before.c.pressed&&before.c.i==='1 / 4');
+    ok(`${tag}: page 1 starts unbookmarked [${before.c.i}, ${before.n} bookmarks, ${before.c.bmk} ribbons]`,before.n===0&&before.c.bmk===0&&!before.c.pressed&&before.c.i==='1 / 4');
     // short drag, mostly sideways drag, outside the zone, up: nothing
     await drag(X,Y,0,30);
     let a=await none();ok(`${tag}: a drag down of 30 px (under 48) does nothing and does not turn the page`,a.n===0&&a.c.i==='1 / 4'&&a.c.bmk===0);
@@ -553,7 +554,7 @@ await t.run(async()=>{
      ok(`${tag}: with the bookmark ribbon on the same page the mark sits clear of it (gap ${g.gap}px)`,g.bm&&g.gap>=4);}
     if(w===390&&touch){await page.waitForFunction(()=>!document.querySelector('#toast').classList.contains('on'),{timeout:8000}).catch(()=>{});await sleep(300);await cshot(2);}
     // a tap on the mark turns the page
-    for(let i=0;i<8&&(await where())!=='2 / 4';i++){const n=+(await where()).split(' ')[0]; await page.keyboard.press(n<2?'ArrowLeft':'ArrowRight');await sleep(600);} // to page 2, one step at a time, whatever page the slow run is on
+    await goPage(2); // page 2
     {const bx=await page.$eval('#pager .pgs[data-i="1"] .pghl',e=>{const r=e.getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)};});
      const was=await where();
      if(touch) await page.touchscreen.tap(bx.x,bx.y); else await page.mouse.click(bx.x,bx.y);
