@@ -1753,7 +1753,7 @@ function pgTicks(w,N,rtl){
 }
 function pgFill(){ // the pages near the current one hold their picture
   $('#pager').querySelectorAll('.pgs[data-i]').forEach(s=>{
-    const i=+s.dataset.i,near=Math.abs(i-PGI)<=2,im=s.firstElementChild;
+    const i=+s.dataset.i,near=Math.abs(i-PGI)<=2,im=s.querySelector(':scope > img');
     if(near&&!im){const b=DOC.blocks[i],e=document.createElement('img');e.alt=b.alt||'Page '+(i+1);e.decoding='async';e.draggable=false;e.src=b.src;s.append(e);}
     else if(!near&&im) im.remove();
   });
@@ -1785,8 +1785,8 @@ function pgCornerSetup(){
   const z=$('#pgCorner'),rib=z.firstElementChild;let d=null;
   const BAR=48,reset=()=>{rib.style.transform='';rib.style.opacity='';z.classList.remove('drag');$('#pager').classList.remove('pgdrag');};
   const lift=dy=>{const k=Math.max(0,Math.min(dy,BAR)),had=$('#pager .pgs.bmk[data-i="'+PGI+'"]');
-    // not yet bookmarked: the ribbon drops in from above; bookmarked: it slides down and away
-    rib.style.transform=`translateY(${had?k:k-BAR-24}px)`;rib.style.opacity=had?String(1-k/BAR*.7):String(.35+k/BAR*.65);};
+    // not yet bookmarked: the ribbon fades in and settles into its place (the mini bar covers its top); bookmarked: it slides down and away
+    rib.style.transform=`translateY(${had?k:k/BAR*10-10}px)`;rib.style.opacity=had?String(1-k/BAR*.7):String(.35+k/BAR*.65);};
   z.addEventListener('pointerdown',e=>{
     if(!PGON||!DOC||PGI>=DOC.blocks.length||(e.pointerType==='mouse'&&e.button!==0)) return;
     z.dataset.moved='';d={id:e.pointerId,x:e.clientX,y:e.clientY,go:false,moved:false};

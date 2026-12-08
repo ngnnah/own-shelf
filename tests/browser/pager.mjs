@@ -471,7 +471,7 @@ await t.run(async()=>{
     a=await none();ok(`${tag}: a drag up in the zone does nothing`,a.n===0);
     ok(`${tag}: a short drag springs the ribbon back (no ribbon left showing)`,await page.$eval('#pgCorner .pgrib',r=>+getComputedStyle(r).opacity===0));
     // mid-drag: the ribbon follows the finger
-    await drag(X,Y,0,30,{lift:false});
+    await drag(X,Y,0,40,{lift:false});
     {const f=await page.$eval('#pgCorner',z=>{const r=z.querySelector('.pgrib').getBoundingClientRect(),zr=z.getBoundingClientRect();return {on:z.classList.contains('drag'),op:+getComputedStyle(z.querySelector('.pgrib')).opacity,top:r.top-zr.top};});
      ok(`${tag}: mid-drag the ribbon shows and has come part way down`,f.on&&f.op>.4&&f.top<46&&f.top>-30);}
     if(w===390&&touch){await page.screenshot({path:'/private/tmp/claude-501/s/510809107748/scratchpad/page-corner-1.png'});}
@@ -539,6 +539,7 @@ await t.run(async()=>{
       return {pe,bg,sw:{sun:sw('sun'),sky:sw('sky'),coral:sw('coral')},cr,noted,right:sr.right-mr.right,top:mr.top-sr.top,w:mr.width,svg:!!m.querySelector('svg'),cls:m.className};},i);
     const rib=()=>page.$eval('#pager .pgs[data-i="0"]',s=>{const a=getComputedStyle(s,'::after'),sr=s.getBoundingClientRect();return {right:parseFloat(a.right),w:parseFloat(a.width),top:parseFloat(a.top)};});
     let m0=await mark(0),m1=await mark(1),m3=await mark(3);
+    ok(`${tag}: the highlight mark does not keep a page from showing its picture`,await page.$eval('#pager .pgs[data-i="0"]',s=>!!s.querySelector(':scope > .pghl')&&!!s.querySelector(':scope > img')&&s.querySelector('img').naturalWidth>0));
     ok(`${tag}: page 1 (Sunny, no note) shows the mark in Sunny's colour with the highlighter icon, no note badge`,!!m0&&m0.bg===m0.sw.sun&&m0.svg&&!m0.noted&&m0.w===26);
     ok(`${tag}: page 2 (Sky, with a note) shows the mark in Sky's colour with the note badge`,!!m1&&m1.bg===m1.sw.sky&&m1.noted);
     ok(`${tag}: a page with no highlight shows no mark`,m3===null);

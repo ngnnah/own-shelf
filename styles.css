@@ -474,7 +474,7 @@ body.pgon #reader,body.pgon #rail,body.pgon #bar #hbar,body.pgon #bFind,body.pgo
 #pager #pgCorner.drag .pgrib{opacity:1}
 #pager.pgdrag .pgs.bmk::after{visibility:hidden} /* the page's own ribbon gives way to the one under the finger */
 /* A highlighted page's mark, left of the ribbon: the dark highlighter on a disc of the swatch colour (all five swatches give it over 4.5:1) */
-#pager .pghl{--ps:var(--sunS);position:absolute;top:calc(env(safe-area-inset-top,0px) + 43px);right:34px;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:var(--ps);color:#2E2119;box-shadow:0 0 0 2px var(--paper),0 1px 4px rgba(0,0,0,.3);pointer-events:none}
+#pager .pghl{--ps:var(--sunS);position:absolute;z-index:1;top:calc(env(safe-area-inset-top,0px) + 43px);right:34px;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:var(--ps);color:#2E2119;box-shadow:0 0 0 2px var(--paper),0 1px 4px rgba(0,0,0,.3);pointer-events:none}
 #pager .pghl.c-mint{--ps:var(--mintS)} #pager .pghl.c-coral{--ps:var(--coralS)} #pager .pghl.c-sky{--ps:var(--skyS)} #pager .pghl.c-amber{--ps:var(--amberS)}
 #pager .pghl.noted::after{content:"✎";position:absolute;top:-6px;left:-6px;width:14px;height:14px;border-radius:50%;display:grid;place-items:center;background:var(--ink);color:var(--paper);font:700 9px/1 var(--ui,system-ui);box-shadow:0 0 0 1.5px var(--paper)}
 #pager .side{color:var(--muted);font:600 1rem var(--display);text-align:center;padding:1rem}
