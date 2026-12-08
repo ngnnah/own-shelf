@@ -268,7 +268,7 @@ function sheetBody(a) {
     <div class="an-f"><div class="an-date"><span class="dl">Started</span><input type="date" id="anStarted" aria-label="Started"><button class="tb" type="button" data-today="started">Today</button><button class="tb clr" type="button" data-clear="started" aria-label="Clear Started">${XI(16)}</button></div>
     <div class="an-date"><span class="dl">Finished</span><input type="date" id="anFinished" aria-label="Finished"><button class="tb" type="button" data-today="finished">Today</button><button class="tb clr" type="button" data-clear="finished" aria-label="Clear Finished">${XI(16)}</button></div></div>
     <p class="an-status" id="anStatus" role="status"></p>
-    <div class="an-f"><div class="an-sw"><div><span class="lb" id="anDropLb">Dropped</span></div><button class="sw" type="button" role="switch" id="anDrop" aria-checked="false" aria-labelledby="anDropLb"></button></div></div>
+    <div class="an-f"><div class="an-sw"><div><span class="lb" id="anDropLb">Dropped</span></div><button class="an-swb" type="button" role="switch" id="anDrop" aria-checked="false" aria-labelledby="anDropLb"></button></div></div>
     <div class="an-f"><span class="lb">My score</span><div class="sc-pick" id="anScore" role="radiogroup" aria-label="My score"><span class="sc-stars"></span><button type="button" class="sc-clear" data-score="0">Clear</button></div></div>
     <div class="an-f" id="take"><span class="lb">My take</span><div class="an-picked" id="anPicked"></div><div id="anGroups"></div><button class="an-more" type="button" id="anMoreBtn"></button></div>
     <label class="an-f"><span class="lb">In my own words</span><textarea id="anNote" placeholder="What stayed with you?" rows="3"></textarea></label>

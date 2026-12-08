@@ -1767,11 +1767,11 @@ body.picking #shelfBody .cg-t.picked{outline:3px solid var(--sea);outline-offset
 .an-sw{display:flex;align-items:center;justify-content:space-between;gap:1rem;min-height:44px}
 .an-sw .lb{font:600 .82rem var(--ui);color:var(--muted)}
 .an-sw .sub{font:500 .78rem var(--ui);color:var(--muted);display:block;margin-top:.1rem}
-.sw{position:relative;width:52px;height:44px;border:0;padding:0;background:none;flex:none}
-.sw::before{content:"";position:absolute;left:0;right:0;top:7px;height:30px;border-radius:999px;background:color-mix(in srgb,var(--ink) 22%,var(--paper))}
-.sw::after{content:"";position:absolute;left:3px;top:10px;width:24px;height:24px;border-radius:50%;background:var(--sheet);box-shadow:0 1px 3px rgba(0,0,0,.35);transition:left .15s}
-.sw[aria-checked="true"]::before{background:var(--buoy)}
-.sw[aria-checked="true"]::after{left:25px}
+.an-swb{position:relative;width:52px;height:44px;border:0;padding:0;background:none;flex:none}
+.an-swb::before{content:"";position:absolute;left:0;right:0;top:7px;height:30px;border-radius:999px;background:color-mix(in srgb,var(--ink) 22%,var(--paper))}
+.an-swb::after{content:"";position:absolute;left:3px;top:10px;width:24px;height:24px;border-radius:50%;background:var(--sheet);box-shadow:0 1px 3px rgba(0,0,0,.35);transition:left .15s}
+.an-swb[aria-checked="true"]::before{background:var(--buoy)}
+.an-swb[aria-checked="true"]::after{left:25px}
 .an-status{font:500 .84rem var(--ui);color:var(--muted);margin:-.4rem 0 1.15rem}
 .an-status b{color:var(--ink);font-weight:600}
 /* take */
@@ -1875,3 +1875,10 @@ html.an-lock,html.an-lock body{overflow:hidden}
 .an-link{min-width:44px}
 .an-sheet .sc-clear{min-height:44px;min-width:44px}
 .an-grid{align-items:start}
+/* the shelf header keeps Notebook with the Anime button on its first row at 390 px, Add to shelf and Paste on the second */
+@media (max-width:430px){
+  #shelf .sh-top{gap:.5rem}
+  #shelf .sh-top .brand{font-size:1.25rem}
+  #shelf .sh-grp{gap:.4rem}
+  #shelf .sh-grp .btn:not(.icon){padding-inline:.65rem}
+}
