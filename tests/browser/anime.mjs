@@ -61,7 +61,7 @@ const toastText=()=>text('#toast');
 const sections=()=>page.$$eval('#anBody .an-sec',s=>s.map(x=>({h:x.querySelector('h2').firstChild.textContent.trim(),cards:[...x.querySelectorAll('.an-card .an-name')].map(n=>n.textContent)})));
 const cardOf=ti=>page.evaluateHandle(ti=>[...document.querySelectorAll('.an-card')].find(c=>c.querySelector('.an-name').textContent===ti),ti);
 const cardLines=ti=>page.evaluate(ti=>{const c=[...document.querySelectorAll('.an-card')].find(c=>c.querySelector('.an-name').textContent===ti);return c?[...c.querySelectorAll('.an-meta')].map(m=>m.textContent.replace(/\s*·\s*/g,' · ').replace(/\s+/g,' ').trim()):null;},ti);
-const openCard=async ti=>{await (await cardOf(ti)).click();await sheetOpen();};
+const openCard=async ti=>{await page.evaluate(ti=>[...document.querySelectorAll('.an-card')].find(c=>c.querySelector('.an-name').textContent===ti).click(),ti);await sheetOpen();};   // a DOM click: the list redraws when a poster copy lands, and a handle goes stale
 const saveSheet=async()=>{await page.click('#anSave');await until(()=>!document.querySelector('#anSheet'));};
 const openView=async()=>{await page.click('#anBtn');await page.waitForSelector('#anime:not(.hidden)');await until(()=>!document.querySelector('#anBody').textContent.includes('Gathering'));};
 const poll=async(fn,ms=6000)=>{for(const end=Date.now()+ms;Date.now()<end;await sleep(60)){try{if(await fn())return true;}catch(e){}}return false;};
