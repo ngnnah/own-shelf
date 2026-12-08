@@ -116,6 +116,9 @@
 //                   a selection across a picture; the drawer, the Notebook, To sort, Copy all, the export (md, html,
 //                   txt), the Trash, a backup round trip, reload; screenshots (Leather & vellum, Classic, 390 and 1280
 //                   px, day and night)
+//   bookpictures.mjs  pictures in a book: Select text, Picture, pick an image; a figure lands after that paragraph with a Remove button, survives a reload,
+//                   leaves later highlights on their text, goes with Remove and comes back with Undo; a page book has no Picture button;
+//                   no sideways scroll at 390 px (screenshots in out/bookpictures-*.png)
 //   pages.mjs       Pages mode: a book of pictures only (drawn on a canvas) reads as pages, edge to edge at 390 px with no gaps or captions,
 //                   centred at a reading width on a wide screen; a tap opens no toolbar or viewer, pinch zoom not blocked, bookmarks on a
 //                   page, the reading place after a reload, the end-of-chapter links; a book with text unchanged. Settings → On this device:
@@ -178,7 +181,7 @@ import {fileURLToPath} from 'node:url';
 import {launch,quit} from './lib.mjs';
 
 const here=dirname(fileURLToPath(import.meta.url));
-const files=['smoke.mjs','notebook.mjs','search.mjs','notefilter.mjs','join.mjs','deletes.mjs','trash.mjs','undo.mjs','length.mjs','finish.mjs','shelf.mjs','shelves.mjs','grid.mjs','kindle.mjs','words.mjs','wordbox.mjs','notesheet.mjs','wordsheet.mjs','fastscroll.mjs','wordcard.mjs','study.mjs','progress.mjs','sort.mjs','migrate.mjs','linkimport.mjs','paste.mjs','setup.mjs','colours.mjs','signin.mjs','dialogs.mjs','overflow.mjs','listen.mjs','looks.mjs','looks-personal.mjs','commonplace.mjs','links.mjs','libsearch.mjs','libsearch-speed.mjs','pictures.mjs','pages.mjs','pager.mjs','bookplates.mjs','series.mjs','swipe.mjs','trashbin.mjs','export-pick.mjs','contents.mjs','shelfgrid.mjs','bookmarks.mjs','searchexit.mjs','marksync.mjs'];
+const files=['smoke.mjs','notebook.mjs','search.mjs','notefilter.mjs','join.mjs','deletes.mjs','trash.mjs','undo.mjs','length.mjs','finish.mjs','shelf.mjs','shelves.mjs','grid.mjs','kindle.mjs','words.mjs','wordbox.mjs','notesheet.mjs','wordsheet.mjs','fastscroll.mjs','wordcard.mjs','study.mjs','progress.mjs','sort.mjs','migrate.mjs','linkimport.mjs','paste.mjs','setup.mjs','colours.mjs','signin.mjs','dialogs.mjs','overflow.mjs','listen.mjs','looks.mjs','looks-personal.mjs','commonplace.mjs','links.mjs','libsearch.mjs','libsearch-speed.mjs','pictures.mjs','pages.mjs','pager.mjs','bookplates.mjs','series.mjs','swipe.mjs','trashbin.mjs','export-pick.mjs','contents.mjs','shelfgrid.mjs','bookmarks.mjs','searchexit.mjs','marksync.mjs','bookpictures.mjs'];
 const jobs=Math.max(1,Math.floor(Number(process.env.TEST_JOBS))||4),live=jobs===1;
 // Every file serves on its own port: two on one port fail when they run at once, as bookmarks and contents did in one
 // shard (2026-12-08). Checked before anything starts.
@@ -207,7 +210,7 @@ const covers=[
   ['config.js',sel('setup','signin','paste')],
   ['textures/',sel('looks')],
   ['art/',sel('looks-personal')],
-  ['styles.css',sel('pages','pager','searchexit','contents','shelfgrid','overflow','looks','looks-personal','wordbox','notesheet','wordsheet','fastscroll','grid','shelves','colours','length','progress','libsearch','pictures','bookplates','trashbin')],
+  ['styles.css',sel('pages','pager','searchexit','contents','shelfgrid','overflow','looks','looks-personal','wordbox','notesheet','wordsheet','fastscroll','grid','shelves','colours','length','progress','libsearch','pictures','bookplates','trashbin','bookpictures')],
   ['legacy/app-artifact.html',sel('migrate')],
   ['legacy/test-fixture-rich-paste.html',sel('smoke','notebook','join','undo','words','wordcard','wordbox','notesheet','wordsheet','sort','paste','signin','setup','study')],
   ['tests/fixtures/kindle-notebook.html',sel('kindle','grid','colours','overflow','shelves','shelf')],

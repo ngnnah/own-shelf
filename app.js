@@ -1203,7 +1203,7 @@ function blockHTML(b,first,plain){
   if(b.t==='img'){
     // in the reader a tap picks the picture (the toolbar); its corner button, shown while picked, opens the viewer
     const h=!plain&&picHl(b.id),cap=b.caption?`<figcaption>${esc(b.caption)}</figcaption>`:'';
-    return `<figure class="fig${picCls(h)}" ${pid}${h?` data-h="${h.id}"`:''}${plain?'':' tabindex="0"'}><img src="${esc(b.src)}" alt="${esc(b.alt||'')}" loading="lazy" referrerpolicy="no-referrer">${cap}${plain?'':`<button class="zoom" tabindex="-1" aria-label="View larger" title="View larger">${ZOOM}</button>`}</figure>`;
+    return `<figure class="fig${picCls(h)}" ${pid}${h?` data-h="${h.id}"`:''}${plain?'':' tabindex="0"'}><img src="${esc(b.src)}" alt="${esc(b.alt||'')}" loading="lazy" referrerpolicy="no-referrer">${cap}${plain?'':`<button class="zoom" tabindex="-1" aria-label="View larger" title="View larger">${ZOOM}</button>${b.added?'<button class="bkrm" type="button">Remove</button>':''}`}</figure>`;
   }
   return `<p class="hp${first&&b.text.length>140&&/^[A-Za-z"“]/.test(b.text)?' first':''}" ${pid}>${inlineHTML(b,plain)}</p>`;
 }
@@ -1764,6 +1764,7 @@ $('#col').addEventListener('click',e=>{
     if(!ex){const note=DOC.notes.find(x=>String(x.n)===n);const c=document.createElement('div');c.className='fn-card';c.dataset.n=n;const nb=note&&blockIndex[note.id];c.innerHTML=`<b>${n}</b>`+(nb?`<span class="hp" data-pid="${note.id}">${inlineHTML(nb)}</span>`:esc(note?note.text:'Note not found.'));p.after(c);fn.setAttribute('aria-expanded','true');}
     return;}
   if(PAGES&&e.target.closest('figure.fig')){hideTool();return;} // a page: a tap does nothing (no toolbar, no viewer)
+  const rm=e.target.closest('figure.fig .bkrm');if(rm){removeBookPic(rm.closest('figure').dataset.pid);return;}
   const z=e.target.closest('figure.fig .zoom');if(z){const im=z.parentElement.querySelector('img');if(im){$('#lightbox img').src=im.src;$('#lightbox').classList.remove('hidden');}return;}
   const fg=e.target.closest('figure.fig[data-pid]');if(fg){if(picTapped(e)&&!e.target.closest('a')) pickPic(fg); else hideTool();return;}
   const m=e.target.closest('mark.hl');if(m&&getSelection().isCollapsed&&!e.target.closest('a')) showTool(m.getBoundingClientRect(),HL.find(h=>h.id===m.dataset.h));
@@ -1841,7 +1842,7 @@ function showTool(rect,h,pic){
   editing=h||null;picPid=pic||null;markPicked();
   // background-color, not the background shorthand, so the stylesheet's background-clip holds (styles.css, #tool .sw)
   tool.innerHTML=PICKS.map((c,i)=>{const m=`${esc(meaning(c[0]))} (${i+1})`;return `<button class="sw${h&&h.color===c[0]?' on':''}" style="background-color:var(--${c[0]}S)" data-c="${c[0]}" aria-label="${m}" title="${m}"></button>`;}).join('')+
-    `<span class="sep"></span><button class="tb" data-a="note">${h&&h.note?'Edit note':'Note'}</button>`+(h?`<button class="tb" data-a="del">Remove</button>`:pic?'':`<button class="tb" data-a="word">Word</button>`+bmButton(pendingSegs&&pendingSegs[0]&&pendingSegs[0].pid));
+    `<span class="sep"></span><button class="tb" data-a="note">${h&&h.note?'Edit note':'Note'}</button>`+(h?`<button class="tb" data-a="del">Remove</button>`:pic?'':`<button class="tb" data-a="word">Word</button><button class="tb" data-a="pic">Picture</button>`+bmButton(pendingSegs&&pendingSegs[0]&&pendingSegs[0].pid));
   tool.classList.remove('hidden');
   if(coarse){tool.classList.add('docked');return;}
   tool.classList.remove('docked');const w=tool.offsetWidth,hh=tool.offsetHeight;
@@ -1862,8 +1863,26 @@ tool.addEventListener('click',e=>{
     const pid=pendingSegs[0].pid,had=bmList().find(x=>x.pid===pid);getSelection().removeAllRanges();hideTool();
     if(had) bmRemove(had.id); else bmAdd(pid);return;}
   if(b.dataset.a==='word'&&pendingSegs){saveWordFromSel(pendingSegs);return;}
+  if(b.dataset.a==='pic'&&pendingSegs){bkAfter=pendingSegs[0].pid;hideTool();$('#bkPic').click();return;}
   if(b.dataset.a==='note'){let h=editing;if(!h&&pendingSegs){h=addHighlight(pendingSegs,null);getSelection().removeAllRanges();}else if(!h&&picPid) h=addPic(picPid,null);if(h)openNote(h,tool.getBoundingClientRect());hideTool();}
 });
+// Pictures in a book: Select text, Picture, pick an image; it lands after that paragraph as a block {t:'img',added:true}
+// (new id, so no highlight moves) with a Remove button. Removing shows "Removed · Undo".
+let bkAfter=null;
+async function saveBlocks(){keepPos();await saveState(true);await DB.put('doc:'+DOC.id,DOC);await openBook(DOC.id);}
+$('#bkPic').addEventListener('change',async e=>{
+  const f=e.target.files[0];e.target.value='';const at=DOC?DOC.blocks.findIndex(b=>b.id===bkAfter):-1;if(!f||at<0) return;
+  const src=await shrinkImage(f);if(!src){toast("Couldn't read that picture");return;}
+  DOC.blocks.splice(at+1,0,{t:'img',id:'p'+Date.now().toString(36)+Math.random().toString(36).slice(2,5),src,alt:'',sec:DOC.blocks[at].sec,added:true});
+  await saveBlocks();
+});
+async function removeBookPic(id){
+  const at=DOC.blocks.findIndex(b=>b.id===id);if(at<0) return;
+  const [blk]=DOC.blocks.splice(at,1),gone=HL.filter(h=>h.img&&h.segs[0].pid===id);
+  if(gone.length){HL=HL.filter(h=>!gone.includes(h));commit();}
+  await saveBlocks();
+  toast('Removed',{label:'Undo',run:async()=>{DOC.blocks.splice(at,0,blk);HL=HL.concat(gone);if(gone.length)commit();await saveBlocks();}});
+}
 let selT;
 function checkSel(){
   const sel=getSelection();
