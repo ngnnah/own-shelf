@@ -3109,7 +3109,7 @@ function extraHTML(w,k){
     return `<div class="w-add" data-x="add">${miss.length?'<span class="w-addl">Add</span>':''}${miss.map(k=>`<button class="w-addb" data-add="${k}">${k==='dex'?'Example':XL[k]}</button>`).join('')}</div>`;
   }
   const v=w[k]||[],val=k==='dex'?v.map(x=>markWord(x)+(x.cite?`<span class="wx-cite"> — ${esc(x.cite)}</span>`:'')).join('\n'):esc(v.join(', '));
-  return `<section class="wx${v.length?'':' hidden'}" data-x="${k}"><h4 class="w-lbl">${XL[k]}</h4><p class="wx-f" data-k="${k}" contenteditable="plaintext-only" role="textbox" aria-label="${XL[k]} of ${esc(w.term)}"${k==='dex'?' aria-multiline="true" data-ph="One a line"':' data-ph="Separate them with commas"'}>${val}</p></section>`;
+  return `<section class="wx${v.length?'':' hidden'}" data-x="${k}"><h3 class="w-lbl">${XL[k]}</h3><p class="wx-f" data-k="${k}" contenteditable="plaintext-only" role="textbox" aria-label="${XL[k]} of ${esc(w.term)}"${k==='dex'?' aria-multiline="true" data-ph="One a line"':' data-ph="Separate them with commas"'}>${val}</p></section>`;
 }
 // Redraws a card's extras where it shows (the word card, the Words tab), except a field being edited; `only` some.
 function showExtras(w,only){
@@ -3344,7 +3344,7 @@ const wordHTML=w=>{
   const xs=w.examples||[];
   return `<article class="wcard" data-id="${esc(w.id)}"><div class="w-head"><h3 class="w-term">${esc(w.term)}</h3><span class="w-pos">${esc(w.pos||'')}</span><button class="w-del" data-a="del" aria-label="Delete “${esc(w.term)}”">Delete</button></div>`+
     `<p class="w-def" contenteditable="plaintext-only" role="textbox" aria-label="Meaning of ${esc(w.term)}" data-ph="${esc(defPh(w))}">${esc(w.def||'')}</p><p class="w-src">${esc(srcText(w))}</p>`+
-    ['dex','syn','ant'].map(k=>extraHTML(w,k)).join('')+(xs.length?'<h4 class="w-lbl">From your reading</h4>':'')+
+    ['dex','syn','ant'].map(k=>extraHTML(w,k)).join('')+(xs.length?'<h3 class="w-lbl">From your reading</h3>':'')+
     xs.map(x=>`<button class="w-ex" data-book="${esc(x.bookId)}" data-pid="${esc(x.pid)}" data-ws="${x.ws}"><span class="w-q">${exampleHTML(x)}</span><span class="w-bk">${esc(wordBook(x))}</span></button>`).join('')+extraHTML(w,'add')+'</article>';
 };
 // Older words look up their synonyms, antonyms and examples once they're on screen (see enrich).
