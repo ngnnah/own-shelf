@@ -1566,7 +1566,9 @@ $('#scrim').onclick=closeDrawers;document.querySelectorAll('[data-close]').forEa
    synced): Pages, below, or Scroll, the vertical strip of full-width pages. The pager (#pager) is one horizontal
    scroll-snap strip, so the browser's own momentum swipe and snap turn the pages; direction:rtl puts page 1 at the
    right (manga), ltr (ls 'pgdir') for comics. Its slides, in reading order: [a start slide if the book has a chapter
-   before it], one slide per page, the end page, [an end slide if a chapter follows]. A swipe onto either outer slide
+   before it], one slide per page, then either the next chapter's slide (when a chapter follows: no end page between chapters,
+   Nhat, 2026-12-08: "Dont need the The end screen between chapters") or the end page (the last chapter of a series, a book
+   on its own: Back to shelf and the series links). A swipe onto either outer slide
    opens that chapter, at its first page going on, at its last going back. Only the pages near the current one hold
    their <img>, so a long chapter's pictures aren't all in memory twice. The chapter beyond opens only once the finger is
    off the strip, so a swipe that pauses on its slide doesn't have the strip rebuilt under it; and for a moment after a
@@ -1583,7 +1585,7 @@ const ICO_RTL='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke
 const ICO_LTR='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M4 12h15M14 6l6 6-6 6"/></svg>';
 const pgMode=()=>ls.get('pgmode','pages')!=='scroll';
 const pgRtl=()=>ls.get('pgdir','rtl')!=='ltr';
-let PGI=0,pgOff=0,pgLeaving=false,pgT=0,pgW=0; // PGI: the page shown, DOC.blocks.length for the end page; pgOff: 1 when a start slide leads
+let PGI=0,pgOff=0,pgLeaving=false,pgT=0,pgW=0; // PGI: the page shown, DOC.blocks.length for the end page (only a book with nothing after it has one); pgOff: 1 when a start slide leads
 let pgTouch=0,pgBuilt=0; // fingers on the strip; when it was last built (performance.now())
 const pgPid=i=>DOC&&DOC.blocks[i]&&DOC.blocks[i].id;
 const pgIdx=pid=>DOC?DOC.blocks.findIndex(b=>b.id===pid):-1;
@@ -1623,9 +1625,9 @@ function pgSync(){ // after buildReader: the pager follows PGON
   const dt=rtl?'Reading right to left (manga). Tap to read left to right':'Reading left to right (comics). Tap to read right to left';$('#bPgDir').title=dt;$('#bPgDir').setAttribute('aria-label',dt);
   pg.innerHTML=(pgOff?`<div class="pgs side" data-side="prev"><span>‹ ${esc(seqTitle(sr.pre,sr.prev.title))}</span></div>`:'')
     +DOC.blocks.map((b,i)=>`<div class="pgs" data-i="${i}" data-pid="${b.id}"></div>`).join('')
-    +`<div class="pgs endp" data-end><h2>The end.</h2><p class="et">${esc(DOC.title)}</p>${sq.top}${sq.end}<p><button class="btn ghost" id="pgShelf">Back to shelf</button></p></div>`
+    +(sr&&sr.next?'':`<div class="pgs endp" data-end><h2>The end.</h2><p class="et">${esc(DOC.title)}</p>${sq.top}${sq.end}<p><button class="btn ghost" id="pgShelf">Back to shelf</button></p></div>`)
     +(sr&&sr.next?`<div class="pgs side" data-side="next"><span>${esc(seqTitle(sr.pre,sr.next.title))} ›</span></div>`:'');
-  $('#pgShelf').onclick=goShelf;
+  if($('#pgShelf')) $('#pgShelf').onclick=goShelf;
   // the mini bar. A fixed element doesn't hand its scroll to the strip, so a swipe that starts on it is read here and turns the page
   pg.insertAdjacentHTML('beforeend',`<div id="pgMini" role="toolbar" aria-label="Reading controls"><button type="button" id="pmShelf" title="Back to your shelf" aria-label="Back to your shelf">${ICO_SHELF}</button><span id="pmNum" role="button" tabindex="0" title="Go to a page" aria-controls="pmSlide" aria-expanded="false"></span><button type="button" id="pmMode" aria-label="Scroll view: all pages in a column" title="Scroll view: all pages in a column">${ICO_SCROLL}</button></div>`);
   pg.insertAdjacentHTML('beforeend',`<div id="pmSlide" hidden><div class="pm-track"><div class="pm-ticks" aria-hidden="true"></div><input type="range" min="1" max="${DOC.blocks.length}" step="1" aria-label="Page"></div></div>`);
