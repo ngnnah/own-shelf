@@ -4,7 +4,7 @@
 // DevTools protocol) stops a swipe turning; no end page between chapters (a swipe past the last page opens the next chapter), the end page kept on a chapter with nothing after it; a swipe
 // back from page 1 opening the chapter before at its last page; a chapter beyond opening only once the finger lifts, and
 // not when the strip is carried onto an outer slide just as a chapter opens; the place (ST.pg) surviving a reload and a mode switch;
-// progress and finishing; the mini bar (Shelf, the page number, the view switch) while the full bar is hidden; a bookmark on a page and its jump; Scroll mode and a book with text unchanged.
+// progress and finishing; the bar's bookmark button in Page view (shown only there, follows the page, add, remove, Undo, disabled on the end page, 390 and 320 px); the mini bar (Shelf, the page number, the view switch) while the full bar is hidden; a bookmark on a page and its jump; Scroll mode and a book with text unchanged.
 // Usage: node tests/browser/pager.mjs [repo dir]
 // Screenshots: out/pager-*.png, and manga-paged-*.png in $SHOTS_DIR when it is set.
 import {writeFileSync} from 'node:fs';
@@ -321,6 +321,73 @@ await t.run(async()=>{
    await tapAt(.12);await at('1 / 2');await sleep(800);await swipe(-250); // 4 → chapter 3, page 1
    ok('a moment later, a swipe back from page 1 opens the chapter before as usual',(await until(()=>/Two/.test(document.querySelector('.hero h1').textContent)))&&await at('4 / 4'));
   }
+
+  // ---- the bar's bookmark button in Page view: hidden in Scroll, a ribbon that follows the page on screen, at 390 and 320 px
+  const trashBm=()=>page.evaluate(()=>new Promise((res,rej)=>{const r=indexedDB.open('upwind',1);r.onerror=()=>rej(r.error);
+    r.onsuccess=()=>{const q=r.result.transaction('kv').objectStore('kv').getAll();q.onsuccess=()=>{r.result.close();res(q.result.filter(x=>x&&x.kind==='bookmark'&&x.bookId==='c3').length);};};}));
+  const bmBtn=()=>page.$eval('#bPgBm',b=>({hidden:getComputedStyle(b).display==='none',on:b.getAttribute('aria-pressed')==='true',fill:b.querySelector('path').getAttribute('fill'),label:b.getAttribute('aria-label'),title:b.title,dis:b.disabled}));
+  const mid=async()=>{await page.touchscreen.tap(Math.round(page.viewport().width/2),420);await sleep(250);};
+  const bars=async()=>{if(!(await barsOn())) await mid();};
+  const bmCount=async()=>((await stateOf(page,'c3'))||{}).bm?.length||0;
+  const toastBtn=()=>page.click('#toast button');
+  for(const w of [390,320]){
+    await page.setViewport({width:w,height:844,deviceScaleFactor:2,isMobile:true,hasTouch:true});await sleep(900);
+    if(!(await vis('#shelf'))){await bars();await page.click('#bHome');await page.waitForSelector('#shelf:not(.hidden)');}
+    await openBook('Test Manga · 3');
+    // from a clean slate
+    for(let i=0;i<4&&(await where())!=='1 / 2';i++){await page.keyboard.press('ArrowRight');await sleep(250);}
+    await bars();
+    const pg=`${w}px`;
+    let b=await bmBtn();
+    ok(`${pg}: page view shows the bar's bookmark button, outline, "Bookmark this page"`,!b.hidden&&!b.on&&b.fill==='none'&&b.label==='Bookmark this page'&&b.title===b.label);
+    ok(`${pg}: the bar fits on one row (nothing wider than the screen) and the new button is as big as its neighbour, Reading order`,await page.evaluate(()=>{
+      const bs=[...document.querySelectorAll('#bar .bar-in > button')].filter(e=>getComputedStyle(e).display!=='none'),W=innerWidth,
+        r=id=>document.getElementById(id).getBoundingClientRect(),n=r('bPgBm'),d=r('bPgDir');
+      return document.documentElement.scrollWidth<=W&&bs.every(e=>{const q=e.getBoundingClientRect();return q.left>=-.5&&q.right<=W+.5;})
+        &&new Set(bs.map(e=>Math.round(e.getBoundingClientRect().top))).size===1&&Math.abs(n.width-d.width)<1&&Math.abs(n.height-d.height)<1&&n.height>=33;}));
+    const tr0=await trashBm();
+    if(w===390) await shot('pgbm-off-390-light');
+    await tapEl('#bPgBm');
+    await until(()=>document.querySelector('#bPgBm').getAttribute('aria-pressed')==='true');
+    b=await bmBtn();
+    const bm=await stateOf(page,'c3');
+    ok(`${pg}: a tap bookmarks the page on screen; the button is filled, pressed, "Remove bookmark"`,b.on&&b.fill==='currentColor'&&b.label==='Remove bookmark'&&b.title===b.label&&bm.bm&&bm.bm.length===1&&bm.bm[0].pid==='b0');
+    ok(`${pg}: the toast says Bookmarked with Undo and the page shows its ribbon`,/^Bookmarked/.test(await text('#toast'))&&await page.$eval('#pager .pgs[data-i="0"]',e=>e.classList.contains('bmk')));
+    if(w===390){await sleep(300);await shot('pgbm-on-390-light');}
+    await mid();await bars(); // the toast stays; make sure the bar is up for the next tap
+    await tapEl('#bPgBm'); // …and now removes it
+    await until(()=>document.querySelector('#bPgBm').getAttribute('aria-pressed')==='false');
+    ok(`${pg}: a second tap removes it: unpressed, outline, one Trash entry, none in the state`,(await bmBtn()).fill==='none'&&(await bmCount())===0&&(await trashBm())===tr0+1);
+    await toastBtn(); // the toast is "Moved to Trash · Undo"
+    await until(()=>document.querySelector('#bPgBm').getAttribute('aria-pressed')==='true');
+    ok(`${pg}: Undo on the removal brings the bookmark and the pressed button back`,(await bmCount())===1&&(await bmBtn()).on);
+    // another page: unpressed; back: pressed
+    await page.keyboard.press('ArrowLeft');await at('2 / 2');await sleep(200);
+    b=await bmBtn();
+    ok(`${pg}: on page 2 the button is unpressed (outline, "Bookmark this page") and the ribbon is not on page 2`,!b.on&&b.fill==='none'&&b.label==='Bookmark this page'&&await page.$eval('#pager .pgs[data-i="1"]',e=>!e.classList.contains('bmk')));
+    await page.keyboard.press('ArrowRight');await at('1 / 2');await sleep(200);
+    ok(`${pg}: back on page 1 it is pressed again`,(await bmBtn()).on);
+    // the end page has no page to mark: disabled
+    await page.keyboard.press('ArrowLeft');await at('2 / 2');await page.keyboard.press('ArrowLeft');await until(()=>document.querySelector('#barTitle small').textContent==='2 pages');
+    b=await bmBtn();
+    ok(`${pg}: on the end page the button is disabled and unpressed`,b.dis&&!b.on);
+    await page.keyboard.press('ArrowRight');await at('2 / 2');
+    ok(`${pg}: back on a page it works again`,!(await bmBtn()).dis);
+    // Contents lists it as a page; the Trash restore of a removed one brings the button back too
+    await bars();await t.openDrawer('#bToc','#toc');
+    ok(`${pg}: Contents lists "Page 1"`,(await text('#tocList .bmg')).includes('Page 1'));
+    await t.closeDrawer();
+    // Scroll view: the button is hidden
+    await bars();await page.click('#bPgMode');await t.reader();
+    ok(`${pg}: in Scroll view the button is hidden`,(await bmBtn()).hidden);
+    await page.click('#bPgMode');await until(()=>!!document.querySelector('#pager .pgs'));
+    ok(`${pg}: back in page view it shows again`,!(await bmBtn()).hidden);
+    // leave chapter 3 clean for the next width: remove the bookmark on page 1
+    await page.keyboard.press('ArrowRight');await at('1 / 2');await bars();await tapEl('#bPgBm');
+    await until(()=>document.querySelector('#bPgBm').getAttribute('aria-pressed')==='false');
+    ok(`${pg}: removed again, none left in the state`,(await bmCount())===0);
+  }
+  ok('a text book never shows it',await (async()=>{await bars();await page.click('#bHome');await page.waitForSelector('#shelf:not(.hidden)');await openBook('Pictures at Sea');return (await page.$eval('#bPgBm',b=>getComputedStyle(b).display))==='none';})());
 
   // ---- screenshots of the mini bar (only when SHOTS_DIR is set): dark, and a landscape phone
   if(shots){
