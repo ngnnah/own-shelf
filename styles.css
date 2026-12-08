@@ -467,6 +467,16 @@ body.pgon #reader,body.pgon #rail,body.pgon #bar #hbar,body.pgon #bFind,body.pgo
 #pager .pgs{flex:0 0 100%;width:100%;height:100%;box-sizing:border-box;scroll-snap-align:start;scroll-snap-stop:always;position:relative;direction:ltr;display:grid;place-items:center;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
 #pager .pgs img{position:absolute;top:0;bottom:0;left:env(safe-area-inset-left,0px);display:block;width:calc(100% - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px));height:100%;padding:0;border:0;border-radius:0;box-shadow:none;margin:0;object-fit:contain;-webkit-user-drag:none;-webkit-touch-callout:none}
 #pager .pgs.bmk::after{content:"";position:absolute;top:env(safe-area-inset-top,0px);right:12px;width:12px;height:20px;background:var(--buoy);clip-path:polygon(0 0,100% 0,100% 100%,50% 72%,0 100%);pointer-events:none}
+/* The corner: swipe down from the top right to bookmark (app.js pgCornerSetup). Below the safe-area inset, where an iPhone's own swipe opens Control Center */
+#pager #pgCorner{position:fixed;z-index:22;top:env(safe-area-inset-top,0px);right:0;width:30%;height:110px;overflow:hidden;touch-action:pan-x pinch-zoom;-webkit-tap-highlight-color:transparent}
+#pager #pgCorner[hidden],#pager.zoomed #pgCorner{display:none}
+#pager #pgCorner .pgrib{position:absolute;top:46px;right:12px;width:12px;height:20px;background:var(--buoy);clip-path:polygon(0 0,100% 0,100% 100%,50% 72%,0 100%);opacity:0;pointer-events:none}
+#pager #pgCorner.drag .pgrib{opacity:1}
+#pager.pgdrag .pgs.bmk::after{visibility:hidden} /* the page's own ribbon gives way to the one under the finger */
+/* A highlighted page's mark, left of the ribbon: the dark highlighter on a disc of the swatch colour (all five swatches give it over 4.5:1) */
+#pager .pghl{--ps:var(--sunS);position:absolute;z-index:1;top:calc(env(safe-area-inset-top,0px) + 43px);right:34px;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:var(--ps);color:#2E2119;box-shadow:0 0 0 2px var(--paper),0 1px 4px rgba(0,0,0,.3);pointer-events:none}
+#pager .pghl.c-mint{--ps:var(--mintS)} #pager .pghl.c-coral{--ps:var(--coralS)} #pager .pghl.c-sky{--ps:var(--skyS)} #pager .pghl.c-amber{--ps:var(--amberS)}
+#pager .pghl.noted::after{content:"✎";position:absolute;top:-6px;left:-6px;width:14px;height:14px;border-radius:50%;display:grid;place-items:center;background:var(--ink);color:var(--paper);font:700 9px/1 var(--ui,system-ui);box-shadow:0 0 0 1.5px var(--paper)}
 #pager .side{color:var(--muted);font:600 1rem var(--display);text-align:center;padding:1rem}
 #pager .endp{align-content:center;justify-items:center;gap:.9rem;text-align:center;padding:5rem 1.2rem;overflow-y:auto;user-select:text;-webkit-user-select:text}
 #pager .endp h2{margin:0;font:700 clamp(1.8rem,7vw,2.6rem)/1.05 var(--display)}
@@ -501,7 +511,7 @@ body.pgon:not(.pgbars) #bar{transform:translateY(-100%);visibility:hidden;transi
 .pm-ticks span{position:absolute;top:50%;transform:translate(-50%,-50%);padding:1px 3px;border-radius:4px;background:var(--paper);white-space:nowrap}
 body.pgbars #pgMini{display:none}
 #pager .pgs.bmk::after{top:calc(env(safe-area-inset-top,0px) + 46px)} /* the ribbon sits under the mini bar */
-@media (max-height:500px){#pmSlide{top:calc(env(safe-area-inset-top,0px) + 36px);padding:0 .8rem}#pmSlide input{height:28px}#pgMini{top:calc(env(safe-area-inset-top,0px) + 3px);right:calc(env(safe-area-inset-right,0px) + 4px);padding:0 .15rem;font-size:.7rem}#pgMini button{width:26px;height:26px}#pgMini button svg{width:14px;height:14px}#pager .pgs.bmk::after{top:calc(env(safe-area-inset-top,0px) + 34px)}}
+@media (max-height:500px){#pmSlide{top:calc(env(safe-area-inset-top,0px) + 36px);padding:0 .8rem}#pmSlide input{height:28px}#pgMini{top:calc(env(safe-area-inset-top,0px) + 3px);right:calc(env(safe-area-inset-right,0px) + 4px);padding:0 .15rem;font-size:.7rem}#pgMini button{width:26px;height:26px}#pgMini button svg{width:14px;height:14px}#pager .pgs.bmk::after{top:calc(env(safe-area-inset-top,0px) + 34px)}#pager #pgCorner .pgrib{top:34px}#pager .pghl{top:calc(env(safe-area-inset-top,0px) + 31px)}}
 /* a picture highlight in the drawer and the Notebook: a small square of the picture beside its caption or alt text */
 .hpic{display:flex;align-items:center;gap:.75rem}
 .hpic img{flex:none;width:64px;height:64px;object-fit:cover;border-radius:10px;background:var(--sheet)}
