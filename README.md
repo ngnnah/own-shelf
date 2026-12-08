@@ -2,7 +2,9 @@
 
 *Knowledge is power. Wisdom in the margins.*
 
-A personal reading app: put PDFs, pasted articles, web links and Kindle notebook exports on one bookshelf, read them in sections, highlight and annotate, and export your notes. It syncs across devices through Firebase, or keeps everything on one device.
+A digital brain for what you read and note, on phone and desktop. Put PDFs, articles, web links and Kindle notes on one bookshelf, read them in sections, highlight and annotate, and export your notes.
+
+<p align="center"><a href="https://ngnnah.github.io/own-shelf/"><b>Open own-shelf</b></a> · no account, nothing to install</p>
 
 <p align="center">
   <img src="docs/img/screen-shelf.png" width="31%" alt="The shelf: Meditations and Letters from a Stoic as covers on a wooden shelf">
@@ -10,15 +12,24 @@ A personal reading app: put PDFs, pasted articles, web links and Kindle notebook
   <img src="docs/img/screen-notebook.png" width="31%" alt="The Notebook: highlights from every book, one with a note, and Export">
 </p>
 
-**Try it:** https://ngnnah.github.io/own-shelf/, then **Use on this device only**. No account needed; your books stay in that browser. Sign-in on that site is for its owner's family. To sync your own shelf across your devices, [make your own copy](#make-your-own-shelf); it's free.
+## Try it in a minute
+
+1. Open https://ngnnah.github.io/own-shelf/ and tap **Use on this device only**. Your books stay in that browser; nothing is sent anywhere.
+2. Copy an article's text from any web page, then tap **Paste** on the shelf. Or tap **Add to shelf** and choose a PDF, a text or Markdown file, or a Kindle notebook export.
+3. Read it. Select text to highlight it in one of four colours; tap a highlight to add a note.
+4. Open the **Notebook** to see every highlight and note, and **Export** them as Markdown, HTML or plain text.
+5. On iPhone, Safari's **Share → Add to Home Screen** makes it open like an app.
+
+Sign-in on that site is for its owner's family. To keep your own shelf in sync across your devices, [make your own copy](#make-your-own-shelf); it's free.
 
 ## What it does
 
-- **Add anything.** Paste a link or an article, or add a file: PDF, Markdown or a Kindle "Notebook Export". On iPhone, a Shortcut sends a Safari page straight to your shelf. [How import works](docs/import.md)
+- **Add anything.** Paste an article's text, or add a file: PDF, text, Markdown or a Kindle "Notebook Export". Signed in on your own copy, paste a link too, or send a Safari page from the iPhone share sheet. [How import works](docs/import.md)
 - **Read.** Sections and checkpoints, highlights in four colours with notes, bookmarks, saved words with their meaning, and search inside a book.
-- **After reading.** The Notebook gathers every highlight and note across books; saved words come back as flashcards; Commonplace keeps your own notes by month and #tag. Export as Markdown, HTML or plain text.
+- **After reading.** The Notebook gathers every highlight and note across books; saved words come back as flashcards; Commonplace keeps your own notes by month and #tag.
 - **Stay safe.** Undo, a 30-day Trash, and backup files you keep.
-- **Phone first.** Add it to the home screen and it opens like an app. The [user guide](docs/guide.md) shows how to get the most out of it on an iPhone.
+
+The [user guide](docs/guide.md) shows how to get the most out of it on an iPhone.
 
 <p align="center">
   <img src="docs/img/screen-import.png" width="31%" alt="Add to your shelf: choose a file, import a link, or paste text from the clipboard">
@@ -27,7 +38,10 @@ A personal reading app: put PDFs, pasted articles, web links and Kindle notebook
 
 ## Make your own shelf
 
-Your copy runs on your own GitHub Pages site and your own Firebase project, so your books and notes live in your account, not anyone else's. Everything below fits the free plans.
+Your copy runs on your own GitHub Pages site and your own Firebase project, so your books and notes live in your account and sync across your devices. It all fits the free plans: seven steps, the last two optional.
+
+<details>
+<summary><b>The seven steps</b></summary>
 
 1. **Fork this repo.** In your fork: Settings → Pages → Deploy from a branch → `main`, `/ (root)`. Your site is at `https://<you>.github.io/<repo>/`.
 2. **Create a Firebase project** at https://console.firebase.google.com (the free Spark plan is enough; Analytics isn't needed).
@@ -54,6 +68,8 @@ Your copy runs on your own GitHub Pages site and your own Firebase project, so y
 **Updates:** your fork's GitHub page has a **Sync fork** button that brings in new features. `config.js` is yours; new versions keep their settings elsewhere, so it rarely needs merging.
 
 **Free-plan limits:** Firestore stores 1 GiB and allows 20,000 writes a day (own-shelf batches reading progress, so a long session costs a handful); Cloudflare Workers allow 100,000 requests a day.
+
+</details>
 
 ## Run locally
 
