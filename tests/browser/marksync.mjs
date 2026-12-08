@@ -111,7 +111,7 @@ await t.run(async()=>{
   // live: B adds a bookmark and a highlight; A takes them in with no reload and no save of its own
   await bookmark(B,2,3);await highlight(B,2,5);
   await A.bringToFront();
-  ok('A draws B\'s bookmark and highlight as they arrive, from the snapshot',await A.waitForFunction(()=>document.querySelectorAll('#col .hp.bmk').length===2&&document.querySelectorAll('#col mark.hl').length>0&&document.querySelector('#hlCount').textContent==='1',{timeout:8000}).then(()=>true,()=>false));
+  ok('A draws B\'s bookmark and highlight as they arrive, from the snapshot',await A.waitForFunction(()=>document.querySelectorAll('#col .hp.bmk').length===2&&document.querySelectorAll('#col mark.hl').length>0&&document.querySelector('#hlCount').textContent==='3',{timeout:8000}).then(()=>true,()=>false));
 
   // reviewer: a remote mark landing between A's save and its flush is not wiped by A's save
   await nudge(A);await sleep(1300);
@@ -149,7 +149,7 @@ await t.run(async()=>{
 
   // a note deleted on one device does not survive a note edit's field-level replace
   await highlight(B,3,5);
-  ok('B\'s second highlight reaches A',await A.waitForFunction(()=>document.querySelector('#hlCount').textContent==='2',{timeout:6000}).then(()=>true,()=>false));
+  ok('B\'s second highlight reaches A (the pen: 2 highlights + 4 bookmarks)',await A.waitForFunction(()=>document.querySelector('#hlCount').textContent==='6',{timeout:6000}).then(()=>true,()=>false));
   const hid=(await srvMark()).hl[0];
   await remote("s.hlm['"+hid+"'].note='a note'",);
   await A.waitForFunction(h=>document.querySelector('mark[data-h="'+h+'"]')?.classList.contains('noted'),{timeout:6000},hid);

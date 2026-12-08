@@ -287,7 +287,7 @@ await t.run(async()=>{
   if(!(await vis('#reader'))) await page.click('.cover[aria-label^="Atlas of Winds"]');
   await t.reader();await settle();await frames();
   await hlAt(1,2,'sky');await hlAt(3,2,'sun');
-  await until(()=>document.querySelector('#hlCount').textContent==='2');
+  await until(()=>document.querySelector('#hlCount').textContent==='5');
   // a note on the first highlight, so notes-only has something to keep
   await t.openDrawer('#bHl','#drawer');
   await page.click('#drList .hcard[data-id] [data-a="note"]');await page.waitForSelector('#noteBox:not(.hidden)');
@@ -298,12 +298,12 @@ await t.run(async()=>{
   const dcard=await page.$$eval('#drList .bmcard',cs=>cs.map(c=>({tag:c.querySelector('.bmtag').textContent,sec:c.querySelector('.sec').textContent,q:c.querySelector('.q').textContent,svg:!!c.querySelector('.bmtag svg')})));
   ok('each bookmark card: ribbon, "Bookmark", its section, the first 12 words',dcard.length===3&&dcard.every(d=>d.tag==='Bookmark'&&d.svg)&&dcard[0].q===W12(1,4)&&dcard[1].q===W12(2,3)&&dcard[2].q===W12(3,5)&&dcard[0].sec.includes('1. Part 1')&&dcard[2].sec.includes('3. Part 3'));
   ok('the ribbon is in the Look\'s accent',await page.evaluate(()=>{const p=document.createElement('i');p.style.color='var(--buoy)';document.body.appendChild(p);const c=getComputedStyle(p).color;p.remove();return [...document.querySelectorAll('#drList .bmcard .bmi')].every(i=>getComputedStyle(i).color===c);}));
-  ok('the bar\'s count is highlights only',(await text('#hlCount'))==='2');
+  ok('the bar\'s count is highlights plus bookmarks, as All counts them',(await text('#hlCount'))==='5');
   ok('chips: All counts everything, a Bookmarks chip counts bookmarks',(await page.$$eval('#drFilters .chip',c=>c.map(x=>x.textContent))).join('|')==='All 5|With note 1|Important 1|Lesser 1|Bookmarks 3');
   // two bookmarks for the screenshots
   await page.click('#drList .bmcard:nth-of-type(2) [data-a="bmdel"]').catch(()=>{});
   await until(()=>document.querySelectorAll('#drList .bmcard').length===2);
-  ok('Remove on a bookmark: "Moved to Trash · Undo", the list and the state follow, the highlight count stays',(await toast())==='Moved to Trash · Undo'&&(await kinds())==='hbhb'&&(await bmStored(l=>l.length===2)).length===2&&(await text('#hlCount'))==='2');
+  ok('Remove on a bookmark: "Moved to Trash · Undo", the list and the state follow, the bar\'s count drops by one',(await toast())==='Moved to Trash · Undo'&&(await kinds())==='hbhb'&&(await bmStored(l=>l.length===2)).length===2&&(await text('#hlCount'))==='4');
   await nshot('drawer-390-day');
   await page.click('#toast button');await until(()=>document.querySelectorAll('#drList .bmcard').length===3);
   ok('Undo puts it back among the highlights',(await kinds())==='hbbhb'&&(await bmStored(l=>l.length===3)).length===3);
