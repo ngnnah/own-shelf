@@ -25,9 +25,12 @@ const ch2=[await P(0),await S(1),await P(2),await P(3)],ch1=[await P(4),await P(
 const book=(id,title,imgs)=>({meta:{id,shelf:'s1'},doc:doc(id,title,imgs.map(src=>({t:'img',src}))),state:{hl:[],pos:0,maxP:0,done:[],shelf:'s1'}});
 const long=book('long','Long Pages',[...ch2,...ch1,...ch3,ch2[0],ch2[2],ch1[1],ch3[0]]); // 12 pages, on a shelf of its own (not in the series)
 long.meta.shelf=long.state.shelf='s2';
+const marked=book('hl1','Marked Pages',[ch1[0],ch1[1],ch2[0],ch2[2]]); // pages 1-3 carry picture highlights: Sunny, Sky with a note, Coral; page 4 none
+marked.meta.shelf=marked.state.shelf='s2';
+marked.state.hl=[{id:'hA',color:'sun',note:'',segs:[{pid:'b0',s:0,e:0}],img:true,at:1},{id:'hB',color:'sky',note:'A note on page two',segs:[{pid:'b1',s:0,e:0}],img:true,at:2},{id:'hC',color:'coral',note:'',segs:[{pid:'b2',s:0,e:0}],img:true,at:3}];
 const mixed={meta:{id:'mix1'},doc:doc('mix1','Pictures at Sea',[{t:'p',text:'First paragraph of a book with words. '.repeat(8),marks:[],fns:[]},{t:'img',src:ch1[0],alt:'A blue harbour'},{t:'p',text:'Second paragraph. '.repeat(8),marks:[],fns:[]}]),state:{hl:[],pos:0,maxP:0,done:[]}};
 writeFileSync(join(t.tmp,'pager.json'),JSON.stringify({app:'upwind',version:1,exported:new Date().toISOString(),shelves:[{id:'s1',name:'Manga'},{id:'s2',name:'Other'}],
-  books:[book('c1','Test Manga · 1. One',ch1),book('c2','Test Manga · 2. Two',ch2),book('c3','Test Manga · 3. Three',ch3),long,mixed]}));
+  books:[book('c1','Test Manga · 1. One',ch1),book('c2','Test Manga · 2. Two',ch2),book('c3','Test Manga · 3. Three',ch3),long,marked,mixed]}));
 
 const stateOf=(p,id)=>p.evaluate(id=>new Promise((res,rej)=>{const r=indexedDB.open('upwind',1);r.onerror=()=>rej(r.error);
   r.onsuccess=()=>{const g=r.result.transaction('kv').objectStore('kv').get('state:'+id);g.onsuccess=()=>{r.result.close();res(g.result);};};}),id);
@@ -427,6 +430,144 @@ await t.run(async()=>{
       if(w===390){await page.evaluate(()=>scrollTo(0,0));await shot('bmpic-notebook-390-light');}
       await page.click('#nbBack');await page.waitForSelector('#shelf:not(.hidden)');
     }
+  }
+
+
+  // ---- the corner: a swipe down from the page's top right bookmarks it; a mark in that corner shows a picture highlight
+  const bmsOf=id=>stateOf(page,id).then(s=>(s&&s.bm)||[]);
+  const trashN=()=>page.evaluate(()=>new Promise((res,rej)=>{const r=indexedDB.open('upwind',1);r.onerror=()=>rej(r.error);
+    r.onsuccess=()=>{const q=r.result.transaction('kv').objectStore('kv').getAll();q.onsuccess=()=>{r.result.close();res(q.result.filter(x=>x&&x.kind==='bookmark'&&x.bookId==='hl1').length);};};}));
+  const cur=()=>page.evaluate(()=>{const i=document.querySelector('#barTitle small').textContent;return {i,bmk:document.querySelectorAll('#pager .pgs.bmk').length,
+    pressed:document.querySelector('#bPgBm').getAttribute('aria-pressed')==='true',toast:document.querySelector('#toast').textContent};});
+  for(const [w,h,mode] of [[390,844,'touch'],[320,844,'touch'],[1280,800,'mouse']]){
+    const tag=`${w}px ${mode}`,touch=mode==='touch';
+    await page.setViewport({width:w,height:h,deviceScaleFactor:2,isMobile:touch,hasTouch:touch});await sleep(900);
+    if(!(await vis('#shelf'))){if(!(await barsOn())) await page.touchscreen.tap(Math.round(w/2),420).catch(()=>page.mouse.click(w/2,420));await sleep(250);await page.click('#bHome');await page.waitForSelector('#shelf:not(.hidden)');}
+    await openBook('Marked Pages');
+    for(let i=0;i<4&&(await where())!=='4 / 4';i++){await page.keyboard.press('ArrowLeft');await sleep(250);} // to page 4 (right-to-left: ArrowLeft goes forward)
+    for(let i=0;i<4&&(await where())!=='1 / 4';i++){await page.keyboard.press('ArrowRight');await sleep(250);}
+    const zone=await page.$eval('#pgCorner',z=>{const r=z.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height,iw:innerWidth,pe:getComputedStyle(z).touchAction};});
+    ok(`${tag}: the corner zone is the top right 30% of the screen, 110 px tall, vertical drags reach the page's handlers (touch-action pan-x pinch-zoom)`,Math.abs(zone.w-zone.iw*.3)<1.5&&zone.h===110&&zone.x+zone.w===zone.iw&&zone.pe==='pan-x pinch-zoom');
+    const X=Math.round(zone.x+zone.w*.6),Y=Math.round(zone.y+30+20);
+    // a drag from (x,y) by (dx,dy) in steps; touch or mouse
+    const drag=async(x,y,dx,dy,{lift=true,steps=10}={})=>{
+      if(touch){await page.touchscreen.touchStart(x,y);for(let i=1;i<=steps;i++){await page.touchscreen.touchMove(x+dx*i/steps,y+dy*i/steps);await sleep(10);}if(lift) await page.touchscreen.touchEnd();}
+      else{await page.mouse.move(x,y);await page.mouse.down();for(let i=1;i<=steps;i++){await page.mouse.move(x+dx*i/steps,y+dy*i/steps);await sleep(10);}if(lift) await page.mouse.up();}
+      await sleep(300);};
+    const none=async()=>{const c=await cur(),n=(await bmsOf('hl1')).length;return {c,n};};
+    let before=await none();
+    ok(`${tag}: page 1 starts unbookmarked`,before.n===0&&before.c.bmk===0&&!before.c.pressed&&before.c.i==='1 / 4');
+    // short drag, mostly sideways drag, outside the zone, up: nothing
+    await drag(X,Y,0,30);
+    let a=await none();ok(`${tag}: a drag down of 30 px (under 48) does nothing and does not turn the page`,a.n===0&&a.c.i==='1 / 4'&&a.c.bmk===0);
+    await drag(X,Y,60,70);
+    a=await none();ok(`${tag}: a mostly sideways diagonal (dy under twice dx) does nothing`,a.n===0&&a.c.bmk===0);
+    await drag(Math.round(w*.5),Y,0,120);
+    a=await none();ok(`${tag}: a drag down from the middle of the page does nothing`,a.n===0&&a.c.i==='1 / 4');
+    await drag(X,Math.round(zone.y+zone.h+25),0,120);
+    a=await none();ok(`${tag}: a drag down from just below the zone does nothing`,a.n===0&&a.c.i==='1 / 4');
+    await drag(X,Y+60,0,-80);
+    a=await none();ok(`${tag}: a drag up in the zone does nothing`,a.n===0);
+    ok(`${tag}: a short drag springs the ribbon back (no ribbon left showing)`,await page.$eval('#pgCorner .pgrib',r=>+getComputedStyle(r).opacity===0));
+    // mid-drag: the ribbon follows the finger
+    await drag(X,Y,0,30,{lift:false});
+    {const f=await page.$eval('#pgCorner',z=>{const r=z.querySelector('.pgrib').getBoundingClientRect(),zr=z.getBoundingClientRect();return {on:z.classList.contains('drag'),op:+getComputedStyle(z.querySelector('.pgrib')).opacity,top:r.top-zr.top};});
+     ok(`${tag}: mid-drag the ribbon shows and has come part way down`,f.on&&f.op>.4&&f.top<46&&f.top>-30);}
+    if(w===390&&touch){await page.screenshot({path:'/private/tmp/claude-501/s/510809107748/scratchpad/page-corner-1.png'});}
+    if(touch) await page.touchscreen.touchEnd();else await page.mouse.up();
+    await sleep(350);
+    a=await none();ok(`${tag}: let go short of the threshold, nothing is bookmarked and the page did not turn`,a.n===0&&a.c.i==='1 / 4'&&a.c.bmk===0);
+    // the real thing
+    await drag(X,Y,4,70);
+    a=await none();
+    ok(`${tag}: a drag down of 70 px from the corner bookmarks the page: ST.bm, the ribbon on the slide, the bar's button pressed, the toast`,a.n===1&&a.c.bmk===1&&a.c.pressed&&/Bookmarked/.test(a.c.toast)&&a.c.i==='1 / 4');
+    ok(`${tag}: it did not turn the page or show the bars`,a.c.i==='1 / 4'&&!(await barsOn()));
+    // Undo from the toast
+    await page.click('#toast button');await sleep(250);
+    a=await none();ok(`${tag}: Undo in the toast takes the bookmark off`,a.n===0&&a.c.bmk===0&&!a.c.pressed);
+    await drag(X,Y,0,60);
+    a=await none();ok(`${tag}: and a drag adds it again`,a.n===1&&a.c.bmk===1);
+    // on a bookmarked page the same drag removes it, to the Trash
+    const t0=await trashN();
+    await until(()=>!document.querySelector('#toast').classList.contains('on'));
+    await drag(X,Y,0,60);
+    a=await none();
+    ok(`${tag}: on a bookmarked page the drag removes it: nothing in ST.bm, no ribbon, button off, a Trash entry of kind 'bookmark', the toast`,a.n===0&&a.c.bmk===0&&!a.c.pressed&&(await trashN())===t0+1&&/Trash|Moved|removed/i.test(a.c.toast));
+    // a horizontal swipe from the corner still turns the page (back from page 2: a swipe left in a right-to-left book)
+    await page.keyboard.press('ArrowLeft');await sleep(350);
+    {const was=await where();
+     await drag(X,Y,-250,6);await sleep(400);
+     ok(`${tag}: a horizontal swipe that starts in the corner still turns the page, with no bookmark`,was==='2 / 4'&&(await where())==='1 / 4'&&(await bmsOf('hl1')).length===0);
+     await page.keyboard.press('ArrowLeft');await sleep(350);}
+    // a tap in the zone is a tap: the right third goes back a page
+    {const was=await where();
+     if(touch) await page.touchscreen.tap(X,Y); else await page.mouse.click(X,Y);
+     await sleep(350);
+     ok(`${tag}: a tap in the corner zone still turns the page (right third), and bookmarks nothing`,was==='2 / 4'&&(await where())==='1 / 4'&&(await bmsOf('hl1')).length===0);}
+    // a mouse drag must not also click through
+    if(!touch){const was=await where();await drag(X,Y,0,80);ok('1280px mouse: the click that follows a mouse drag turns nothing and toggles no bars',(await where())===was&&!(await barsOn()));
+      await drag(X,Y,0,80);}
+    else {await drag(X,Y,0,80);}
+    // zoomed: nothing
+    await page.evaluate(()=>document.querySelector('#pager').classList.add('zoomed'));
+    {const n0=(await bmsOf('hl1')).length;await drag(X,Y,0,80);
+     ok(`${tag}: while zoomed the corner does nothing`,(await bmsOf('hl1')).length===n0);
+     await page.evaluate(()=>document.querySelector('#pager').classList.remove('zoomed'));}
+    // the bar's button stays in step
+    {const n=(await bmsOf('hl1')).length;await page.keyboard.press('ArrowLeft');await sleep(350);
+     ok(`${tag}: the next page is not bookmarked and the bar's button follows (${n} bookmark kept on the first)`,(await cur()).pressed===false);
+     await page.keyboard.press('ArrowRight');await sleep(350);
+     ok(`${tag}: back on the first page the button is pressed`,(await cur()).pressed===(n>0));}
+    // clean up: remove any bookmark left
+    if((await bmsOf('hl1')).length){await until(()=>!document.querySelector('#toast').classList.contains('on'));await drag(X,Y,0,80);}
+    // the end page ignores it
+    for(let i=0;i<6&&!/pages$/.test(await where());i++){
+      if(/^4 \/ 4/.test(await where())&&touch) await drag(Math.round(w*.15),400,Math.round(w*.7),0); // the key stops on the last page; a swipe goes on to the end page
+      else await page.keyboard.press('ArrowLeft');
+      await sleep(700);}
+    ok(`${tag}: on the end page the corner is off`,/pages$/.test(await where())&&await page.$eval('#pgCorner',z=>getComputedStyle(z).display==='none'));
+    {const n0=(await bmsOf('hl1')).length;await drag(X,Y,0,80);ok(`${tag}: a drag down in its corner bookmarks nothing`,(await bmsOf('hl1')).length===n0);}
+
+    // ---- the highlight mark
+    for(let i=0;i<5&&(await where())!=='1 / 4';i++){await page.keyboard.press('ArrowRight');await sleep(300);}
+    const mark=async i=>page.evaluate(i=>{const s=document.querySelector(`#pager .pgs[data-i="${i}"]`),m=s&&s.querySelector('.pghl');if(!m) return null;
+      const cs=getComputedStyle(m),mr=m.getBoundingClientRect(),sr=s.getBoundingClientRect(),pe=cs.pointerEvents,bg=cs.backgroundColor,col=cs.color,af=getComputedStyle(m,'::after'),noted=af.content!=='none'&&af.content!=='normal';
+      const sw=name=>{const d=document.createElement('i');d.style.color=`var(--${name}S)`;document.body.append(d);const c=getComputedStyle(d).color;d.remove();return c;};
+      const lum=c=>{const [r,g,b]=c.match(/[\d.]+/g).slice(0,3).map(v=>{v/=255;return v<=.03928?v/12.92:((v+.055)/1.055)**2.4;});return .2126*r+.7152*g+.0722*b;};
+      const L1=lum(bg),L2=lum(col),cr=(Math.max(L1,L2)+.05)/(Math.min(L1,L2)+.05);
+      return {pe,bg,sw:{sun:sw('sun'),sky:sw('sky'),coral:sw('coral')},cr,noted,right:sr.right-mr.right,top:mr.top-sr.top,w:mr.width,svg:!!m.querySelector('svg'),cls:m.className};},i);
+    const rib=()=>page.$eval('#pager .pgs[data-i="0"]',s=>{const a=getComputedStyle(s,'::after'),sr=s.getBoundingClientRect();return {right:parseFloat(a.right),w:parseFloat(a.width),top:parseFloat(a.top)};});
+    let m0=await mark(0),m1=await mark(1),m3=await mark(3);
+    ok(`${tag}: page 1 (Sunny, no note) shows the mark in Sunny's colour with the highlighter icon, no note badge`,!!m0&&m0.bg===m0.sw.sun&&m0.svg&&!m0.noted&&m0.w===26);
+    ok(`${tag}: page 2 (Sky, with a note) shows the mark in Sky's colour with the note badge`,!!m1&&m1.bg===m1.sw.sky&&m1.noted);
+    ok(`${tag}: a page with no highlight shows no mark`,m3===null);
+    ok(`${tag}: the icon on its disc has at least 3:1 contrast (${m0&&m0.cr.toFixed(1)}:1)`,!!m0&&m0.cr>=3&&m1.cr>=3);
+    ok(`${tag}: the mark is only a sign (pointer-events none), at the top right and left of the ribbon's place`,!!m0&&m0.pe==='none'&&m0.right>=30&&m0.right<=40);
+    // beside the ribbon: bookmark page 1 and look
+    await drag(X,Y,0,70);await until(()=>!document.querySelector('#toast').classList.contains('on'),undefined).catch(()=>{});
+    {const g=await page.evaluate(()=>{const s=document.querySelector('#pager .pgs[data-i="0"]'),m=s.querySelector('.pghl').getBoundingClientRect(),sr=s.getBoundingClientRect(),a=getComputedStyle(s,'::after');
+       const rl=sr.right-parseFloat(a.right)-parseFloat(a.width);return {bm:s.classList.contains('bmk'),gap:rl-m.right,rt:parseFloat(a.top)+sr.top,mb:m.bottom};});
+     ok(`${tag}: with the bookmark ribbon on the same page the mark sits clear of it (gap ${g.gap}px)`,g.bm&&g.gap>=4);}
+    if(w===390&&touch){await page.waitForFunction(()=>!document.querySelector('#toast').classList.contains('on'),{timeout:8000}).catch(()=>{});await sleep(300);await page.screenshot({path:'/private/tmp/claude-501/s/510809107748/scratchpad/page-corner-2.png'});}
+    // a tap on the mark turns the page
+    await page.keyboard.press('ArrowLeft');await sleep(350);
+    {const bx=await page.$eval('#pager .pgs[data-i="1"] .pghl',e=>{const r=e.getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)};});
+     const was=await where();
+     if(touch) await page.touchscreen.tap(bx.x,bx.y); else await page.mouse.click(bx.x,bx.y);
+     await sleep(400);
+     ok(`${tag}: a tap on the mark (right third, on page 2) turns the page back`,was==='2 / 4'&&(await where())==='1 / 4');}
+    // remove the bookmark of page 1 again (the next toast has to clear first)
+    await until(()=>!document.querySelector('#toast').classList.contains('on'));await drag(X,Y,0,70);
+    // the highlights change: remove page 1's highlight from the drawer
+    if(!(await barsOn())){if(touch) await page.touchscreen.tap(Math.round(w/2),420);else await page.mouse.click(w/2,420);await sleep(300);}
+    await page.click('#bHl');await page.waitForSelector('#drawer.open');await sleep(300);
+    const nCards=await page.$$eval('#drList .hcard',c=>c.length);
+    await page.$eval('#drList .hcard [data-a="del"]',b=>b.click());await sleep(300);
+    ok(`${tag}: removing a highlight in the drawer takes its mark off the page (${nCards} cards before)`,(await page.$$eval('#pager .pghl',a=>a.length))===2);
+    // Undo from the Trash toast brings it back
+    await page.click('#toast button').catch(()=>{});await sleep(400);
+    ok(`${tag}: Undo brings the mark back`,(await page.$$eval('#pager .pghl',a=>a.length))===3);
+    await t.closeDrawer();
   }
 
   // ---- screenshots of the mini bar (only when SHOTS_DIR is set): dark, and a landscape phone
