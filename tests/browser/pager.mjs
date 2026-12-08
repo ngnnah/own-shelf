@@ -457,6 +457,7 @@ await t.run(async()=>{
       else{await page.mouse.move(x,y);await page.mouse.down();for(let i=1;i<=steps;i++){await page.mouse.move(x+dx*i/steps,y+dy*i/steps);await sleep(10);}if(lift) await page.mouse.up();}
       await sleep(300);};
     const none=async()=>{const c=await cur(),n=(await bmsOf('hl1')).length;return {c,n};};
+    if((await bmsOf('hl1')).length){await drag(X,Y,0,70);await until(()=>!document.querySelector('#toast').classList.contains('on'));} // a bookmark left by an earlier size
     let before=await none();
     ok(`${tag}: page 1 starts unbookmarked [${before.c.i}, ${before.n} bookmarks, ${before.c.bmk} ribbons]`,before.n===0&&before.c.bmk===0&&!before.c.pressed&&before.c.i==='1 / 4');
     // short drag, mostly sideways drag, outside the zone, up: nothing
@@ -561,7 +562,8 @@ await t.run(async()=>{
      await until(w=>document.querySelector('#barTitle small').textContent!==w,was).catch(()=>{});await sleep(300);
      {const now=await where();ok(`${tag}: a tap on the mark (page 2, right third) turns the page [was ${was}, now ${now}, at ${bx.x},${bx.y}, bars ${await barsOn()}]`,was==='2 / 4'&&now!==was);}}
     // remove the bookmark of page 1 again (the next toast has to clear first)
-    await until(()=>!document.querySelector('#toast').classList.contains('on'));await drag(X,Y,0,70);
+    await goPage(1);
+    if((await bmsOf('hl1')).length){await until(()=>!document.querySelector('#toast').classList.contains('on'));await drag(X,Y,0,70);}
     // the highlights change: remove page 1's highlight from the drawer
     if(!(await barsOn())){if(touch) await page.touchscreen.tap(Math.round(w/2),420);else await page.mouse.click(w/2,420);await sleep(300);}
     await page.click('#bHl');await page.waitForSelector('#drawer.open');await sleep(300);
