@@ -42,6 +42,7 @@ export function makeLocal({ onError = () => {}, marks } = {}) {
   const chan = typeof BroadcastChannel === 'function' ? new BroadcastChannel('own-shelf-state') : null;   // tells other tabs a state changed
   if (chan && chan.unref) chan.unref();   // (Node: don't keep the process alive)
   const blank = () => ({ hl: [], pos: 0, maxP: 0, done: [] });
+  const ping = k => { if (chan && (k.startsWith('anime:') || k.startsWith('moment:'))) chan.postMessage({ kind: k.slice(0, k.indexOf(':') + 1) }); };   // tells watch() in other tabs
   // read-modify-write of one state record in one transaction; fn(current) → the record to store
   function mutate(id, fn) {
     if (stale) return refuse();
@@ -79,9 +80,16 @@ export function makeLocal({ onError = () => {}, marks } = {}) {
         if (!v.bm && !(cur && cur.bm)) delete out.bm;
         return out;
       });
-      mem.set(k, v); if (!db) return; try { await req(tx('readwrite').put(v, k)); } catch (e) { onError(e); }
+      mem.set(k, v); if (!db) { ping(k); return; } try { await req(tx('readwrite').put(v, k)); } catch (e) { onError(e); } ping(k);
     },
-    async del(k) { if (stale) return refuse(); mem.delete(k); if (!db) return; try { await req(tx('readwrite').delete(k)); } catch (e) {} },
+    async del(k) { if (stale) return refuse(); mem.delete(k); if (!db) { ping(k); return; } try { await req(tx('readwrite').delete(k)); } catch (e) {} ping(k); },
+    // a whole collection (anime: or moment:) and every change to it, from this tab or another: cb(list, false)
+    watch(prefix, cb) {
+      const on = e => { if (e.data && e.data.kind === prefix) api.all(prefix).then(l => cb(l, false)).catch(() => {}); };
+      if (chan) chan.addEventListener('message', on);
+      api.all(prefix).then(l => cb(l, false));
+      return () => { if (chan) chan.removeEventListener('message', on); };
+    },
     async all(prefix) {
       if (!db) return [...mem].filter(([k]) => k.startsWith(prefix)).map(([, v]) => v);
       try { return await req(tx('readonly').getAll(IDBKeyRange.bound(prefix, prefix + '\uffff'))); } catch (e) { return []; }
@@ -170,8 +178,8 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
   const col = (...p) => fs.collection(db, ...base, ...p);
   const split = k => { const i = k.indexOf(':'); return [k.slice(0, i), k.slice(i + 1)]; };
   const plain = v => v == null ? v : JSON.parse(JSON.stringify(v)); // drops undefined, keeps Firestore happy
-  const COLL = { meta: 'meta', state: 'state', settings: 'settings', trash: 'trash', word: 'words', entry: 'entries', plate: 'plates' };   // key kind → collection
-  const LISTED = { meta: 'meta', trash: 'trash', word: 'words', entry: 'entries' };   // key kinds that all(prefix) can list
+  const COLL = { meta: 'meta', state: 'state', settings: 'settings', trash: 'trash', word: 'words', entry: 'entries', plate: 'plates', anime: 'anime', moment: 'moments' };   // key kind → collection
+  const LISTED = { meta: 'meta', trash: 'trash', word: 'words', entry: 'entries', anime: 'anime', moment: 'moments' };   // key kinds that all(prefix) can list
   const pathFor = (kind, id) => COLL[kind] ? [COLL[kind], id] : null;
 
   // Read the server copy when it answers quickly, otherwise the offline cache.
@@ -321,7 +329,7 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
         return;
       }
       const p = pathFor(kind, id); if (!p) return;
-      if (kind === 'settings' || kind === 'trash' || kind === 'plate') { write(p, v); return; }   // rare: write straight away (the SDK sends writes in order, so a plate lands before the list that names it)
+      if (kind === 'settings' || kind === 'trash' || kind === 'plate' || kind === 'anime' || kind === 'moment') { write(p, v); return; }   // rare: write straight away (the SDK sends writes in order, so a plate lands before the list that names it)
       pending.set(k, { p, v: plain(v) });
       if (!timer) timer = setTimeout(flush, delay);
     },
@@ -404,6 +412,12 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
       pending.forEach((job, key) => { if (key.startsWith(prefix)) { const i = list.findIndex(x => x.id === job.v.id); if (i >= 0) list[i] = job.v; else list.push(job.v); } });
       return list;
     },
+    // a whole collection live (anime: or moment:): other devices' changes show up without a reload. cb(list, fromCache)
+    watch(prefix, cb, onErr = onError) {
+      const name = LISTED[prefix.replace(/:$/, '')];
+      if (!name) return () => {};
+      return fs.onSnapshot(col(name), s => cb(s.docs.map(d => d.data()), !!(s.metadata && s.metadata.fromCache)), onErr);
+    },
     // live shelf: other devices' changes show up without a reload
     watchMeta(cb, onErr = onError) {
       return fs.onSnapshot(col('meta'), s => {
@@ -463,8 +477,9 @@ export async function exportShelf(db, metas, shelves, studyLog, bookplates) {
     const [doc, state] = await Promise.all([db.get('doc:' + meta.id), db.get('state:' + meta.id)]);
     if (doc) books.push({ meta, doc, state: state || null });
   }
-  const words = await db.all('word:'), entries = await db.all('entry:');
-  return { app: 'upwind', version: 1, exported: new Date().toISOString(), books, words, entries, ...(shelves ? { shelves } : {}), ...(studyLog ? { studyLog } : {}), ...(bookplates && bookplates.length ? { bookplates } : {}) };
+  const words = await db.all('word:'), entries = await db.all('entry:'), anime = await db.all('anime:');
+  const ids = new Set(anime.map(a => a.id)), moments = anime.length ? (await db.all('moment:')).filter(m => ids.has(m.animeId)) : [];   // the pictures of shows on the list
+  return { app: 'upwind', version: 1, exported: new Date().toISOString(), books, words, entries, ...(anime.length ? { anime, moments } : {}), ...(shelves ? { shelves } : {}), ...(studyLog ? { studyLog } : {}), ...(bookplates && bookplates.length ? { bookplates } : {}) };
 }
 
 // Adds books that aren't on the shelf yet (one in the Trash comes back with its stored content and state). For books
@@ -482,7 +497,7 @@ export async function importShelf(db, data, existing, metaFor, shelves = [], opt
   if (!data || data.app !== 'upwind' || !Array.isArray(data.books)) throw new Error('not_backup');
   if (data.version > 1) throw new Error('newer_version');
   const have = new Set(existing.map(m => m.id));
-  const res = Object.assign(opts.res || {}, { added: 0, merged: 0, highlights: 0, bookmarks: 0, metas: [], words: 0, entries: 0 });
+  const res = Object.assign(opts.res || {}, { added: 0, merged: 0, highlights: 0, bookmarks: 0, metas: [], words: 0, entries: 0, anime: 0, moments: 0, animeIds: [] });
   const say = opts.onProgress || (() => {});
   const valid = data.books.filter(b => { const id = b && b.doc && (b.doc.id || (b.meta && b.meta.id)); return id && Array.isArray(b.doc.blocks); });
   res.total = valid.length; let seen = 0;
@@ -576,8 +591,24 @@ export async function importShelf(db, data, existing, metaFor, shelves = [], opt
     if (have && (have.up || 0) >= up) continue;
     await db.put('entry:' + e.id, { ...e, up }); res.entries++;
   }
+  // anime: added when missing; one on both sides keeps the newer `up`. A moment's picture (a record of its own) is added
+  // when missing, before the show that names it. Malformed ones are skipped (see validAnime, validMoment).
+  for (const m of Array.isArray(data.moments) ? data.moments : []) {
+    if (!validMoment(m) || await db.get('moment:' + m.id)) continue;
+    await db.put('moment:' + m.id, m); res.moments++;
+  }
+  for (const a of Array.isArray(data.anime) ? data.anime : []) {
+    if (!validAnime(a)) continue;
+    const up = Number.isFinite(a.up) ? a.up : (Number.isFinite(a.added) ? a.added : 0), have = await db.get('anime:' + a.id);
+    if (have && (have.up || 0) >= up) continue;
+    await db.put('anime:' + a.id, { ...a, up }); res.anime++; res.animeIds.push(a.id);
+  }
   return res;
 }
+// A show: an id without '/' and a title. A moment's picture: an id, the show's id and a JPEG or PNG data URL under 1 MiB.
+export const MOMENT_BYTES = 1000 * 1024;
+export const validAnime = a => !!a && typeof a.id === 'string' && !!a.id && !a.id.includes('/') && typeof a.title === 'string' && !!a.title.trim();
+export const validMoment = m => !!m && typeof m.id === 'string' && !!m.id && !m.id.includes('/') && typeof m.animeId === 'string' && !!m.animeId && typeof m.src === 'string' && /^data:image\//.test(m.src) && m.src.length <= MOMENT_BYTES;
 
 // Clears this device's downloaded copy of the account (Firestore's offline cache), never an unsynced change.
 // Needs a connection; the app's own queue is flushed, then Firestore's pending writes must reach the server within

@@ -4,7 +4,7 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "test": "node worker/worker.test.mjs && node store.test.mjs && node parse.test.mjs && node vocab.test.mjs",
+    "test": "node worker/worker.test.mjs && node store.test.mjs && node parse.test.mjs && node vocab.test.mjs && node anime-core.test.mjs && node --test tests/anime-lookup.test.mjs",
     "test:browser": "node tests/browser/run.mjs",
     "test:changed": "node tests/browser/run.mjs --changed",
     "chrome": "npx @puppeteer/browsers install chrome@stable --path ~/.cache/puppeteer",

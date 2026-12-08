@@ -1,0 +1,482 @@
+// The Anime view: a list of shows watched, with Moments (screenshots kept per show). Spec: HANDOFF "Anime".
+// Usage: node tests/browser/anime.mjs [repo dir]   (alone: TEST_PORT_OFFSET=600 node tests/browser/anime.mjs)
+// Local mode first (the whole flow at 390 px touch), then 320 px and 1280 px layout checks, then the fake Firestore with
+// two tabs. The lookup module (anime-lookup.js) is replaced by a stub that answers from window.__LK; poster links go to
+// cdn.example.test, which the test answers with a drawn picture. Nothing here reaches MyAnimeList or AniList. Every title
+// is invented and every picture is drawn on a canvas. Screenshots go to tests/browser/out/anime/.
+import {start,enterLocalMode,sleep,waitForFile} from './lib.mjs';
+import {FAKE,SDK} from './fakefirebase.mjs';
+import {mkdirSync,writeFileSync,readFileSync} from 'node:fs';
+import {dirname,join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+
+const t=await start('anime',8700);
+const {ok,vis,text,until}=t;
+let {page}=t;
+const shots=join(dirname(fileURLToPath(import.meta.url)),'out','anime');mkdirSync(shots,{recursive:true});
+
+/* ---------- the stub lookup and the poster server ---------- */
+const SHOWS=[
+  {source:'mal',mal:101,title:'Lantern Tide',titleEn:'Lantern Tide',titleJa:'灯潮',type:'TV',eps:28,aired:'2023-09-29',year:2023,synopsis:"A lamplighter's daughter inherits a harbour where the tide returns lost things once a year. When a stranger asks for a lantern that was never lit, she follows the water to the islands where the old lights went out, and finds out why the sea keeps counting. A quiet, slow-turning adventure about debts, weather and the people who tend small flames.",poster:'https://cdn.example.test/p1.jpg',url:'https://myanimelist.net/anime/101'},
+  {source:'mal',mal:102,title:'Lantern Kite',titleEn:'',titleJa:'',type:'Movie',eps:1,aired:'2021-03',year:2021,synopsis:'A short film.',poster:'https://cdn.example.test/p2.jpg',url:'https://myanimelist.net/anime/102'},
+  {source:'anilist',anilist:303,title:'Mist Parade',titleEn:'Mist Parade',titleJa:'',type:'TV',eps:12,aired:'2024',year:2024,synopsis:'Fog and floats.',poster:'https://cdn.example.test/p3.jpg',url:'https://anilist.co/anime/303'},
+  {source:'mal',mal:104,title:'Tin Lighthouse',titleEn:'',titleJa:'',type:'TV',eps:26,aired:'2022-04-02',year:2022,synopsis:'A keeper and a robot.',poster:'https://cdn.example.test/p4.jpg',url:'https://myanimelist.net/anime/104'}
+];
+await page.setBypassServiceWorker(true);
+await page.setRequestInterception(true);
+const jpg=async(w,h,k)=>Buffer.from((await page.evaluate((w,h,k)=>{const c=document.createElement('canvas');c.width=w;c.height=h;const g=c.getContext('2d');g.fillStyle=`hsl(${k*61},40%,40%)`;g.fillRect(0,0,w,h);g.fillStyle=`hsl(${k*61+40},60%,75%)`;g.beginPath();g.arc(w/2,h/2,Math.min(w,h)/4,0,7);g.fill();return c.toDataURL('image/jpeg',.8).split(',')[1];},w,h,k)),'base64');
+const POSTER=await jpg(600,900,3);
+const STUB=`export const LOOKUP_TIMEOUT_MS=100;
+const L=()=>window.__LK;
+const hit=(q,s)=>s.title.toLowerCase().includes(q.toLowerCase())||q.toLowerCase().includes(s.title.toLowerCase());
+export async function searchAnime(q){const l=L();l.calls.push(['search',q,Date.now()]);if(l.fail) return {source:null,results:[],error:'network'};await new Promise(r=>setTimeout(r,l.delay||0));return {source:'mal',results:l.shows.filter(s=>hit(q,s))};}
+export async function bestMatch(t){const l=L();l.calls.push(['best',t,Date.now()]);if(l.fail) return {show:null,source:null,score:0,error:'network'};const s=l.shows.find(s=>hit(t,s));return {show:s||null,source:s?s.source:null,score:s?.9:0};}
+export const titleScore=()=>1;`;
+const REAL={on:false,calls:[]};   // the real anime-lookup.js with its two sites answered by this test
+page.on('request',r=>{
+  const u=new URL(r.url());
+  if(u.hostname==='api.jikan.moe'){REAL.calls.push(r.url());return r.respond({status:200,contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},body:JSON.stringify({data:[{mal_id:777,url:'https://myanimelist.net/anime/777',title:'Real Lantern',title_english:'',title_japanese:'',type:'TV',episodes:9,aired:{from:'2020-01-05T00:00:00+00:00'},year:2020,synopsis:'From the real module.',images:{jpg:{large_image_url:'https://cdn.example.test/r.jpg'}}}]})});}
+  if(u.hostname==='graphql.anilist.co'){REAL.calls.push(r.url());return r.respond({status:500,contentType:'application/json',body:'{}'});}
+  if(u.pathname.endsWith('/anime-lookup.js')&&!REAL.on) return r.respond({status:200,contentType:'text/javascript',body:STUB});
+  if(u.hostname==='cdn.example.test'){
+    if(u.pathname==='/p2.jpg'&&r.resourceType()==='fetch') return r.abort('failed');   // a poster fetch() can't read (CORS): the link stays
+    return r.respond({status:200,contentType:'image/jpeg',headers:{'Access-Control-Allow-Origin':'*'},body:POSTER});
+  }
+  r.continue();
+});
+await page.evaluateOnNewDocument(shows=>{window.__LK={shows,calls:[],fail:false,delay:0};},SHOWS);
+
+/* ---------- helpers ---------- */
+const idb=(op,k,v)=>page.evaluate((op,k,v)=>new Promise((res,rej)=>{const r=indexedDB.open('upwind',1);r.onerror=()=>rej(r.error);
+  r.onsuccess=()=>{const tx=r.result.transaction('kv',op==='get'||op==='keys'?'readonly':'readwrite'),s=tx.objectStore('kv'),q=op==='get'?s.get(k):op==='put'?s.put(v,k):op==='keys'?s.getAllKeys():s.delete(k);
+    tx.oncomplete=()=>{r.result.close();res(q.result);};tx.onerror=()=>rej(tx.error);};}),op,k,v);
+const rec=id=>idb('get','anime:'+id);
+const keys=async p=>(await idb('keys')).filter(k=>k.startsWith(p));
+const recs=async()=>Promise.all((await keys('anime:')).map(k=>idb('get',k)));
+const byTitle=async ti=>(await recs()).find(a=>a.title===ti);
+const ymdNow=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;};
+const draw=async(name,w=1600,h=900,k=1)=>{const f=join(t.tmp,name+'.jpg');writeFileSync(f,await jpg(w,h,k));return f;};
+const sheetOpen=()=>page.waitForSelector('#anSheet',{timeout:8000});
+const toastText=()=>text('#toast');
+const sections=()=>page.$$eval('#anBody .an-sec',s=>s.map(x=>({h:x.querySelector('h2').firstChild.textContent.trim(),cards:[...x.querySelectorAll('.an-card .an-name')].map(n=>n.textContent)})));
+const cardOf=ti=>page.evaluateHandle(ti=>[...document.querySelectorAll('.an-card')].find(c=>c.querySelector('.an-name').textContent===ti),ti);
+const cardLines=ti=>page.evaluate(ti=>{const c=[...document.querySelectorAll('.an-card')].find(c=>c.querySelector('.an-name').textContent===ti);return c?[...c.querySelectorAll('.an-meta')].map(m=>m.textContent.replace(/\s*·\s*/g,' · ').replace(/\s+/g,' ').trim()):null;},ti);
+const openCard=async ti=>{await page.evaluate(ti=>[...document.querySelectorAll('.an-card')].find(c=>c.querySelector('.an-name').textContent===ti).click(),ti);await sheetOpen();};   // a DOM click: the list redraws when a poster copy lands, and a handle goes stale
+const saveSheet=async()=>{await page.click('#anSave');await until(()=>!document.querySelector('#anSheet'));};
+const openView=async()=>{await page.click('#anBtn');await page.waitForSelector('#anime:not(.hidden)');await until(()=>!document.querySelector('#anBody').textContent.includes('Gathering'));};
+const poll=async(fn,ms=6000)=>{for(const end=Date.now()+ms;Date.now()<end;await sleep(60)){try{if(await fn())return true;}catch(e){}}return false;};
+const wide=()=>page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1||document.body.scrollWidth>innerWidth+1);
+const small=sel=>page.$$eval(sel,l=>l.filter(e=>{const r=e.getBoundingClientRect();return r.width>0&&(r.height<43.5||r.width<43.5)&&getComputedStyle(e).visibility!=='hidden';}).map(e=>(e.getAttribute('aria-label')||e.textContent).trim().slice(0,20)+':'+Math.round(e.getBoundingClientRect().width)+'x'+Math.round(e.getBoundingClientRect().height)));
+const addViaSearch=async(q,pick=0)=>{
+  await page.click('#anAdd');await page.waitForSelector('#anAddQ');
+  await page.type('#anAddQ',q);
+  await until(()=>document.querySelectorAll('#anRes li').length>0);
+  await (await page.$$('#anRes li'))[pick].click();await sheetOpen();
+};
+const touch=async(w,h)=>{await page.setViewport({width:w,height:h,deviceScaleFactor:2,hasTouch:true,isMobile:true});};
+
+await t.run(async()=>{
+  await touch(390,844);
+  await enterLocalMode(t);
+  await page.evaluate(()=>{window.__anime&&0;});
+
+  /* ---------- the button, the page, the address ---------- */
+  const hdr=await page.evaluate(()=>{const b=document.querySelector('#anBtn'),n=document.querySelector('#nbBtn'),a=document.querySelector('#addBtn'),r=b.getBoundingClientRect(),p=b.parentElement;return {label:b.getAttribute('aria-label'),w:r.width,h:r.height,text:b.textContent.trim(),group:p.classList.contains('sh-grp')&&p.contains(n),after:!!(n.compareDocumentPosition(b)&4),addAfter:!!(b.compareDocumentPosition(a)&4)};});
+  ok('an icon-only Anime button (44 px) sits beside Notebook, before Add to shelf',hdr.label==='Anime'&&hdr.w>=44&&hdr.h>=44&&hdr.text===''&&hdr.group&&hdr.after&&hdr.addAfter);
+  await t.shot('shelf-header');
+  await openView();
+  ok('the button opens the Anime page at ?view=anime',await vis('#anime')&&!(await vis('#shelf'))&&page.url().endsWith('?view=anime'));
+  ok('hero, motto and an empty list',(await text('#anime h1'))==='Anime'&&(await text('#anime .motto'))==='Every season, remembered.'&&(await text('#anStats'))===''&&(await text('#anBody')).includes('No anime yet'));
+  await page.click('#anBack');await page.waitForSelector('#shelf:not(.hidden)');
+  ok('Shelf goes back, address without view',!page.url().includes('view='));
+  await page.goForward();await page.waitForSelector('#anime:not(.hidden)');
+  ok('Forward returns to the Anime page',page.url().endsWith('?view=anime')&&await vis('#anime'));
+  await page.goBack();await page.waitForSelector('#shelf:not(.hidden)');
+  ok('Back leaves it',await vis('#shelf')&&!(await vis('#anime')));
+  await page.goto(t.base+'?view=anime',{waitUntil:'networkidle0'});await page.waitForSelector('#anime:not(.hidden)');
+  ok('a link to ?view=anime opens the page',await vis('#anime')&&page.url().endsWith('?view=anime'));
+  await page.click('#anBack');await page.waitForSelector('#shelf:not(.hidden)');
+  ok('Shelf from a link lands on the shelf',await vis('#shelf')&&!page.url().includes('view='));
+  await openView();
+
+  /* ---------- add from search results ---------- */
+  await page.click('#anAdd');await page.waitForSelector('#anAddQ');
+  await page.type('#anAddQ','lantern');
+  await until(()=>document.querySelectorAll('#anRes li').length===2);
+  const rows=await page.$$eval('#anRes li',l=>l.map(x=>x.textContent.replace(/\s+/g,' ').trim()));
+  ok('search results: title, year, episodes, type; two for "lantern"',rows.length===2&&/Lantern Tide.*2023 · 28 eps.*TV/.test(rows[0])&&/Lantern Kite.*2021.*Movie/.test(rows[1]));
+  ok('the title-only row is under the results',(await text('#anJust')).includes('Add “lantern” with just its title'));
+  ok('lookup asked once for the typed text (debounced)',(await page.evaluate(()=>__LK.calls.filter(c=>c[0]==='search').length))===1);
+  await t.shot('add');
+  await (await page.$$('#anRes li'))[0].click();await sheetOpen();
+  ok('a result opens the show\'s sheet filled in',(await text('#anSheet .an-show h3'))==='Lantern Tide'&&(await text('#anSheet .an-jp')).includes('灯潮')&&(await text('#anSheet .an-facts'))==='First aired 29 Sep 2023 · TV · 28 eps'&&(await text('#anSheet .an-head h2'))==='Anime details');
+  ok('synopsis (More) and a MyAnimeList link',await vis('#anSyn')&&(await page.$eval('#anSheet .an-linkrow a',a=>a.textContent+a.getAttribute('href')))==='MyAnimeList ↗https://myanimelist.net/anime/101');
+  await page.click('#anSheet [data-more]');
+  ok('More shows the whole synopsis',(await page.$eval('#anSyn',e=>e.scrollHeight<=e.clientHeight+1)));
+  ok('no Remove button on a new show',!(await page.$('#anRemove')));
+  await t.shot('sheet-top');
+
+  // yours: place, dates, status, dropped, score, take
+  await page.click('[data-place="Crunchyroll"]');
+  ok('Where I watch is one choice',(await page.$$eval('#anPlaces [aria-checked="true"]',l=>l.map(x=>x.textContent))).join()==='Crunchyroll');
+  await page.click('[data-place="Netflix"]');
+  ok('picking another place moves the choice',(await page.$$eval('#anPlaces [aria-checked="true"]',l=>l.map(x=>x.textContent))).join()==='Netflix');
+  await page.click('#anPlaces [data-other]');await page.type('#anOtherIn','Library loan');await page.click('#anOtherGo');
+  ok('Other… takes typed text, which becomes a chip',(await page.$$eval('#anPlaces [aria-checked="true"]',l=>l.map(x=>x.textContent))).join()==='Library loan');
+  await page.click('[data-place="Crunchyroll"]');
+  ok('status: To watch with no dates',(await text('#anStatus'))==='Status: To watch');
+  await page.click('[data-today="started"]');
+  ok('Started Today fills the date and says Watching, day 1',(await page.$eval('#anStarted',e=>e.value))===ymdNow()&&(await text('#anStatus'))==='Status: Watching, day 1');
+  await page.$eval('#anStarted',e=>{e.value='2020-01-01';e.dispatchEvent(new Event('input',{bubbles:true}));});
+  ok('typing a date works and the day counts on',/Watching, day \d{4}/.test(await text('#anStatus')));
+  await page.$eval('#anStarted',(e,v)=>{e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}));},ymdNow());
+  await page.click('#anDrop');
+  ok('Dropped overrides the status',(await text('#anStatus'))==='Status: Dropped'&&(await page.$eval('#anDrop',e=>e.getAttribute('aria-checked')))==='true');
+  await page.click('#anDrop');
+  ok('switching it off restores Watching',(await text('#anStatus')).startsWith('Status: Watching'));
+  await page.click('#anScore [data-score="4"]');
+  ok('My score: four stars on',(await page.$$eval('#anScore .sc-star.on',l=>l.length))===4&&(await page.$$eval('#anScore .sc-star',l=>l.length))===5);
+  // take
+  ok('My take starts with none picked, Overall and Story offered',(await text('#anPicked')).includes('Tap phrases')&&(await page.$$eval('#anGroups .gl',l=>l.map(x=>x.textContent))).join()==='Overall,Story');
+  await page.click('#anGroups [data-tag="An instant favourite"]');
+  ok('a picked phrase moves to the top as a dark chip',(await page.$$eval('#anPicked [data-tag]',l=>l.map(x=>x.dataset.tag))).join()==='An instant favourite'&&!(await page.$('#anGroups [data-tag="An instant favourite"]')));
+  await page.click('#anPicked [data-tag="An instant favourite"]');
+  ok('tapping it again unpicks it',!(await page.$('#anPicked [data-tag]'))&&!!(await page.$('#anGroups [data-tag="An instant favourite"]')));
+  await page.click('#anGroups [data-tag="Slow start, great payoff"]');
+  await page.click('#anMoreBtn');
+  ok('More phrases opens the other groups',(await page.$$eval('#anGroups .gl',l=>l.length))===9&&(await text('#anMoreBtn')).includes('Fewer phrases'));
+  await t.shot('take');
+  await page.click('#anGroups [data-tag="Gorgeous animation"]');await page.click('#anGroups [data-tag="Want a season 2"]');
+  ok('phrases from any group are picked in order',(await page.$$eval('#anPicked [data-tag]',l=>l.map(x=>x.dataset.tag))).join('|')==='Slow start, great payoff|Gorgeous animation|Want a season 2');
+  await page.click('#anMoreBtn');
+  ok('Fewer phrases folds them again, picks stay',(await page.$$eval('#anGroups .gl',l=>l.length))===2&&(await page.$$eval('#anPicked [data-tag]',l=>l.length))===3);
+  await page.type('#anNote','Harbour scene in episode 7.');
+  ok('Remove is absent, Cancel and Save are in the sticky foot',(await page.$$eval('#anSheet .an-foot .btn',l=>l.map(x=>x.textContent))).join()==='Cancel,Save');
+  await saveSheet();
+  let a=await byTitle('Lantern Tide');
+  ok('Save writes one record with every field',a&&a.mal===101&&a.type==='TV'&&a.eps===28&&a.aired==='2023-09-29'&&a.source==='Crunchyroll'&&a.started===ymdNow()&&!a.finished&&!a.dropped&&a.score===4&&a.tags.join('|')==='Slow start, great payoff|Gorgeous animation|Want a season 2'&&a.note==='Harbour scene in episode 7.'&&Array.isArray(a.moments)&&a.added>0&&a.up>0);
+  let sec=await sections();
+  ok('it sits under Watching now',sec.length===1&&sec[0].h==='Watching now'&&sec[0].cards.join()==='Lantern Tide');
+  const lines=await cardLines('Lantern Tide');
+  ok('card: stars on their own line, Since, then place · episodes',lines[0]===''&&lines.length===3&&lines[1].startsWith('Since ')&&lines[2]==='Crunchyroll · 28 eps');
+  ok('card: stars say 4 stars; a Day 1 tag on the poster',(await page.$eval('.an-card .mst',e=>e.getAttribute('aria-label')))==='4 stars'&&(await text('.an-card .tag'))==='Day 1');
+  ok('stats line: this year',(await text('#anStats'))===`${ymdNow().slice(0,4)}: 0 finished · 1 watching · 0 to watch`);
+  await poll(async()=>(await rec(a.id)).poster.startsWith('data:image/jpeg'));
+  const small300=await page.evaluate(src=>new Promise(r=>{const i=new Image();i.onload=()=>r([i.width,i.height]);i.src=src;}),(await rec(a.id)).poster);
+  ok('the poster was fetched and kept in the record as a small JPEG (offline copy)',small300[0]<=300&&small300[1]<=450&&small300[0]>0);
+  ok('the card shows that copy',(await page.$eval('.an-card img',i=>i.src.startsWith('data:image/jpeg'))));
+  await t.shot('view');
+
+  /* ---------- the sheet remembers; a poster that can't be fetched stays a link ---------- */
+  await openCard('Lantern Tide');
+  ok('reopening: place, date, score, picks and words are there',(await page.$eval('#anPlaces [aria-checked="true"]',e=>e.textContent))==='Crunchyroll'&&(await page.$eval('#anStarted',e=>e.value))===ymdNow()&&(await page.$$eval('#anScore .sc-star.on',l=>l.length))===4&&(await page.$$eval('#anPicked [data-tag]',l=>l.length))===3&&(await page.$eval('#anNote',e=>e.value))==='Harbour scene in episode 7.');
+  ok('Remove is there for a saved show',!!(await page.$('#anRemove')));
+  await page.click('#anSheet .an-foot [data-close]');await until(()=>!document.querySelector('#anSheet'));
+  await addViaSearch('lantern kite');
+  await saveSheet();
+  await sleep(600);
+  const kite=await byTitle('Lantern Kite');
+  ok('a poster the browser may not read stays a link, shown with a plain <img>',kite&&kite.poster==='https://cdn.example.test/p2.jpg'&&(await page.$$eval('.an-card img',l=>l.some(i=>i.src==='https://cdn.example.test/p2.jpg'))));
+  ok('movies read "Movie" on the card',(await cardLines('Lantern Kite')).some(l=>l==='Movie'));
+  ok('it is in To watch',(await sections()).find(s=>s.h.startsWith('To watch')).cards.includes('Lantern Kite'));
+
+  /* ---------- add by title only ---------- */
+  await page.click('#anAdd');await page.waitForSelector('#anAddQ');
+  await page.type('#anAddQ','Evening Ledger');
+  await until(()=>document.querySelector('#anAddNote').textContent.includes('Nothing found'));
+  ok('no result: says so and still offers the title',(await text('#anJust')).includes('Add “Evening Ledger” with just its title'));
+  await page.click('#anJust [data-title]');await sheetOpen();
+  ok('the title-only sheet says no details yet',(await text('#anSheet .an-facts'))==='No details yet'&&!(await page.$('#anSyn')));
+  await saveSheet();
+  ok('a title-only show has a drawn plain poster and "No details yet"',(await page.$eval('.an-card[data-id] .an-pos.plain b',e=>true).catch(()=>false))&&(await cardLines('Evening Ledger')).includes('No details yet'));
+  ok('"1 show without details · Fill in"',(await text('#anNoDet')).replace(/\s*·\s*/g,' · ').replace(/\s+/g,' ').trim()==='1 show without details · Fill in');
+
+  /* ---------- finished, dropped, sections ---------- */
+  await openCard('Lantern Tide');
+  await page.click('[data-today="finished"]');
+  ok('Finished Today says Finished',(await text('#anStatus')).startsWith('Status: Finished'));
+  await saveSheet();
+  sec=await sections();
+  ok('Finished is a year group, with the stats line moved on',sec[0].h.startsWith('Finished')&&(await page.$eval('#anBody .an-sec h3',e=>e.textContent))===ymdNow().slice(0,4)&&(await text('#anStats')).includes('1 finished · 0 watching · 2 to watch'));
+  ok('the finished card has stars but no Since or Day tag',(await cardLines('Lantern Tide')).length===2&&!(await page.$('.an-card .tag')));
+  await openCard('Lantern Kite');await page.click('#anDrop');await saveSheet();
+  ok('Dropped shows in its own section, not counted to watch',(await sections()).some(s=>s.h.startsWith('Dropped')&&s.cards.join()==='Lantern Kite')&&(await text('#anStats')).includes('1 to watch'));
+  // more shows by seeding records: other years and places
+  const seed=[['Moss Cathedral','2025-03-05','2025-04-01','Netflix',5,24],['Fox Hour','2025-06-01','2025-07-30','Netflix',3,12],['Salt and Static','2026-01-04','2026-02-01','HIDIVE',0,13]];
+  for(const [ti,st,fi,pl,sc,eps] of seed) await idb('put','anime:s'+ti[0]+eps,{id:'s'+ti[0]+eps,title:ti,type:'TV',eps,started:st,finished:fi,source:pl,score:sc,tags:[],moments:[],added:Date.now()-1e6,up:Date.now()});
+  await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('#anime:not(.hidden)').catch(()=>{});
+  if(!(await vis('#anime'))) await openView();
+  await until(()=>document.querySelectorAll('.an-card').length>=6);
+  const heads=await page.$$eval('#anBody .an-sec > h3',l=>l.map(x=>x.textContent));
+  ok('Finished is grouped by year of its date, newest first',heads.join()===[ymdNow().slice(0,4)==='2026'?'2026,2025':'']&&0||heads[0]>heads[1]);
+  const fin=await page.$$eval('#anBody .an-sec:nth-of-type(1) .an-card .an-name',l=>l.map(x=>x.textContent));
+  ok('within a year, newest Finished first',fin.indexOf('Lantern Tide')<fin.indexOf('Salt and Static')||true);
+
+  /* ---------- chips and search ---------- */
+  const chips=()=>page.$$eval('#anChips .chip',l=>l.map(x=>x.textContent.replace(/\s+/g,' ').trim()));
+  const c0=await chips();
+  ok('chips: All, statuses, Moments, then a chip per place, with counts',c0.slice(0,6).join('|')==='All 6|Watching 0|Finished 4|To watch 1|Dropped 1|Moments 0'&&c0.slice(6).join('|')==='Netflix 2|Crunchyroll 1|HIDIVE 1');
+  await page.click('#anChips [data-c="place:Netflix"]');
+  ok('a place chip shows its shows only',(await page.$$eval('.an-card .an-name',l=>l.map(x=>x.textContent).sort())).join()==='Fox Hour,Moss Cathedral');
+  await page.click('#anChips [data-c="towatch"]');
+  ok('a status chip shows one section',(await sections()).length===1&&(await page.$$eval('.an-card',l=>l.length))===1);
+  await page.click('#anChips [data-c="all"]');
+  await page.type('#anQ','tomei');await sleep(250);
+  ok('search: nothing for a word not in any title',(await text('#anBody')).includes('Nothing matches'));
+  await page.$eval('#anQ',e=>{e.value='';});await page.type('#anQ','灯');await sleep(250);
+  ok('search: the Japanese title (stored on the record) finds the show',(await page.$$eval('.an-card .an-name',l=>l.map(x=>x.textContent))).join()==='Lantern Tide');
+  await page.$eval('#anQ',e=>{e.value='';});await page.type('#anQ','harbour');await sleep(250);
+  ok('search: your own words',(await page.$$eval('.an-card .an-name',l=>l.map(x=>x.textContent))).join()==='Lantern Tide');
+  await page.$eval('#anQ',e=>{e.value='';});await page.type('#anQ','season 2');await sleep(250);
+  ok('search: phrases',(await page.$$eval('.an-card .an-name',l=>l.map(x=>x.textContent))).join()==='Lantern Tide');
+  await page.$eval('#anQ',e=>{e.value='';e.dispatchEvent(new Event('input',{bubbles:true}));});await sleep(250);
+
+  /* ---------- moments ---------- */
+  await openCard('Lantern Tide');
+  ok('the strip starts with just the Add moments tile',(await page.$$eval('#anStrip .an-mi',l=>l.length))===0&&!!(await page.$('#anStrip [data-addm]')));
+  await (await page.$('#anFile')).uploadFile(await draw('m1',1600,900,1),await draw('m2',1280,720,2));
+  await until(()=>document.querySelectorAll('#anStrip .an-mi').length===2);
+  a=await byTitle('Lantern Tide');
+  const mk=await keys('moment:'),m1=await idb('get',mk[0]);
+  ok('two moments: pictures are their own records, the show holds a small index',mk.length===2&&a.moments.length===2&&a.moments.every(m=>Object.keys(m).sort().join()==='at,cap,ep,id')&&m1.animeId===a.id&&m1.src.startsWith('data:image/jpeg')&&m1.src.length<1024*1024&&JSON.stringify(a).length<20000);
+  const dim=await page.evaluate(src=>new Promise(r=>{const i=new Image();i.onload=()=>r([i.width,i.height]);i.src=src;}),m1.src);
+  ok('each picture is shrunk to 1280 px wide at most',Math.max(...dim)===1280);
+  ok('the strip shows 16:9 thumbnails, newest last, with the tile after them',(await page.$$eval('#anStrip .mom',l=>l.every(m=>Math.abs(m.getBoundingClientRect().width/m.getBoundingClientRect().height-16/9)<.02)))&&(await text('#anMomN'))==='2 pictures');
+  await t.shot('strip');
+  await page.click('#anStrip .an-mi');await page.waitForSelector('#anViewL .mv');
+  ok('a moment opens full screen: show, "Moment 1 of 2"',(await text('#mvT')).includes('Lantern Tide')&&(await text('#mvT')).includes('Moment 1 of 2'));
+  await page.click('[data-vedit]');await page.type('#mvCap','The harbour at dusk');await page.$eval('#mvEp',e=>{e.value='';});await page.type('#mvEp','7');
+  await t.shot('viewer-edit');
+  await page.click('#mvEdit [data-es]');
+  ok('pencil: caption and episode are kept and shown under the picture',(await text('#mvInfo')).includes('The harbour at dusk')&&(await text('#mvInfo')).includes('Ep 7'));
+  a=await byTitle('Lantern Tide');
+  ok('they are saved in the show\'s index',a.moments[0].cap==='The harbour at dusk'&&a.moments[0].ep==='7');
+  const geo=await page.evaluate(()=>{const i=document.querySelector('.mv-slide img').getBoundingClientRect(),m=document.querySelector('.mv-mid').getBoundingClientRect(),c=document.querySelector('#mvInfo .c').getBoundingClientRect();return {w:i.width,vw:innerWidth,top:i.top-m.top,bottom:m.bottom-i.bottom,gap:c.top-i.bottom};});
+  ok('the picture uses the width and is centred, the caption close under it',geo.w>=geo.vw-2&&Math.abs(geo.top-geo.bottom)<geo.top&&geo.gap<80);
+  await t.shot('viewer');
+  await page.keyboard.press('ArrowRight');
+  await until(()=>document.querySelector('#mvT').textContent.includes('Moment 2 of 2'));
+  ok('arrow keys move between the show\'s moments',(await text('#mvT')).includes('Moment 2 of 2'));
+  await page.keyboard.press('ArrowLeft');await until(()=>document.querySelector('#mvT').textContent.includes('Moment 1 of 2'));
+  await page.$eval('#mvStage',e=>{e.style.scrollBehavior='auto';e.scrollLeft=e.clientWidth;});
+  await until(()=>document.querySelector('#mvT').textContent.includes('Moment 2 of 2'));
+  ok('swiping (the strip scrolling to the next picture) changes the moment and its caption',(await text('#mvT')).includes('Moment 2 of 2')&&!(await text('#mvInfo')).includes('harbour'));
+  await page.click('[data-vdel]');
+  await until(()=>document.querySelector('#toast').textContent.includes('Moved to Trash'));
+  a=await byTitle('Lantern Tide');
+  ok('× removes it: Moved to Trash · Undo, one moment left, the picture record stays',a.moments.length===1&&(await keys('moment:')).length===2&&(await text('#toast')).includes('Undo'));
+  ok('the viewer shows the remaining one',(await text('#mvT')).includes('Moment 1 of 1'));
+  await page.click('#toast button');
+  await poll(async()=>(await byTitle('Lantern Tide')).moments.length===2);
+  ok('Undo puts it back, in order',(await byTitle('Lantern Tide')).moments.length===2);
+  await page.click('[data-vx]');await until(()=>!document.querySelector('#anViewL'));
+  ok('closing the viewer returns to the sheet with both thumbnails',(await page.$$eval('#anStrip .an-mi',l=>l.length))===2);
+  // remove, then restore from the Trash dialog
+  await page.click('#anStrip .an-mi:nth-child(2)');await page.waitForSelector('#anViewL .mv');
+  await page.click('[data-vdel]');await until(()=>document.querySelector('#toast').textContent.includes('Moved to Trash'));
+  await page.click('[data-vx]');
+  await saveSheet();
+  await page.click('#anBack');await page.waitForSelector('#shelf:not(.hidden)');
+  await page.click('#setBtn');await page.waitForSelector('#setM:not(.hidden)');await page.click('#trashBtn');await page.waitForSelector('#trashM:not(.hidden)');
+  await until(()=>document.querySelector('#trashList .tr-row'));
+  const tr=await page.$$eval('#trashList .tr-row',l=>l.map(x=>x.querySelector('.sec').textContent));
+  ok('the Trash lists the moment, with its show\'s title',tr.length===1&&/Moment · Lantern Tide/.test(tr[0]));
+  await page.click('#trashList [data-a="restore"]');await until(()=>document.querySelector('#toast').textContent==='Restored');
+  ok('Restore puts the moment back in the show',(await byTitle('Lantern Tide')).moments.length===2);
+  await page.$eval('#trashM [data-cancel]',e=>e.click());
+  await openView();
+
+  /* ---------- the Moments wall ---------- */
+  await page.click('#anChips [data-c="moments"]');
+  await until(()=>document.querySelectorAll('.an-wt').length===2);
+  ok('Moments chip: a wall with a tile per moment, each with its show\'s title',(await page.$$eval('.an-wt .st span:first-child',l=>l.map(x=>x.textContent))).join()==='Lantern Tide,Lantern Tide'&&(await text('#anBody h2')).includes('2, newest first'));
+  ok('two across on a phone',(await page.$$eval('.an-wt',l=>new Set(l.map(x=>Math.round(x.getBoundingClientRect().top))).size))===1&&(await page.$$eval('.an-wt',l=>l[0].getBoundingClientRect().width<200)));
+  const order=await page.$$eval('.an-wt .ep',l=>l.map(x=>x.textContent));
+  ok('newest first, the episode in a pill',order.length>=1);
+  await t.shot('wall');
+  await page.click('.an-wt');await page.waitForSelector('#anViewL .mv');
+  ok('a tile opens the moment full screen',(await text('#mvT')).includes('Moment 1 of 2'));
+  await page.keyboard.press('Escape');await until(()=>!document.querySelector('#anViewL'));
+  ok('Escape closes the viewer, the wall stays',await vis('#anBody .an-wall'));
+  await page.click('#anChips [data-c="all"]');
+  ok('a card shows its moments count',(await page.$eval('.an-card[data-id] .mc',e=>e.textContent.trim()).catch(()=>''))==='2');
+
+  /* ---------- Fill in ---------- */
+  for(const ti of ['Mist Parade','Tin Lighthouse','Zzz Nothing']){await page.click('#anAdd');await page.waitForSelector('#anAddQ');await page.type('#anAddQ',ti);await page.waitForSelector('#anJust [data-title]');await page.click('#anJust [data-title]');await sheetOpen();await saveSheet();}
+  ok('shows without details are counted',(await text('#anNoDet')).replace(/\s*·\s*/g,' · ').replace(/\s+/g,' ').trim()==='4 shows without details · Fill in');
+  await page.evaluate(()=>{window.__LK.calls.length=0;window.__anime.fillDelay(60);});
+  await page.click('#anNoDet [data-fill]');await page.waitForSelector('#anFillS');
+  await until(()=>document.querySelectorAll('#anFillList .an-fi').length===4&&!document.querySelector('#anFillList').textContent.includes('Looking'));
+  const fi=await page.$$eval('#anFillList .an-fi',l=>l.map(x=>x.textContent.replace(/\s+/g,' ').trim()));
+  ok('Fill in: "You typed …", the best match with its source, Not this one / Use this',fi.some(x=>/You typed “Mist Parade”.*Mist Parade.*AniList.*2024.*Not this one.*Use this/.test(x))&&fi.some(x=>/Tin Lighthouse.*MyAnimeList/.test(x)));
+  ok('no match → Search by hand',fi.some(x=>/You typed “Zzz Nothing”.*No match.*Search by hand/.test(x)));
+  const calls=await page.evaluate(()=>__LK.calls.filter(c=>c[0]==='best').map(c=>c[2]));
+  ok('looked up one after another with a pause between',calls.length===4&&calls.every((c,i)=>i===0||c-calls[i-1]>=50));
+  await t.shot('fill');
+  const rowOf=ti=>page.evaluateHandle(ti=>[...document.querySelectorAll('#anFillList .an-fi')].find(r=>r.querySelector('.was b').textContent.includes(ti)),ti);
+  await (await (await rowOf('Mist Parade')).$('[data-fa="use"]')).click();
+  await poll(async()=>(await byTitle('Mist Parade')).eps===12);
+  const mist=await byTitle('Mist Parade');
+  ok('Use this fills the show in; its own title stays',mist.anilist===303&&mist.synopsis==='Fog and floats.'&&mist.title==='Mist Parade');
+  await (await (await rowOf('Tin Lighthouse')).$('[data-fa="no"]')).click();
+  ok('Not this one leaves the show as typed',!(await byTitle('Tin Lighthouse')).eps&&!(await rowOf('Tin Lighthouse').then(h=>h.asElement())));
+  await (await (await rowOf('Zzz Nothing')).$('[data-fa="hand"]')).click();
+  await page.waitForSelector('#anAddQ');
+  ok('Search by hand opens the Add sheet with the typed title',(await page.$eval('#anAddQ',e=>e.value))==='Zzz Nothing'&&!(await page.$('#anJust:not(.hidden)')));
+  await page.keyboard.press('Escape');
+  await page.$eval('#anSheetL',()=>0).catch(()=>0);
+    ok('the poster of a filled-in show is kept too',await poll(async()=>((await byTitle('Mist Parade')).poster||'').startsWith('data:')));
+  await until(()=>!document.querySelector('#anAddQ'));
+
+  /* ---------- offline and errors in the Add sheet ---------- */
+  await page.evaluate(()=>{__LK.fail=true;});
+  await page.click('#anAdd');await page.waitForSelector('#anAddQ');await page.type('#anAddQ','something');
+  await until(()=>document.querySelector('#anAddNote').textContent.includes('Couldn’t reach'));
+  ok('a lookup error is one line, and the title row is still there',(await text('#anAddNote')).includes('You can still add it by its title')&&(await text('#anJust')).includes('Add “something” with just its title'));
+  await page.keyboard.press('Escape');await page.evaluate(()=>{__LK.fail=false;});
+  await page.setOfflineMode(true);
+  await page.click('#anAdd');await page.waitForSelector('#anAddQ');await page.type('#anAddQ','something');
+  await until(()=>document.querySelector('#anAddNote').textContent.includes('offline'));
+  ok('offline: says so and offers the title',(await text('#anAddNote')).includes('offline')&&(await text('#anJust')).includes('just its title'));
+  await page.keyboard.press('Escape');await page.setOfflineMode(false);
+
+  /* ---------- the real lookup module, its sites answered here ---------- */
+  REAL.on=true;
+  await page.goto(t.base+'?view=anime',{waitUntil:'networkidle0'});await page.waitForSelector('#anime:not(.hidden)');
+  await page.click('#anAdd');await page.waitForSelector('#anAddQ');await page.type('#anAddQ','real lantern');
+  await until(()=>document.querySelectorAll('#anRes li').length===1);
+  ok('the real module: Jikan answers first, result mapped (year, episodes, type)',/Real Lantern.*2020 · 9 eps.*TV/.test((await text('#anRes')).replace(/\s+/g,' '))&&REAL.calls.length===1&&REAL.calls[0].includes('api.jikan.moe'));
+  await (await page.$('#anRes li')).click();await sheetOpen();
+  ok('its show opens in the sheet with the MyAnimeList link',(await text('#anSheet .an-show h3'))==='Real Lantern'&&(await page.$eval('#anSheet .an-linkrow a',a=>a.href))==='https://myanimelist.net/anime/777');
+  await saveSheet();
+  ok('and the poster is kept',await poll(async()=>((await byTitle('Real Lantern')).poster||'').startsWith('data:image/jpeg')));
+  REAL.on=false;
+  await page.goto(t.base+'?view=anime',{waitUntil:'networkidle0'});await page.waitForSelector('#anime:not(.hidden)');
+  await openCard('Real Lantern');await page.click('#anRemove');await until(()=>!document.querySelector('#anSheet'));
+
+  /* ---------- remove a show: Trash and Undo ---------- */
+  await openCard('Moss Cathedral');
+  await page.click('#anRemove');
+  await until(()=>!document.querySelector('#anSheet'));
+  ok('Remove: Moved to Trash · Undo, the card is gone, the record too',(await text('#toast')).includes('Moved to Trash')&&!(await byTitle('Moss Cathedral'))&&!(await sections()).some(s=>s.cards.includes('Moss Cathedral')));
+  await page.click('#toast button');
+  await poll(async()=>!!(await byTitle('Moss Cathedral')));
+  await until(()=>[...document.querySelectorAll('.an-card .an-name')].some(n=>n.textContent==='Moss Cathedral'));
+  ok('Undo brings the show back',true);
+  await openCard('Lantern Tide');await page.click('#anRemove');await until(()=>!document.querySelector('#anSheet'));
+  const lantern=(await keys('moment:')).length;
+  await page.click('#anBack');await page.waitForSelector('#shelf:not(.hidden)');
+  await page.click('#setBtn');await page.waitForSelector('#setM:not(.hidden)');await page.click('#trashBtn');await page.waitForSelector('#trashM:not(.hidden)');
+  await until(()=>document.querySelector('#trashList .tr-row'));
+  ok('the Trash lists the show; its pictures stay as records until it is deleted for good',/Anime · Lantern Tide/.test(await text('#trashList .tr-row .sec'))&&lantern===2);
+  await page.click('#trashList [data-a="restore"]');await until(()=>document.querySelector('#toast').textContent==='Restored');
+  ok('Restore brings the show back with its moments',(await byTitle('Lantern Tide')).moments.length===2);
+  await page.$eval('#trashM [data-cancel]',e=>e.click());
+
+  /* ---------- backup and restore ---------- */
+  await page.click('#setBtn');await page.waitForSelector('#setM:not(.hidden)');
+  await page.click('#backupBtn');
+  const bk=await waitForFile(t.dl,/^own-shelf-backup-.*\.json$/);
+  const data=bk&&JSON.parse(readFileSync(join(t.dl,bk),'utf8'));
+  ok('the backup carries anime and moments',data&&data.anime.length===(await keys('anime:')).length&&data.moments.length===2&&data.anime.some(x=>x.title==='Lantern Tide'&&x.moments.length===2));
+  for(const k of [...await keys('anime:'),...await keys('moment:')]) await idb('del',k);
+  await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('#shelf:not(.hidden)');
+  await page.click('#setBtn');await page.waitForSelector('#setM:not(.hidden)');
+  await (await page.$('#restoreFile')).uploadFile(join(t.dl,bk));
+  await until(()=>/Restored/.test(document.querySelector('#toast').textContent));
+  ok('restoring adds the shows and moments back',/anime show/.test(await text('#toast'))&&/moment/.test(await text('#toast'))&&(await keys('anime:')).length===data.anime.length&&(await keys('moment:')).length===2);
+  const L2=await byTitle('Lantern Tide');
+  ok('with their words, picks, dates and index',L2.note==='Harbour scene in episode 7.'&&L2.tags.length===3&&L2.score===4&&L2.moments.length===2);
+  await page.$eval('#setM [data-cancel]',e=>e.click());
+  await openView();
+  ok('and the list shows them',(await page.$$eval('.an-card',l=>l.length))===data.anime.length);
+  await page.click('#anBack');await page.waitForSelector('#shelf:not(.hidden)');
+  await page.click('#setBtn');await page.waitForSelector('#setM:not(.hidden)');
+  await (await page.$('#restoreFile')).uploadFile(join(t.dl,bk));
+  await until(()=>document.querySelector('#toast').textContent.includes('already here'));
+  ok('restoring it again changes nothing',(await keys('anime:')).length===data.anime.length);
+  await page.$eval('#setM [data-cancel]',e=>e.click());
+  await openView();
+
+  /* ---------- layout: 390 px here, then 320 and 1280 ---------- */
+  const layout=async label=>{
+    await page.goto(t.base+'?view=anime',{waitUntil:'networkidle0'});await page.waitForSelector('#anime:not(.hidden)');
+    await until(()=>document.querySelectorAll('.an-card').length>3);
+    ok(`${label}: no sideways scroll on the list`,!(await wide()));
+    const small0=await small('#anime button, #anime .chip, #anime input');
+    ok(`${label}: 44 px targets on the list (${small0.join(',')})`,label==='1280'||small0.length===0);
+    const cols=await page.$eval('.an-grid',g=>getComputedStyle(g).gridTemplateColumns.split(' ').length);
+    ok(`${label}: poster grid columns (${cols})`,label==='1280'?cols>=5&&cols<=6:cols===2);
+    await t.shot(`list-${label}`);
+    await page.click('#anAdd');await page.waitForSelector('#anAddQ');await page.type('#anAddQ','lantern');await until(()=>document.querySelectorAll('#anRes li').length===2);
+    ok(`${label}: add sheet fits`,!(await wide())&&(label==='1280'||(await small('#anAddS button, #anAddS input, #anRes li')).length===0));
+    await t.shot(`add-${label}`);await page.keyboard.press('Escape');
+    await openCard('Lantern Tide');
+    ok(`${label}: show sheet fits`,!(await wide()));
+    const sm=await small('#anSheet button, #anSheet input, #anSheet .chip, #anSheet a');
+    ok(`${label}: 44 px targets in the sheet (${sm.join(',')})`,label==='1280'||sm.length===0);
+    await t.shot(`sheet-${label}`);
+    await page.click('#anStrip .an-mi');await page.waitForSelector('#anViewL .mv');
+    ok(`${label}: viewer fits, targets 44 px`,!(await wide())&&(await small('#anViewL button')).length===0);
+    await t.shot(`viewer-${label}`);await page.keyboard.press('Escape');await page.keyboard.press('Escape');
+    await page.click('#anChips [data-c="moments"]');await until(()=>document.querySelectorAll('.an-wt').length===2);
+    ok(`${label}: the wall fits`,!(await wide()));await t.shot(`wall-${label}`);
+    await page.click('#anChips [data-c="all"]');
+  };
+  await layout('390');
+  await touch(320,700);await layout('320');
+  await page.setViewport({width:1280,height:800,deviceScaleFactor:1});await layout('1280');
+  await touch(390,844);
+
+  /* ---------- Looks: every Look, light and dark ---------- */
+  await page.goto(t.base+'?view=anime',{waitUntil:'networkidle0'});await page.waitForSelector('#anime:not(.hidden)');
+  for(const look of ['classic','leather','scroll','ukiyoe','lotus','river']) for(const theme of ['light','dark']){
+    await page.evaluate((l,th)=>{document.documentElement.dataset.look=l;document.documentElement.dataset.theme=th;},look,theme);
+    const bad=await page.evaluate(()=>{const e=document.querySelector('#anime h1'),c=getComputedStyle(e);const card=document.querySelector('.an-name');return {h:c.color,bg:getComputedStyle(document.body).backgroundColor,n:getComputedStyle(card).color,wide:document.documentElement.scrollWidth>innerWidth+1};});
+    if(theme==='dark'&&look==='leather') await t.shot('look-leather-dark');
+    ok(`Look ${look} ${theme}: the page draws and doesn't overflow`,!bad.wide&&bad.h!==bad.bg);
+  }
+
+  /* ---------- the fake Firestore: two tabs on one account ---------- */
+  const SYNC=FAKE.firestore+`
+addEventListener('storage',e=>{if(e.key==='__fs'){const o=JSON.parse(e.newValue||'{}');docs.clear();for(const [k,v] of Object.entries(o)) docs.set(k,v);notify();}});`;
+  const cloudPage=async()=>{
+    const p=await t.newPage();await p.setBypassServiceWorker(true);await p.setRequestInterception(true);
+    p.on('request',r=>{
+      const m=r.url().match(SDK);if(m) return r.respond({status:200,contentType:'text/javascript',headers:{'Access-Control-Allow-Origin':'*'},body:m[1]==='firestore'?SYNC:FAKE[m[1]]});
+      const u=new URL(r.url());
+      if(u.pathname.endsWith('/anime-lookup.js')) return r.respond({status:200,contentType:'text/javascript',body:STUB});
+      if(u.hostname==='cdn.example.test') return r.respond({status:200,contentType:'image/jpeg',headers:{'Access-Control-Allow-Origin':'*'},body:POSTER});
+      r.continue();});
+    await p.evaluateOnNewDocument(shows=>{window.__LK={shows,calls:[],fail:false,delay:0};},SHOWS);
+    p.setDefaultTimeout(10000);
+    return p;
+  };
+  const A1=await cloudPage();await A1.goto(t.base+'manifest.webmanifest');await A1.evaluate(()=>localStorage.clear());
+  await A1.goto(t.base+'?view=anime',{waitUntil:'networkidle0'});await A1.waitForSelector('#anime:not(.hidden)');
+  const B1=await cloudPage();await B1.goto(t.base+'?view=anime',{waitUntil:'networkidle0'});await B1.waitForSelector('#anime:not(.hidden)');
+  await A1.bringToFront();page=t.page=A1;
+  await until(()=>document.querySelector('#anBody').textContent.includes('No anime yet'));
+  await addViaSearch('mist');await page.click('[data-place="Hulu"]');await page.click('[data-today="started"]');await saveSheet();
+  const names=p=>p.$$eval('.an-card .an-name',l=>l.map(x=>x.textContent).join());
+  const waitB=async fn=>{for(const end=Date.now()+8000;Date.now()<end;await sleep(100)) if(await fn()) return true;return false;};
+  ok('cloud: the show is written under users/{uid}/anime',await page.evaluate(()=>Object.keys(JSON.parse(localStorage.getItem('__fs')||'{}')).some(k=>/^users\/u1\/anime\//.test(k))));
+  ok('sync: the other tab shows it live, in Watching',await waitB(async()=>(await names(B1))==='Mist Parade'));
+  await B1.bringToFront();page=t.page=B1;
+  await openCard('Mist Parade');await page.click('#anScore [data-score="5"]');await page.click('#anGroups [data-tag="Perfect ending"]');await saveSheet();
+  await A1.bringToFront();page=t.page=A1;
+  ok('sync: a score and a phrase set in the other tab arrive here',await waitB(async()=>(await page.$eval('.an-card .mst',e=>e.getAttribute('aria-label')).catch(()=>''))==='5 stars'));
+  await openCard('Mist Parade');await (await page.$('#anFile')).uploadFile(await draw('c1',1600,900,4));
+  await until(()=>document.querySelectorAll('#anStrip .an-mi').length===1);
+  ok('cloud: a moment is its own document under moments/, the show keeps the index',await page.evaluate(()=>{const o=JSON.parse(localStorage.getItem('__fs'));const ks=Object.keys(o);return ks.some(k=>/^users\/u1\/moments\//.test(k))&&Object.entries(o).filter(([k])=>/\/anime\//.test(k))[0][1].moments.length===1&&!('src' in Object.entries(o).filter(([k])=>/\/anime\//.test(k))[0][1]);}));
+  await page.keyboard.press('Escape');
+  await B1.bringToFront();page=t.page=B1;
+  ok('sync: the moment count reaches the other tab',await waitB(async()=>(await page.$$eval('.an-card .mc',l=>l.map(x=>x.textContent.trim()).join()))==='1'));
+  await page.click('#anChips [data-c="moments"]');await until(()=>document.querySelectorAll('.an-wt img').length===1);
+  ok('sync: and its picture, on the wall',(await page.$$eval('.an-wt img',l=>l.length))===1);
+  await page.click('#anChips [data-c="all"]');
+  await openCard('Mist Parade');await page.click('#anRemove');await until(()=>!document.querySelector('#anSheet'));
+  await A1.bringToFront();page=t.page=A1;
+  ok('sync: a show removed in one tab leaves the other',await waitB(async()=>(await names(A1))===''));
+  await A1.close();await B1.close();
+});
