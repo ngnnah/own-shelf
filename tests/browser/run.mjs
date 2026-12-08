@@ -163,9 +163,9 @@
 //                   text contrast over the lightest and darkest picture in every Look, day and night (screenshots in out/scenes/)
 // Every file also fails on any page error.
 //
-// Run: `npm install` once, then `npm run test:browser`. One file: `node tests/browser/search.mjs`.
+// Run: `npm install` and `npm run chrome` once, then `npm run test:browser`. One file: `node tests/browser/search.mjs`.
 // Either takes an optional repo directory (default: this repo).
-// Needs Google Chrome (set CHROME_PATH if it isn't at the macOS default), python3 (each file serves the repo
+// Needs Chrome for Testing (tools/chrome.mjs; CHROME_PATH picks another Chrome), python3 (each file serves the repo
 // with `python3 -m http.server` on its own port) and a network connection: fonts, the Firebase SDK and pdf.js
 // load from CDNs.
 // TEST_JOBS sets how many files run at once (default 4). Each of those workers keeps one Chrome for the files it

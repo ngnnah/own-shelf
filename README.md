@@ -42,7 +42,8 @@ Your copy runs on your own GitHub Pages site and your own Firebase project, so y
 
 ```sh
 npm test               # Worker, storage and parser tests
-npm run test:browser   # headless-Chrome tests (run npm install once first)
+npm run chrome         # install or update Chrome for Testing, which the browser tests and scripts drive
+npm run test:browser   # headless-Chrome tests (run npm install and npm run chrome once first)
 npm run serve          # http://localhost:8080 (Firebase allows localhost by default)
 npm run icons          # regenerate icons/ from design/icon.json
 ```

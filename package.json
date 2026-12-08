@@ -7,10 +7,12 @@
     "test": "node worker/worker.test.mjs && node store.test.mjs && node parse.test.mjs && node vocab.test.mjs",
     "test:browser": "node tests/browser/run.mjs",
     "test:changed": "node tests/browser/run.mjs --changed",
+    "chrome": "npx @puppeteer/browsers install chrome@stable --path ~/.cache/puppeteer",
     "icons": "node design/export-icons.mjs",
     "serve": "npx --yes http-server -c-1 -p 8080 ."
   },
   "devDependencies": {
+    "@puppeteer/browsers": "3.2.3",
     "puppeteer-core": "25.12.0"
   }
 }

@@ -19,13 +19,14 @@
 //                   still come from this checkout's parse.js
 //   --json=<file>   write the results
 // An Internet Archive link (https://web.archive.org/web/2id_/<link>) is parsed with the original link as its base,
-// as importLink does. Fetched pages are kept in tools/.cache/ (gitignored): never commit them. Needs Chrome
-// (CHROME_PATH off macOS).
+// as importLink does. Fetched pages are kept in tools/.cache/ (gitignored): never commit them. Needs Chrome for
+// Testing (`npm run chrome` once, or CHROME_PATH; see chrome.mjs).
 import {createHash} from 'node:crypto';
 import {existsSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {dirname,join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import puppeteer from 'puppeteer-core';
+import {CHROME} from './chrome.mjs';
 
 const here=dirname(fileURLToPath(import.meta.url)),root=resolve(here,'..'),cache=join(here,'.cache');
 const args=process.argv.slice(2),flag=n=>args.includes('--'+n),opt=n=>(args.find(a=>a.startsWith(`--${n}=`))||'').slice(n.length+3);
@@ -71,7 +72,7 @@ function match(html,url,blocks){
   return {page:body.length,blocks:blocks.length,coverage:total?held/total:1,extraShare:all?extra/all:0,missing:missingText(doc,blocks).map(m=>`${m.span} ${m.t}: ${m.text}`),extra:extras};
 }
 
-const browser=await puppeteer.launch({executablePath:process.env.CHROME_PATH||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,
+const browser=await puppeteer.launch({executablePath:CHROME,headless:true,
   args:['--no-first-run',...(process.env.CHROME_ARGS||'').split(/\s+/).filter(Boolean)]});
 const results=[];
 try{
