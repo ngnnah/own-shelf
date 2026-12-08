@@ -1587,3 +1587,51 @@ body.picking #shelfBody .cg-t.picked{outline:3px solid var(--sea);outline-offset
 .sl-ct{display:inline-flex;align-items:center;gap:.3rem;align-self:center;margin-left:.2rem;padding:.15rem .6rem;min-height:28px;border:1px solid var(--rule);border-radius:999px;font:600 .78rem var(--ui,system-ui);color:var(--sea);text-decoration:none;background:transparent}
 .sl-ct:hover{border-color:var(--sea);background:var(--paper)}
 .sl-ct .ico{width:13px;height:13px}
+
+/* ===== scenes: an optional painting behind the shelf and in the reader (prefs.scene; app.js applyScene; art/scenes/CREDITS.md) =====
+   data-scene on <html> picks one. #scene is the picture, fixed behind everything; none set, it isn't drawn and nothing
+   below applies. --pos is where the picture is cropped, --by where the strip in the reader's bar (phones) is cut. */
+:root[data-scene="library"]{--scene-img:url(art/scenes/library.webp);--pos:62% 50%;--by:38%}
+:root[data-scene="highlands"]{--scene-img:url(art/scenes/highlands.webp);--pos:50% 60%;--by:30%}
+:root[data-scene="ship"]{--scene-img:url(art/scenes/ship.webp);--pos:26% 50%;--by:40%}
+:root[data-scene="zen"]{--scene-img:url(art/scenes/zen.webp);--pos:50% 28%;--by:12%}
+:root[data-scene="forest"]{--scene-img:url(art/scenes/forest.webp);--pos:40% 50%;--by:25%}
+:root[data-scene="dark"]{--scene-img:url(art/scenes/dark.webp);--pos:55% 50%;--by:45%}
+:root[data-scene="cabin"]{--scene-img:url(art/scenes/cabin.webp);--pos:76% 55%;--by:62%}
+:root[data-scene="beach"]{--scene-img:url(art/scenes/beach.webp);--pos:40% 40%;--by:15%}
+:root[data-scene="water"]{--scene-img:url(art/scenes/water.webp);--pos:50% 50%;--by:55%}
+:root{--dim:0}
+:root[data-theme="dark"]{--dim:.4}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--dim:.4}}
+#scene{display:none}
+:root[data-scene] #scene{display:block;position:fixed;inset:0;z-index:-1;pointer-events:none;background:var(--scene-img) var(--pos)/cover no-repeat}
+:root[data-scene] #scene::after{content:"";position:absolute;inset:0;background:rgba(12,9,6,var(--dim))}
+:root:has(#signin:not(.hidden)) #scene{display:none}
+/* the picker in Settings */
+.sc-pic{background:var(--paper) center/cover no-repeat}
+.lk.sc[data-scene=""] .sc-pic{background-image:linear-gradient(135deg,transparent 48%,var(--rule) 49%,var(--rule) 51%,transparent 52%)}
+/* phones: the picture fills the shelf screen behind the books; the text on it sits on paper cards */
+@media (max-width:899.98px){
+  :root[data-scene] :is(.sh-top,.sh-hero>div,.sh-ctrl,.bp-foot,.shelf-label){background:color-mix(in srgb,var(--paper) 97%,transparent);border-radius:14px}
+  :root[data-scene] .sh-top{padding:.55rem .7rem}
+  :root[data-scene] .sh-hero>div{padding:.7rem 1rem;max-width:100%}
+  :root[data-scene] .sh-hero h1{font-size:clamp(2rem,9vw,2.9rem)}
+  :root[data-scene] .sh-ctrl{padding:.6rem .8rem}
+  :root[data-scene] .shelf-label{display:inline-block;padding:.2rem .7rem}
+  :root[data-scene] .bp-foot{padding:1rem}
+  :root[data-scene] .sh-ver:not(:empty){width:fit-content;margin-inline:auto;padding:.3rem .9rem;border-radius:999px;background:color-mix(in srgb,var(--paper) 97%,transparent)}
+  :root[data-scene] #shelfBody>:not(.shelf-row){background:color-mix(in srgb,var(--paper) 97%,transparent);border-radius:14px;padding:.8rem}
+  /* the reader: the picture is the bar's, cut as a strip, under a dark scrim so the icons read; the page is plain paper */
+  :root[data-scene]:has(#reader:not(.hidden)) #scene{display:none}
+  :root[data-scene] #reader{background:var(--paper-tex,none),var(--paper)}
+  :root[data-scene] #bar{background:linear-gradient(rgba(12,9,6,calc(.58 + var(--dim)*.2)),rgba(12,9,6,calc(.7 + var(--dim)*.2))),var(--scene-img) 50% var(--by)/cover;-webkit-backdrop-filter:none;backdrop-filter:none;border-bottom:0;box-shadow:none;color:#fff}
+  :root[data-scene] #bar :is(.home,.bar-title,.ib){color:#fff}
+}
+/* wide screens: a paper card holding the shelf floats over the picture; the reader's page is a card in the margins' picture */
+@media (min-width:900px){
+  :root[data-scene] #shelf{max-width:1240px;min-height:calc(100vh - 3rem);margin:1.5rem auto;padding:calc(env(safe-area-inset-top,0px) + 1.2rem) clamp(1.5rem,3vw,2.5rem) 3rem;background:var(--paper-tex,none),var(--paper);border-radius:22px;box-shadow:0 18px 60px rgba(0,0,0,.4);overflow:clip}
+  :root[data-scene] #reader{padding-bottom:3rem}
+  :root[data-scene] .col{max-width:42rem;padding:2rem 3rem 3rem;border-radius:20px;background:var(--paper-tex,none),var(--paper);box-shadow:0 18px 60px rgba(0,0,0,.4)}
+  :root[data-scene] .col.paged{max-width:min(100%,44rem);padding:0}
+  :root[data-scene] #rail::before{content:"";position:absolute;z-index:-1;inset:-14px -6px;border-radius:30px;background:color-mix(in srgb,var(--paper) 90%,transparent)}
+}

@@ -21,6 +21,7 @@
 <script type="module" src="app.js"></script>
 </head>
 <body>
+<div id="scene" aria-hidden="true"></div>
 
 <!-- ================= SIGN IN ================= -->
 <section id="signin" class="hidden">
@@ -287,6 +288,8 @@
     </div>
     <div class="fl set-gap"><span id="sLookH">Look</span><div class="lk-grid" id="sLook" role="radiogroup" aria-labelledby="sLookH"></div></div>
     <p class="set-hint">On this device. Each card shows its Look in the mode on screen; the Theme button in the reader switches between day and night.</p>
+    <div class="fl set-gap"><span id="sSceneH">Scene</span><div class="lk-grid sc-grid" id="sScene" role="radiogroup" aria-labelledby="sSceneH"></div></div>
+    <p class="set-hint">On this device. A painting behind your shelf and in the reader’s top bar or margins; the page itself stays plain. Public-domain paintings, credited in art/scenes/CREDITS.md.</p>
     <label class="fl set-gap">Link import helper URL<input class="f" id="sWorker" type="url" inputmode="url" autocomplete="off" placeholder="https://own-shelf-fetch.example.workers.dev"></label>
     <p class="set-hint" id="sWorkerHint">The Cloudflare Worker that fetches web pages for “import a link”. Needs Google sign-in.</p>
     <div class="opt"><span id="sMeanH">Colour meanings</span>
