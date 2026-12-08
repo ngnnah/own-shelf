@@ -451,7 +451,7 @@ figure.fig.sel .zoom{display:grid}
 #pager::-webkit-scrollbar{display:none}
 body.pgon #pager{display:flex}
 html:has(body.pgon),body.pgon{overscroll-behavior:none} /* no pull-to-refresh or swipe-back from the edge while a page is read */
-body.pgon #reader,body.pgon #rail,body.pgon #bar #hbar,body.pgon #bFind,body.pgon #bFocus,body.pgon #bSize,body.pgon #bListen{display:none!important}
+body.pgon #reader,body.pgon #rail,body.pgon #bar #hbar,body.pgon #bFind,body.pgon #bFocus,body.pgon #bSize{display:none!important}
 #pager.zoomed{overflow-x:hidden} /* pinch-zoomed in: a swipe pans the page, it doesn't turn it */
 #pager .pgs{flex:0 0 100%;width:100%;height:100%;box-sizing:border-box;scroll-snap-align:start;scroll-snap-stop:always;position:relative;direction:ltr;display:grid;place-items:center;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
 #pager .pgs img{position:absolute;top:0;bottom:0;left:env(safe-area-inset-left,0px);display:block;width:calc(100% - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px));height:100%;padding:0;border:0;border-radius:0;box-shadow:none;margin:0;object-fit:contain;-webkit-user-drag:none;-webkit-touch-callout:none}
@@ -986,16 +986,6 @@ body:has(#noteBox:not(.hidden),#wordBox:not(.hidden),#entryBox:not(.hidden)) #to
 /* wider screens: the card and its buttons sit together in the middle */
 @media (min-width:701px){.sy-main{justify-content:center}#syCard{margin:0;padding:2rem 0 .4rem}.sy-acts{padding-bottom:calc(env(safe-area-inset-bottom,0px) + 2rem)}}
 
-/* ===== Listen (read aloud): the sentence and the word being read, as CSS Custom Highlights (the text's DOM is
-   untouched); without the API, the whole block. Tokens only, so every theme and Look colours them. ===== */
-#bListen[data-ls="on"]{background:color-mix(in srgb,var(--sea) 18%,transparent);color:var(--sea)}
-::highlight(listen){background-color:color-mix(in srgb,var(--sea) 16%,transparent)}
-::highlight(listen-word){background-color:color-mix(in srgb,var(--sea) 32%,transparent);text-decoration:underline 2px var(--sea)}
-.hp.ls-whole{background:color-mix(in srgb,var(--sea) 12%,transparent);border-radius:6px;box-shadow:0 0 0 .25em color-mix(in srgb,var(--sea) 12%,transparent)}
-body.focus .hp.ls-block{opacity:1}
-/* Listen makes seven buttons in the bar: phones narrow their sides */
-@media (max-width:440px){.bar-in .ib{padding-left:.3rem;padding-right:.3rem}}
-@media (max-width:360px){.bar-in .ib{padding-left:.16rem;padding-right:.16rem}.bar-in .home{padding-left:.55rem;padding-right:.7rem}}
 /* ===== Commonplace: the tab and its list (New entry, Paste, chips, months, cards) ===== */
 .cp-wrap{position:relative;margin:.6rem 0;border-radius:12px;overflow:hidden}
 .cp-card{position:relative;display:block;padding:.8rem 1rem;background:var(--sheet);border:1px solid var(--rule);border-radius:12px;cursor:pointer;overflow-wrap:anywhere;touch-action:pan-y;transition:transform .2s ease}
