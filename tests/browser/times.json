@@ -30,7 +30,6 @@
  "signin.mjs": 53.7,
  "dialogs.mjs": 23.5,
  "overflow.mjs": 99.1,
- "listen.mjs": 49.2,
  "looks.mjs": 166.2,
  "looks-personal.mjs": 49.2,
  "commonplace.mjs": 9,
@@ -49,5 +48,7 @@
  "shelfgrid.mjs": 60.0,
  "bookmarks.mjs": 0.2,
  "searchexit.mjs": 75.1,
- "marksync.mjs": 224.9
+ "marksync.mjs": 224.9,
+ "restoreprogress.mjs": 25.0,
+ "scores.mjs": 64.1
 }

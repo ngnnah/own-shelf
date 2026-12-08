@@ -1,0 +1,1276 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>own-shelf — Scores &amp; Sizes</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Arimo:wght@400;700&family=STIX+Two+Text:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-page: #eeece8;
+      --bg-screen: #faf8f5;
+      --bg-pill-light: #fffdf9;
+      --ink-primary: #252420;
+      --ink-secondary: #575650;
+      --ink-body: #222222;
+      --ink-muted: #777777;
+      --ink-subtle: #888888;
+      --line-hairline: #aaaaaa;
+      --line-soft: #e2dfd9;
+      --line-bezel: #dddddd;
+      --dark-control: #302e29;
+      --dark-active: #2c2a24;
+      --chip-bg: #e8e7e1;
+      --chip-active: #333333;
+      --search-bg: #deddd8;
+      --star-gold: #c99b48;
+      --star-half: #d6a95c;
+      --star-empty: #d4d1c9;
+      --shelf-wood: #4d3b2c;
+      --shelf-scallop: #3a2c21;
+      --font-serif: 'STIX Two Text', Georgia, serif;
+      --font-sans: 'Arimo', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      background-color: var(--bg-page);
+      color: var(--ink-body);
+      font-family: var(--font-sans);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 32px 24px;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Stage holds two phones on desktop (Shelf + Details) and one live phone on mobile */
+    .stage {
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      gap: 44px;
+      width: 100%;
+      max-width: 860px;
+    }
+
+    .phone-unit {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      width: 390px;
+      flex-shrink: 0;
+    }
+
+    .phone-frame {
+      width: 100%;
+      aspect-ratio: 390 / 844;
+      background-color: var(--bg-screen);
+      border: 3px solid var(--line-bezel);
+      border-radius: 36px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+    }
+
+    .phone-caption {
+      font-family: var(--font-serif);
+      font-size: 14px;
+      line-height: 21px;
+      color: var(--ink-secondary);
+      text-align: center;
+    }
+
+    /* Screen layout */
+    .screen-scroll {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px 18px 28px;
+      scrollbar-width: none;
+    }
+    .screen-scroll::-webkit-scrollbar {
+      display: none;
+    }
+
+    /* Top app bar */
+    .app-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 16px 18px 10px;
+      background-color: var(--bg-screen);
+      border-bottom: 1px solid var(--line-soft);
+      flex-shrink: 0;
+    }
+
+    .brand-lockup {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      color: var(--ink-primary);
+    }
+
+    .brand-wordmark {
+      font-family: var(--font-serif);
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.6px;
+      line-height: 1;
+    }
+
+    .toolbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .icon-btn {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      border: none;
+      background: transparent;
+      color: var(--ink-subtle);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background-color 150ms ease, color 150ms ease;
+    }
+    .icon-btn:hover {
+      background-color: var(--bg-page);
+      color: var(--ink-primary);
+    }
+
+    .pill-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 32px;
+      padding: 0 13px;
+      border-radius: 24px;
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 400;
+      cursor: pointer;
+      border: 1px solid transparent;
+      transition: background-color 150ms ease, transform 150ms ease;
+    }
+
+    .pill-btn--dark {
+      background-color: var(--dark-control);
+      color: #ffffff;
+    }
+    .pill-btn--dark:hover {
+      background-color: #3f3d37;
+    }
+    .pill-btn--dark:active {
+      transform: translateY(1px);
+    }
+
+    .pill-btn--light {
+      background-color: var(--bg-page);
+      color: var(--ink-primary);
+    }
+    .pill-btn--light:hover {
+      background-color: #e4e1db;
+    }
+
+    /* Search & Filter Chips */
+    .search-field {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background-color: var(--search-bg);
+      border-radius: 20px;
+      padding: 0 14px;
+      height: 38px;
+      margin-bottom: 10px;
+    }
+
+    .search-field svg {
+      color: var(--ink-subtle);
+      flex-shrink: 0;
+    }
+
+    .search-field input {
+      border: none;
+      background: transparent;
+      width: 100%;
+      font-family: var(--font-sans);
+      font-size: 13px;
+      color: var(--ink-primary);
+      outline: none;
+    }
+
+    .search-field input::placeholder {
+      color: var(--ink-subtle);
+    }
+
+    .chip-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-bottom: 18px;
+    }
+
+    .filter-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      height: 28px;
+      padding: 0 11px;
+      border-radius: 15px;
+      border: none;
+      background-color: var(--chip-bg);
+      color: var(--ink-primary);
+      font-family: var(--font-sans);
+      font-size: 12px;
+      cursor: pointer;
+      transition: background-color 150ms ease, color 150ms ease;
+    }
+
+    .filter-chip:hover {
+      background-color: #dfddd6;
+    }
+
+    .filter-chip[aria-pressed="true"] {
+      background-color: var(--chip-active);
+      color: #ffffff;
+    }
+
+    .filter-chip .chip-star {
+      color: var(--star-gold);
+      font-size: 12px;
+      line-height: 1;
+    }
+
+    /* Shelf Heading */
+    .shelf-header {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      margin-bottom: 14px;
+    }
+
+    .shelf-title {
+      font-family: var(--font-serif);
+      font-size: 28px;
+      font-weight: 400;
+      letter-spacing: -0.8px;
+      color: var(--ink-primary);
+      line-height: 1.1;
+    }
+
+    .shelf-count {
+      font-size: 12px;
+      color: var(--ink-subtle);
+    }
+
+    /* Controls: Arrange by & View */
+    .control-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+
+    .control-label {
+      font-size: 11px;
+      color: var(--ink-muted);
+      flex-shrink: 0;
+      min-width: 58px;
+    }
+
+    .segment-track {
+      display: inline-flex;
+      align-items: center;
+      background-color: var(--bg-page);
+      border-radius: 20px;
+      padding: 3px;
+      gap: 2px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      max-width: 100%;
+    }
+    .segment-track::-webkit-scrollbar {
+      display: none;
+    }
+
+    .segment-btn {
+      border: none;
+      background: transparent;
+      color: var(--ink-secondary);
+      font-family: var(--font-sans);
+      font-size: 11px;
+      padding: 5px 10px;
+      border-radius: 16px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 150ms ease, color 150ms ease;
+    }
+
+    .segment-btn:hover {
+      color: var(--ink-primary);
+    }
+
+    .segment-btn[aria-pressed="true"] {
+      background-color: var(--dark-active);
+      color: #ffffff;
+    }
+
+    /* Bookshelf View */
+    .shelf-section {
+      margin-top: 16px;
+    }
+
+    .bookshelf-row {
+      margin-bottom: 22px;
+    }
+
+    .covers-pair {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+      padding: 0 4px;
+    }
+
+    .book-cover {
+      position: relative;
+      aspect-ratio: 161 / 224;
+      border-radius: 5px;
+      padding: 14px 12px 12px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      text-align: left;
+      border: none;
+      cursor: pointer;
+      transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms ease;
+      animation: settleBook 500ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+
+    .book-cover::after {
+      content: '';
+      position: absolute;
+      inset: 6px;
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      border-radius: 2px;
+      pointer-events: none;
+    }
+
+    .book-cover:hover {
+      transform: translateY(-3px);
+    }
+
+    .book-cover.is-selected {
+      outline: 2px solid var(--ink-primary);
+      outline-offset: 2px;
+    }
+
+    .cover-top {
+      position: relative;
+      z-index: 1;
+    }
+
+    .cover-title {
+      font-family: var(--font-serif);
+      font-size: 16px;
+      line-height: 18px;
+      font-weight: 400;
+      margin-bottom: 4px;
+    }
+
+    .cover-author {
+      font-family: var(--font-serif);
+      font-size: 12px;
+      font-style: italic;
+      opacity: 0.9;
+      margin-bottom: 8px;
+    }
+
+    .cover-stars {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+    }
+
+    .cover-bottom {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: var(--font-sans);
+      font-size: 10px;
+      opacity: 0.85;
+    }
+
+    .cover-size-tag {
+      background: rgba(0, 0, 0, 0.16);
+      padding: 2px 6px;
+      border-radius: 8px;
+      font-size: 10px;
+    }
+
+    .shelf-ledge {
+      height: 6px;
+      background-color: var(--shelf-wood);
+      border-radius: 3px 3px 0 0;
+      margin-top: 0;
+      position: relative;
+    }
+
+    .shelf-ledge::after {
+      content: '';
+      position: absolute;
+      left: 4px;
+      right: 4px;
+      top: 6px;
+      height: 5px;
+      background-image: radial-gradient(circle at 6px 0, var(--shelf-scallop) 4px, transparent 4.5px);
+      background-size: 12px 6px;
+      background-repeat: repeat-x;
+    }
+
+    /* List View */
+    .list-view {
+      margin-top: 14px;
+      border-top: 1px solid var(--line-soft);
+    }
+
+    .list-header {
+      display: grid;
+      grid-template-columns: 1fr 56px 76px;
+      gap: 8px;
+      padding: 8px 4px;
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: var(--ink-subtle);
+      border-bottom: 1px solid var(--line-soft);
+    }
+
+    .list-row {
+      display: grid;
+      grid-template-columns: 1fr 56px 76px;
+      gap: 8px;
+      align-items: center;
+      padding: 12px 4px;
+      border-bottom: 1px solid var(--line-soft);
+      background: transparent;
+      border-left: none;
+      border-right: none;
+      border-top: none;
+      width: 100%;
+      text-align: left;
+      cursor: pointer;
+      transition: background-color 150ms ease;
+    }
+
+    .list-row:hover {
+      background-color: rgba(37, 36, 32, 0.03);
+    }
+
+    .list-row.is-selected {
+      background-color: rgba(37, 36, 32, 0.06);
+    }
+
+    .list-book-info {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .list-swatch {
+      width: 10px;
+      height: 28px;
+      border-radius: 2px;
+      flex-shrink: 0;
+    }
+
+    .list-title {
+      font-family: var(--font-serif);
+      font-size: 15px;
+      color: var(--ink-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .list-author {
+      font-family: var(--font-serif);
+      font-size: 12px;
+      font-style: italic;
+      color: var(--ink-muted);
+    }
+
+    .list-size {
+      font-size: 12px;
+      color: var(--ink-secondary);
+    }
+
+    .list-score {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 1px;
+    }
+
+    .empty-state {
+      text-align: center;
+      padding: 40px 16px;
+      color: var(--ink-muted);
+      font-family: var(--font-serif);
+      font-size: 16px;
+    }
+
+    .empty-reset {
+      margin-top: 12px;
+    }
+
+    /* Book Details Screen */
+    .details-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 16px 18px 10px;
+      background-color: var(--bg-screen);
+      border-bottom: 1px solid var(--line-soft);
+      flex-shrink: 0;
+    }
+
+    .back-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      border: none;
+      background: transparent;
+      color: var(--ink-primary);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      cursor: pointer;
+      padding: 4px 6px 4px 0;
+    }
+
+    .details-hero {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      padding: 18px 0 20px;
+      border-bottom: 1px solid var(--line-soft);
+    }
+
+    .details-cover-preview {
+      width: 112px;
+      aspect-ratio: 161 / 224;
+      border-radius: 5px;
+      padding: 12px 10px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      text-align: left;
+      position: relative;
+      margin-bottom: 14px;
+    }
+
+    .details-cover-preview::after {
+      content: '';
+      position: absolute;
+      inset: 5px;
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      border-radius: 2px;
+      pointer-events: none;
+    }
+
+    .details-title {
+      font-family: var(--font-serif);
+      font-size: 24px;
+      font-weight: 400;
+      letter-spacing: -0.5px;
+      color: var(--ink-primary);
+      margin-bottom: 2px;
+    }
+
+    .details-author {
+      font-family: var(--font-serif);
+      font-size: 15px;
+      font-style: italic;
+      color: var(--ink-secondary);
+    }
+
+    /* Score Setter Card */
+    .detail-block {
+      padding: 18px 0;
+      border-bottom: 1px solid var(--line-soft);
+    }
+
+    .detail-block:last-child {
+      border-bottom: none;
+    }
+
+    .detail-label-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      margin-bottom: 12px;
+    }
+
+    .detail-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: var(--ink-muted);
+    }
+
+    .detail-value-note {
+      font-family: var(--font-serif);
+      font-size: 14px;
+      color: var(--ink-primary);
+    }
+
+    .star-picker {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background-color: var(--bg-pill-light);
+      border: 1px solid var(--line-hairline);
+      border-radius: 10px;
+      padding: 12px 16px;
+    }
+
+    .star-picker-stars {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .star-btn {
+      width: 34px;
+      height: 34px;
+      border: none;
+      background: transparent;
+      padding: 0;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform 150ms ease;
+    }
+
+    .star-btn:hover {
+      transform: scale(1.12);
+    }
+
+    .star-clear {
+      border: none;
+      background: transparent;
+      font-size: 11px;
+      color: var(--ink-muted);
+      cursor: pointer;
+      padding: 4px 6px;
+    }
+    .star-clear:hover {
+      color: var(--ink-primary);
+    }
+
+    /* Size Breakdown */
+    .size-box {
+      background-color: var(--bg-pill-light);
+      border: 1px solid var(--line-hairline);
+      border-radius: 10px;
+      padding: 14px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .size-name {
+      font-family: var(--font-serif);
+      font-size: 20px;
+      color: var(--ink-primary);
+      line-height: 1.1;
+    }
+
+    .size-meta {
+      font-size: 12px;
+      color: var(--ink-muted);
+      margin-top: 3px;
+    }
+
+    .size-time-pill {
+      background-color: var(--chip-bg);
+      color: var(--ink-primary);
+      font-size: 12px;
+      padding: 5px 11px;
+      border-radius: 15px;
+      white-space: nowrap;
+    }
+
+    .details-actions {
+      display: flex;
+      gap: 10px;
+      padding-top: 18px;
+    }
+
+    .details-actions .pill-btn {
+      flex: 1;
+      justify-content: center;
+      height: 38px;
+      font-size: 13px;
+    }
+
+    /* Animations */
+    @keyframes settleBook {
+      from {
+        opacity: 0;
+        transform: translateY(-6px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    /* Mobile: show one phone full-bleed, Details slides over when a book is tapped */
+    @media (max-width: 860px) {
+      body {
+        padding: 0;
+        background-color: var(--bg-screen);
+        align-items: stretch;
+      }
+
+      .stage {
+        max-width: 430px;
+        margin: 0 auto;
+        gap: 0;
+        position: relative;
+      }
+
+      .phone-unit {
+        width: 100%;
+        gap: 0;
+      }
+
+      .phone-frame {
+        aspect-ratio: auto;
+        min-height: 100vh;
+        border: none;
+        border-radius: 0;
+      }
+
+      .phone-caption {
+        display: none;
+      }
+
+      .phone-unit--details {
+        position: fixed;
+        inset: 0;
+        z-index: 20;
+        background-color: var(--bg-screen);
+        transform: translateX(100%);
+        transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      .phone-unit--details.is-open {
+        transform: translateX(0);
+      }
+    }
+
+    @media (min-width: 861px) {
+      .back-btn--mobile-only {
+        visibility: hidden;
+        pointer-events: none;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .book-cover,
+      .phone-unit--details {
+        animation: none;
+        transition: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="stage">
+    <!-- PHONE 1: SHELF SCREEN -->
+    <section class="phone-unit" aria-label="Shelf screen">
+      <div class="phone-frame">
+        <header class="app-toolbar">
+          <div class="brand-lockup">
+            <svg width="22" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 19V6a2 2 0 0 1 2-2h2v15H4z" />
+              <path d="M10 19V5a2 2 0 0 1 2-2h2v16h-4z" />
+              <path d="M16 19V7a2 2 0 0 1 2-2h2v14h-4z" />
+            </svg>
+            <span class="brand-wordmark">own-shelf</span>
+          </div>
+          <div class="toolbar-actions">
+            <button class="pill-btn pill-btn--dark" type="button" aria-label="Add to shelf">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="12" y1="5" x2="12" y2="19" />
+                <line x1="5" y1="12" x2="19" y2="12" />
+              </svg>
+              Add
+            </button>
+            <button class="icon-btn" type="button" aria-label="Notebook">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M2 5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v14a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2V5z" />
+                <path d="M22 5a2 2 0 0 0-2-2h-6a2 2 0 0 0-2 2v14a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2V5z" />
+              </svg>
+            </button>
+          </div>
+        </header>
+
+        <div class="screen-scroll">
+          <!-- Search -->
+          <div class="search-field">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="7" />
+              <line x1="20" y1="20" x2="16.2" y2="16.2" />
+            </svg>
+            <input id="searchInput" type="search" placeholder="Search titles and authors" aria-label="Search titles and authors" />
+          </div>
+
+          <!-- Filter Chips -->
+          <div class="chip-row" role="group" aria-label="Filter by size and score">
+            <button class="filter-chip" type="button" data-filter="Short" aria-pressed="false">Short</button>
+            <button class="filter-chip" type="button" data-filter="Medium" aria-pressed="false">Medium</button>
+            <button class="filter-chip" type="button" data-filter="Long" aria-pressed="false">Long</button>
+            <button class="filter-chip" type="button" data-filter="Book" aria-pressed="false">Book</button>
+            <button class="filter-chip" type="button" data-filter="star4" aria-pressed="false"><span class="chip-star" aria-hidden="true">★</span>4+</button>
+          </div>
+
+          <!-- Shelf Heading -->
+          <div class="shelf-header">
+            <h1 class="shelf-title">Your shelf</h1>
+            <span class="shelf-count" id="shelfCount">4 texts</span>
+          </div>
+
+          <!-- Arrange by -->
+          <div class="control-group">
+            <span class="control-label">Arrange by</span>
+            <div class="segment-track" role="group" aria-label="Arrange by">
+              <button class="segment-btn" type="button" data-sort="shelf" aria-pressed="true">Shelf</button>
+              <button class="segment-btn" type="button" data-sort="score" aria-pressed="false">Score</button>
+              <button class="segment-btn" type="button" data-sort="author" aria-pressed="false">Author</button>
+              <button class="segment-btn" type="button" data-sort="title" aria-pressed="false">Title</button>
+            </div>
+          </div>
+
+          <!-- View -->
+          <div class="control-group">
+            <span class="control-label">View</span>
+            <div class="segment-track" role="group" aria-label="View mode">
+              <button class="segment-btn" type="button" data-view="shelves" aria-pressed="true">Shelves</button>
+              <button class="segment-btn" type="button" data-view="list" aria-pressed="false">List</button>
+            </div>
+          </div>
+
+          <!-- Books Container -->
+          <div id="booksContainer" class="shelf-section"></div>
+        </div>
+      </div>
+      <p class="phone-caption">Shelf with size &amp; score chips, stars on covers</p>
+    </section>
+
+    <!-- PHONE 2: BOOK DETAILS SCREEN -->
+    <section class="phone-unit phone-unit--details" id="detailsPanel" aria-label="Book details">
+      <div class="phone-frame">
+        <header class="details-toolbar">
+          <button class="back-btn back-btn--mobile-only" id="closeDetailsBtn" type="button">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="15 18 9 12 15 6" />
+            </svg>
+            Shelf
+          </button>
+          <span class="detail-label">Book details</span>
+          <button class="icon-btn" type="button" aria-label="More options">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="1" />
+              <circle cx="19" cy="12" r="1" />
+              <circle cx="5" cy="12" r="1" />
+            </svg>
+          </button>
+        </header>
+
+        <div class="screen-scroll" id="detailsContent">
+          <!-- Populated by script -->
+        </div>
+      </div>
+      <p class="phone-caption">Book details where a score is set</p>
+    </section>
+  </main>
+
+  <script>
+    const WPM = 230;
+
+    const books = [
+      {
+        id: 'quiet-harbours',
+        title: 'Quiet Harbours',
+        author: 'Sam Tester',
+        words: 1840,
+        score: 4,
+        bg: '#81a2a0',
+        fg: '#faf8ef',
+        order: 1
+      },
+      {
+        id: 'orchard-letters',
+        title: 'Orchard Letters',
+        author: 'Sam Tester',
+        words: 6440,
+        score: 3,
+        bg: '#8c6b47',
+        fg: '#f6ead6',
+        order: 2
+      },
+      {
+        id: 'winter-almanac',
+        title: 'Winter Almanac',
+        author: 'You',
+        words: 22540,
+        score: 5,
+        bg: '#7d875d',
+        fg: '#f4f2e4',
+        order: 3
+      },
+      {
+        id: 'tide-tables',
+        title: 'Tide Tables',
+        author: 'You',
+        words: 51750,
+        score: 4,
+        bg: '#9a7f9e',
+        fg: '#f5eef5',
+        order: 4
+      }
+    ];
+
+    const state = {
+      query: '',
+      sizeFilters: new Set(),
+      star4Plus: false,
+      sort: 'shelf',
+      view: 'shelves',
+      selectedId: 'quiet-harbours'
+    };
+
+    function getSizeInfo(words) {
+      const mins = Math.max(1, Math.round(words / WPM));
+      let size = 'Short';
+      if (mins >= 180) size = 'Book';
+      else if (mins >= 45) size = 'Long';
+      else if (mins >= 15) size = 'Medium';
+
+      let duration = `${mins} min`;
+      if (mins >= 60) {
+        const h = Math.floor(mins / 60);
+        const m = mins % 60;
+        duration = m > 0 ? `${h}h ${m}m` : `${h}h`;
+      }
+      return { size, mins, duration };
+    }
+
+    function starSvg(filled, size = 12, emptyColor = 'rgba(255,255,255,0.32)') {
+      const fill = filled ? '#c99b48' : emptyColor;
+      return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="${fill}" stroke="none" aria-hidden="true">
+        <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+      </svg>`;
+    }
+
+    function renderStars(score, size = 12, emptyColor = 'rgba(255,255,255,0.32)') {
+      let html = '';
+      for (let i = 1; i <= 5; i++) {
+        html += starSvg(i <= score, size, emptyColor);
+      }
+      return html;
+    }
+
+    function getFilteredBooks() {
+      const q = state.query.trim().toLowerCase();
+      return books
+        .filter((b) => {
+          const { size } = getSizeInfo(b.words);
+          if (q && !b.title.toLowerCase().includes(q) && !b.author.toLowerCase().includes(q)) {
+            return false;
+          }
+          if (state.sizeFilters.size > 0 && !state.sizeFilters.has(size)) {
+            return false;
+          }
+          if (state.star4Plus && b.score < 4) {
+            return false;
+          }
+          return true;
+        })
+        .sort((a, b) => {
+          if (state.sort === 'score') return b.score - a.score || a.title.localeCompare(b.title);
+          if (state.sort === 'author') return a.author.localeCompare(b.author) || a.title.localeCompare(b.title);
+          if (state.sort === 'title') return a.title.localeCompare(b.title);
+          return a.order - b.order;
+        });
+    }
+
+    function renderShelf() {
+      const list = getFilteredBooks();
+      const container = document.getElementById('booksContainer');
+      const countEl = document.getElementById('shelfCount');
+      countEl.textContent = `${list.length} ${list.length === 1 ? 'text' : 'texts'}`;
+
+      if (list.length === 0) {
+        container.innerHTML = `
+          <div class="empty-state">
+            <div>No books match those filters.</div>
+            <button class="pill-btn pill-btn--light empty-reset" type="button" id="resetFiltersBtn">Clear filters</button>
+          </div>
+        `;
+        document.getElementById('resetFiltersBtn').addEventListener('click', resetFilters);
+        return;
+      }
+
+      if (state.view === 'list') {
+        container.innerHTML = `
+          <div class="list-view" role="list">
+            <div class="list-header">
+              <span>Book</span>
+              <span>Size</span>
+              <span style="text-align:right;">Score</span>
+            </div>
+            ${list
+              .map((b) => {
+                const { size } = getSizeInfo(b.words);
+                const selected = b.id === state.selectedId ? 'is-selected' : '';
+                return `
+                  <button class="list-row ${selected}" type="button" data-book-id="${b.id}">
+                    <span class="list-book-info">
+                      <span class="list-swatch" style="background:${b.bg};"></span>
+                      <span>
+                        <div class="list-title">${b.title}</div>
+                        <div class="list-author">${b.author}</div>
+                      </span>
+                    </span>
+                    <span class="list-size">${size}</span>
+                    <span class="list-score" aria-label="${b.score} of 5 stars">${renderStars(b.score, 12, '#d4d1c9')}</span>
+                  </button>
+                `;
+              })
+              .join('')}
+          </div>
+        `;
+      } else {
+        let rowsHtml = '';
+        for (let i = 0; i < list.length; i += 2) {
+          const pair = list.slice(i, i + 2);
+          rowsHtml += `
+            <div class="bookshelf-row">
+              <div class="covers-pair">
+                ${pair
+                  .map((b, idx) => {
+                    const { size } = getSizeInfo(b.words);
+                    const selected = b.id === state.selectedId ? 'is-selected' : '';
+                    return `
+                      <button
+                        class="book-cover ${selected}"
+                        type="button"
+                        data-book-id="${b.id}"
+                        style="background-color:${b.bg};color:${b.fg};animation-delay:${idx * 90}ms;"
+                        aria-label="${b.title} by ${b.author}, ${b.score} stars, ${size}"
+                      >
+                        <span class="cover-top">
+                          <div class="cover-title">${b.title}</div>
+                          <div class="cover-author">${b.author}</div>
+                          <div class="cover-stars">${renderStars(b.score, 12)}</div>
+                        </span>
+                        <span class="cover-bottom">
+                          <span>${b.words.toLocaleString()} words</span>
+                          <span class="cover-size-tag">${size}</span>
+                        </span>
+                      </button>
+                    `;
+                  })
+                  .join('')}
+              </div>
+              <div class="shelf-ledge" aria-hidden="true"></div>
+            </div>
+          `;
+        }
+        container.innerHTML = rowsHtml;
+      }
+
+      container.querySelectorAll('[data-book-id]').forEach((el) => {
+        el.addEventListener('click', () => {
+          state.selectedId = el.getAttribute('data-book-id');
+          renderShelf();
+          renderDetails();
+          document.getElementById('detailsPanel').classList.add('is-open');
+        });
+      });
+    }
+
+    function renderDetails() {
+      const book = books.find((b) => b.id === state.selectedId) || books[0];
+      const { size, duration } = getSizeInfo(book.words);
+      const container = document.getElementById('detailsContent');
+
+      const scoreText = book.score > 0 ? `${book.score} of 5` : 'Not rated';
+
+      container.innerHTML = `
+        <div class="details-hero">
+          <div class="details-cover-preview" style="background-color:${book.bg};color:${book.fg};">
+            <div style="position:relative;z-index:1;">
+              <div style="font-family:var(--font-serif);font-size:13px;line-height:15px;">${book.title}</div>
+              <div style="font-family:var(--font-serif);font-size:10px;font-style:italic;opacity:0.9;margin-top:3px;">${book.author}</div>
+            </div>
+            <div style="position:relative;z-index:1;display:flex;gap:1px;">${renderStars(book.score, 10)}</div>
+          </div>
+          <h2 class="details-title">${book.title}</h2>
+          <div class="details-author">${book.author}</div>
+        </div>
+
+        <div class="detail-block">
+          <div class="detail-label-row">
+            <span class="detail-label">Score</span>
+            <span class="detail-value-note">${scoreText}</span>
+          </div>
+          <div class="star-picker" role="radiogroup" aria-label="Set score from 1 to 5 stars">
+            <div class="star-picker-stars">
+              ${[1, 2, 3, 4, 5]
+                .map(
+                  (n) => `
+                  <button
+                    class="star-btn"
+                    type="button"
+                    data-set-score="${n}"
+                    role="radio"
+                    aria-checked="${book.score === n}"
+                    aria-label="${n} ${n === 1 ? 'star' : 'stars'}"
+                  >
+                    ${starSvg(n <= book.score, 26, '#d4d1c9')}
+                  </button>
+                `
+                )
+                .join('')}
+            </div>
+            ${book.score > 0 ? `<button class="star-clear" type="button" id="clearScoreBtn">Clear</button>` : ''}
+          </div>
+        </div>
+
+        <div class="detail-block">
+          <div class="detail-label-row">
+            <span class="detail-label">Size</span>
+            <span class="detail-value-note">230 wpm</span>
+          </div>
+          <div class="size-box">
+            <div>
+              <div class="size-name">${size}</div>
+              <div class="size-meta">${book.words.toLocaleString()} words</div>
+            </div>
+            <span class="size-time-pill">${duration}</span>
+          </div>
+        </div>
+
+        <div class="details-actions">
+          <button class="pill-btn pill-btn--dark" type="button">Read</button>
+          <button class="pill-btn pill-btn--light" type="button">Notebook</button>
+        </div>
+      `;
+
+      container.querySelectorAll('[data-set-score]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          book.score = Number(btn.getAttribute('data-set-score'));
+          renderDetails();
+          renderShelf();
+        });
+      });
+
+      const clearBtn = document.getElementById('clearScoreBtn');
+      if (clearBtn) {
+        clearBtn.addEventListener('click', () => {
+          book.score = 0;
+          renderDetails();
+          renderShelf();
+        });
+      }
+    }
+
+    function resetFilters() {
+      state.query = '';
+      state.sizeFilters.clear();
+      state.star4Plus = false;
+      document.getElementById('searchInput').value = '';
+      document.querySelectorAll('.filter-chip').forEach((c) => c.setAttribute('aria-pressed', 'false'));
+      renderShelf();
+    }
+
+    // Wire up Search
+    document.getElementById('searchInput').addEventListener('input', (e) => {
+      state.query = e.target.value;
+      renderShelf();
+    });
+
+    // Wire up Filter Chips
+    document.querySelectorAll('.filter-chip').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        const key = chip.getAttribute('data-filter');
+        if (key === 'star4') {
+          state.star4Plus = !state.star4Plus;
+          chip.setAttribute('aria-pressed', String(state.star4Plus));
+        } else {
+          if (state.sizeFilters.has(key)) {
+            state.sizeFilters.delete(key);
+            chip.setAttribute('aria-pressed', 'false');
+          } else {
+            state.sizeFilters.add(key);
+            chip.setAttribute('aria-pressed', 'true');
+          }
+        }
+        renderShelf();
+      });
+    });
+
+    // Wire up Sort
+    document.querySelectorAll('[data-sort]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.sort = btn.getAttribute('data-sort');
+        document.querySelectorAll('[data-sort]').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+        renderShelf();
+      });
+    });
+
+    // Wire up View
+    document.querySelectorAll('[data-view]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.view = btn.getAttribute('data-view');
+        document.querySelectorAll('[data-view]').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+        renderShelf();
+      });
+    });
+
+    // Mobile Back button
+    document.getElementById('closeDetailsBtn').addEventListener('click', () => {
+      document.getElementById('detailsPanel').classList.remove('is-open');
+    });
+
+    // Initial render
+    renderShelf();
+    renderDetails();
+  </script>
+</body>
+</html>
