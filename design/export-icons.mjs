@@ -1,5 +1,5 @@
 // Redraws every file in icons/ from the arm lab (arm-lab.html) and the icon's settings (icon.json).
-// Run: npm run icons. Needs Google Chrome; set CHROME_PATH if it isn't in /Applications.
+// Run: npm run icons. Needs Chrome for Testing (`npm run chrome` once, or CHROME_PATH; see tools/chrome.mjs).
 //
 // The lab draws the icon into fixed slots of its "Where it lives" panel. This opens it from disk with
 // icon.json injected through localStorage, once per mark radius, and copies the drawings out. SVGs are saved
@@ -8,9 +8,9 @@ import puppeteer from 'puppeteer-core';
 import {readFileSync,writeFileSync} from 'node:fs';
 import {dirname,join} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
+import {CHROME} from '../tools/chrome.mjs';
 
 const here=dirname(fileURLToPath(import.meta.url)),out=join(here,'..','icons');
-const CHROME=process.env.CHROME_PATH||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const cfg=JSON.parse(readFileSync(join(here,'icon.json'),'utf8'));
 const KEY='own-shelf-arm-lab';
 

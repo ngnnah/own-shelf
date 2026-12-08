@@ -8,11 +8,11 @@ import {mkdirSync,mkdtempSync,readFileSync,readdirSync,rmSync,statSync,writeFile
 import {dirname,join,resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
+import {CHROME} from '../../tools/chrome.mjs';
 
 const here=dirname(fileURLToPath(import.meta.url));
 export const repo=resolve(process.argv[2]||join(here,'..','..'));
 const out=join(here,'out');
-const CHROME=process.env.CHROME_PATH||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 export const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
 // python3 -m http.server on 127.0.0.1:port. Resolves once it listens; rejects if it exits first (port taken).
