@@ -434,6 +434,7 @@ await t.run(async()=>{
 
 
   // ---- the corner: a swipe down from the page's top right bookmarks it; a mark in that corner shows a picture highlight
+  const cshot=async n=>{await t.shot('corner-'+n+'-390-light');if(shots) await page.screenshot({path:join(shots,`page-corner-${n}.png`)});}; // out/pager-corner-*.png, and $SHOTS_DIR when set
   const bmsOf=id=>stateOf(page,id).then(s=>(s&&s.bm)||[]);
   const trashN=()=>page.evaluate(()=>new Promise((res,rej)=>{const r=indexedDB.open('upwind',1);r.onerror=()=>rej(r.error);
     r.onsuccess=()=>{const q=r.result.transaction('kv').objectStore('kv').getAll();q.onsuccess=()=>{r.result.close();res(q.result.filter(x=>x&&x.kind==='bookmark'&&x.bookId==='hl1').length);};};}));
@@ -474,7 +475,7 @@ await t.run(async()=>{
     await drag(X,Y,0,40,{lift:false});
     {const f=await page.$eval('#pgCorner',z=>{const r=z.querySelector('.pgrib').getBoundingClientRect(),zr=z.getBoundingClientRect();return {on:z.classList.contains('drag'),op:+getComputedStyle(z.querySelector('.pgrib')).opacity,top:r.top-zr.top};});
      ok(`${tag}: mid-drag the ribbon shows and has come part way down`,f.on&&f.op>.4&&f.top<46&&f.top>-30);}
-    if(w===390&&touch){await page.screenshot({path:'/private/tmp/claude-501/s/510809107748/scratchpad/page-corner-1.png'});}
+    if(w===390&&touch){await cshot(1);}
     if(touch) await page.touchscreen.touchEnd();else await page.mouse.up();
     await sleep(350);
     a=await none();ok(`${tag}: let go short of the threshold, nothing is bookmarked and the page did not turn`,a.n===0&&a.c.i==='1 / 4'&&a.c.bmk===0);
@@ -550,7 +551,7 @@ await t.run(async()=>{
     {const g=await page.evaluate(()=>{const s=document.querySelector('#pager .pgs[data-i="0"]'),m=s.querySelector('.pghl').getBoundingClientRect(),sr=s.getBoundingClientRect(),a=getComputedStyle(s,'::after');
        const rl=sr.right-parseFloat(a.right)-parseFloat(a.width);return {bm:s.classList.contains('bmk'),gap:rl-m.right,rt:parseFloat(a.top)+sr.top,mb:m.bottom};});
      ok(`${tag}: with the bookmark ribbon on the same page the mark sits clear of it (gap ${g.gap}px)`,g.bm&&g.gap>=4);}
-    if(w===390&&touch){await page.waitForFunction(()=>!document.querySelector('#toast').classList.contains('on'),{timeout:8000}).catch(()=>{});await sleep(300);await page.screenshot({path:'/private/tmp/claude-501/s/510809107748/scratchpad/page-corner-2.png'});}
+    if(w===390&&touch){await page.waitForFunction(()=>!document.querySelector('#toast').classList.contains('on'),{timeout:8000}).catch(()=>{});await sleep(300);await cshot(2);}
     // a tap on the mark turns the page
     await page.keyboard.press('ArrowLeft');await sleep(350);
     {const bx=await page.$eval('#pager .pgs[data-i="1"] .pghl',e=>{const r=e.getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)};});
@@ -574,6 +575,7 @@ await t.run(async()=>{
 
   // ---- screenshots of the mini bar (only when SHOTS_DIR is set): dark, and a landscape phone
   if(shots){
+    await page.setViewport({width:414,height:896,deviceScaleFactor:2,isMobile:true,hasTouch:true});await sleep(900);
     await home();await openBook('Test Manga · 2');if(await barsOn()) await tapAt(.5);
     const sh=n=>page.screenshot({path:join(shots,n)});
     await sh('pager-minibar-414-light.png');
