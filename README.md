@@ -2,11 +2,28 @@
 
 *Knowledge is power. Wisdom in the margins.*
 
-A personal reading app, and one place to gather your readings and notes into practical wisdom. Put PDFs, pasted articles, web links and Kindle notebook exports on a bookshelf, read them with sections and checkpoints, highlight and annotate, and export your notes as Markdown, HTML or plain text. It syncs across devices through Firebase, or keeps everything on one device.
+A personal reading app: put PDFs, pasted articles, web links and Kindle notebook exports on one bookshelf, read them in sections, highlight and annotate, and export your notes. It syncs across devices through Firebase, or keeps everything on one device.
 
-**Try it:** https://ngnnah.github.io/own-shelf/ and pick **Use on this device only**. No account needed; your books stay in that browser. Sign-in on that site is for its owner's family. To sync your own shelf across your devices, make your own copy; it's free.
+<p align="center">
+  <img src="docs/img/screen-shelf.png" width="31%" alt="The shelf: Meditations and Letters from a Stoic as covers on a wooden shelf">
+  <img src="docs/img/screen-reader.png" width="31%" alt="The reader: Meditations, Book 2, with two passages highlighted">
+  <img src="docs/img/screen-notebook.png" width="31%" alt="The Notebook: highlights from every book, one with a note, and Export">
+</p>
 
-**New here?** The [user guide](docs/guide.md) shows how to get the most out of it on an iPhone. [How import works](docs/import.md) explains the ways a link, an article or a file becomes a book.
+**Try it:** https://ngnnah.github.io/own-shelf/, then **Use on this device only**. No account needed; your books stay in that browser. Sign-in on that site is for its owner's family. To sync your own shelf across your devices, [make your own copy](#make-your-own-shelf); it's free.
+
+## What it does
+
+- **Add anything.** Paste a link or an article, or add a file: PDF, Markdown or a Kindle "Notebook Export". On iPhone, a Shortcut sends a Safari page straight to your shelf. [How import works](docs/import.md)
+- **Read.** Sections and checkpoints, highlights in four colours with notes, bookmarks, saved words with their meaning, and search inside a book.
+- **After reading.** The Notebook gathers every highlight and note across books; saved words come back as flashcards; Commonplace keeps your own notes by month and #tag. Export as Markdown, HTML or plain text.
+- **Stay safe.** Undo, a 30-day Trash, and backup files you keep.
+- **Phone first.** Add it to the home screen and it opens like an app. The [user guide](docs/guide.md) shows how to get the most out of it on an iPhone.
+
+<p align="center">
+  <img src="docs/img/screen-import.png" width="31%" alt="Add to your shelf: choose a file, import a link, or paste text from the clipboard">
+  <img src="docs/img/screen-desktop.png" width="62%" alt="The reader on a desktop screen, with Contents, Search, Focus, Size, Theme and Highlights in the top bar">
+</p>
 
 ## Make your own shelf
 
@@ -46,6 +63,7 @@ npm run chrome         # install or update Chrome for Testing, which the browser
 npm run test:browser   # headless-Chrome tests (run npm install and npm run chrome once first)
 npm run serve          # http://localhost:8080 (Firebase allows localhost by default)
 npm run icons          # regenerate icons/ from design/icon.json
+node tests/browser/screenshots.mjs   # remake the screenshots above from a demo shelf
 ```
 
 There's no build step: plain ES modules, served as they are. [HANDOFF.md](HANDOFF.md) has the architecture, the decisions and the gotchas.

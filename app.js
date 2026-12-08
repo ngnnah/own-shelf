@@ -1443,7 +1443,7 @@ function layoutBm(){
   const on=new Set(bmSorted().map(b=>b.pid)); // a small ribbon hangs from each bookmarked paragraph (styles.css, .bmk)
   document.querySelectorAll(BM_EL).forEach(e=>e.classList.toggle('bmk',on.has(e.dataset.pid)&&!e.closest('.fn-card')));
   $('#rbm').innerHTML=l.map(p=>`<b style="top:${(p*100).toFixed(2)}%"></b>`).join('');
-  pgRibbons();pgHlMarks();pgBmSync();
+  pgRibbons();pgHlMarks();pgBmSync();penCount();
 }
 // the toolbar's button: a ribbon, filled when the paragraph is bookmarked (then it removes the bookmark)
 function bmButton(pid){
@@ -1979,8 +1979,10 @@ async function unjoin(id,h,was){
   else{await pushMarks(id,st,before);const m=META.find(x=>x.id===id);if(m){m.hl=hl.length;DB.put('meta:'+id,m);}}
   toast('Undone');
 }
+// The pen's number in the bar: highlights plus bookmarks, as the Highlights drawer's "All" counts them (Nhat, 2026-12-08)
+function penCount(){const c=$('#hlCount');if(c&&DOC) c.textContent=HL.length+bmSorted().length;}
 function updateCount(){
-  $('#hlCount').textContent=HL.length;const lm=$('#landMsg');if(!lm)return;const nn=HL.filter(h=>h.note).length;
+  penCount();const lm=$('#landMsg');if(!lm)return;const nn=HL.filter(h=>h.note).length;
   lm.textContent=PAGES?'You made it to the end of the chapter.':HL.length?`You marked ${HL.length} highlight${HL.length>1?'s':''}${nn?` and wrote ${nn} note${nn>1?'s':''}`:''}. Take them with you.`:'You made it to the end. Select any passage above to highlight it, then copy everything from here.';
 }
 // h: the highlight tapped (its colour marked, Remove); pic: a tapped picture's block id (no Word for a picture)
