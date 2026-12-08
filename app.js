@@ -1429,7 +1429,7 @@ const groupedList=(list,card)=>byColor(list.filter(x=>!x.bm)).map(([c,l])=>color
 const bmSec=pid=>{const i=secOf[pid];return i===-1?'Notes':i!=null&&DOC.sections[i]?(DOC.sections.length>1?`${i+1}. `:'')+DOC.sections[i].title:'';};
 function bmGroup(){
   const l=bmSorted();if(!l.length) return '';
-  return `<section class="bmg" aria-label="Bookmarks"><h3 class="bmh">Bookmarks</h3><ul class="bml">${l.map(b=>`<li class="bmr"><button type="button" class="bmgo" data-bmgo="${esc(b.id)}">${ICO_RIB}<span class="bms">${esc(bmSec(b.pid))}</span><span class="bmp">${Math.round(bmPlace(b)*100)}%</span><span class="bmw">${esc(bmWords(b.pid))}</span></button><button type="button" class="bmx" data-bmx="${esc(b.id)}" aria-label="Remove bookmark: ${esc(bmWords(b.pid))}">×</button></li>`).join('')}</ul></section>`;
+  return `<section class="bmg" aria-label="Bookmarks"><h3 class="bmh">Bookmarks</h3><ul class="bml">${l.map(b=>`<li class="bmr"><button type="button" class="bmgo" data-bmgo="${esc(b.id)}">${ICO_RIB}<span class="bms">${esc(bmSec(b.pid))}</span><span class="bmp">${Math.round(bmPlace(b)*100)}%</span><span class="bmw">${picIndex[b.pid]?pagePic(picIndex[b.pid],bmWords(b.pid)):esc(bmWords(b.pid))}</span></button><button type="button" class="bmx" data-bmx="${esc(b.id)}" aria-label="Remove bookmark: ${esc(bmWords(b.pid))}">×</button></li>`).join('')}</ul></section>`;
 }
 // notches on the scrubber (under 1180 px) and the rail (from 1180 px); both are always drawn, CSS shows one
 function layoutBm(){
@@ -2085,7 +2085,7 @@ function renderDrawer(){
   // highlights and bookmarks in reading order (a bookmark ahead of a highlight that starts in the same paragraph)
   const items=[...sorted().filter(keep).map(h=>({k:[order[h.segs[0].pid]??1e9,h.segs[0].s],h})),...(filter==='all'||filter==='bm'?bms.map(b=>({k:[order[b.pid]??1e9,-1],b})):[])]
     .sort((x,y)=>(x.k[0]-y.k[0])||(x.k[1]-y.k[1])).map(x=>x.h||{bm:true,color:'',id:x.b.id,pid:x.b.pid});
-  const card=h=>h.bm?`<div class="hcard bmcard" data-bm="${esc(h.id)}"><div class="sec">${bmTag()} · ${esc(bmSec(h.pid))}</div><p class="q" tabindex="0">${esc(bmWords(h.pid,12))}</p><div class="acts"><button data-a="bmdel">Remove</button></div></div>`
+  const card=h=>h.bm?`<div class="hcard bmcard" data-bm="${esc(h.id)}"><div class="sec">${bmTag()} · ${esc(bmSec(h.pid))}</div><p class="q" tabindex="0">${picIndex[h.pid]?pagePic(picIndex[h.pid],bmWords(h.pid)):esc(bmWords(h.pid,12))}</p><div class="acts"><button data-a="bmdel">Remove</button></div></div>`
     :`<div class="hcard" style="border-left-color:var(--${h.color}S)" data-id="${h.id}"><div class="sec">${esc(secName(h))}</div><p class="q" tabindex="0">${h.img&&picIndex[h.segs[0].pid]?picCard(picIndex[h.segs[0].pid]):esc(segText(h)).replace(/\n\n/g,' <span style="color:var(--muted)">¶</span> ')}</p>${h.note?`<div class="nt">${noteHTML(h.note)}</div>`:''}<div class="acts"><button data-a="note">${h.note?'Edit note':'Add note'}</button><button data-a="del">Remove</button></div></div>`;
   $('#drList').innerHTML=!items.length?`<div class="empty">No highlights yet.<br>Select any passage and pick a color.</div>`
     :prefs.hlGroup==='color'?groupedList(items,card):items.map(card).join('');
@@ -2116,6 +2116,8 @@ $('#clearAll').onclick=async()=>{
 const picWords=p=>p.caption||p.alt||'';
 const picLabel=p=>'Picture'+(picWords(p)?': '+picWords(p):'');
 const picCard=p=>`<span class="hpic"><img src="${esc(p.src)}" alt="${esc(p.alt||'')}" loading="lazy" referrerpolicy="no-referrer"><span>${picWords(p)?esc(picWords(p)):'<i>Picture</i>'}</span></span>`;
+// a page bookmark: the page's picture as a picture highlight shows it, with "Page N" as its caption
+const pagePic=(p,label)=>`<span class="hpic"><img src="${esc(p.src)}" alt="" loading="lazy" referrerpolicy="no-referrer"><span>${esc(label)}</span></span>`;
 const picMd=p=>`![${(p.alt||p.caption||'').replace(/[[\]]/g,'')}](${p.src})`+(p.caption&&p.caption!==p.alt?`\n\n_${p.caption}_`:'');
 const picHtml=p=>`<figure><img src="${esc(p.src)}" alt="${esc(p.alt||'')}">${p.caption?`<figcaption>${esc(p.caption)}</figcaption>`:''}</figure>`;
 function exportText(){
@@ -2162,7 +2164,7 @@ function entriesFor(doc,hl,bm=[]){
     .map(h=>({o:ord[h.segs[0].pid],s:h.segs[0].s,e:{id:h.id,at:h.at,text:h.img?[]:h.segs.map(s=>(map[s.pid]||'').slice(s.s,s.e)).filter(Boolean),...(h.img?{pic:pics[h.segs[0].pid]}:{}),note:h.note||'',color:h.color,section:secOfPid(h.segs[0].pid)}}));
   // a bookmark is an entry of its own kind: the first 20 words of its paragraph (full: all of them, for the Notebook's search), no note, no colour
   const bs=(bm||[]).filter(b=>b&&b.pid&&(map[b.pid]!==undefined||(isPages(doc)&&pics[b.pid])))
-    .map(b=>({o:ord[b.pid],s:-1,e:{id:b.id,at:b.at,bm:true,pid:b.pid,text:[map[b.pid]!==undefined?wordsOf(map[b.pid],20):`Page ${pg[b.pid]}`],full:map[b.pid]!==undefined?map[b.pid]:`Page ${pg[b.pid]}`,note:'',color:'',section:secOfPid(b.pid)}}));
+    .map(b=>({o:ord[b.pid],s:-1,e:{id:b.id,at:b.at,bm:true,pid:b.pid,...(pics[b.pid]?{pagePic:pics[b.pid]}:{}),text:[map[b.pid]!==undefined?wordsOf(map[b.pid],20):`Page ${pg[b.pid]}`],full:map[b.pid]!==undefined?map[b.pid]:`Page ${pg[b.pid]}`,note:'',color:'',section:secOfPid(b.pid)}}));
   return [...hs,...bs].sort((a,b)=>(a.o-b.o)||(a.s-b.s)).map(x=>x.e);
 }
 async function gatherExport(){
@@ -2670,7 +2672,7 @@ function renderNotebook(){
   const chip=(f,label,sw)=>counts[f]||NB.f===f?`<button class="chip" aria-pressed="${NB.f===f}" data-f="${f}">${sw===2?bmIcon():sw?`<i style="background:var(--${f}S)"></i>`:''}${label} ${counts[f]||0}</button>`:'';
   $('#nbChips').innerHTML=`<button class="chip" aria-pressed="${NB.f==='all'}" data-f="all">All ${base.length}</button>`+chip('note','With note')+BY_MEANING.map(c=>chip(c,esc(meaning(c)),true)).join('')+chip('bm','Bookmarks',2);
   const list=base.filter(e=>NB.f==='all'||(NB.f==='note'?e.note:NB.f==='bm'?e.bm:!e.bm&&e.color===NB.f));
-  const card=e=>e.bm?`<div class="hcard bmcard" tabindex="0" data-book="${e.book}" data-bmk="${esc(e.id)}" data-pid="${esc(e.pid)}"><div class="sec">${bmTag()} · <b>${esc(e.title)}</b>${e.section?` · ${esc(e.section)}`:''}</div><p class="q">${esc(wordsOf(e.full,12))}</p></div>`
+  const card=e=>e.bm?`<div class="hcard bmcard" tabindex="0" data-book="${e.book}" data-bmk="${esc(e.id)}" data-pid="${esc(e.pid)}"><div class="sec">${bmTag()} · <b>${esc(e.title)}</b>${e.section?` · ${esc(e.section)}`:''}</div><p class="q">${e.pagePic?pagePic(e.pagePic,e.full):esc(wordsOf(e.full,12))}</p></div>`
     :`<div class="hcard" style="border-left-color:var(--${e.color}S)" tabindex="0" data-book="${e.book}" data-hl="${e.id}"><div class="sec"><b>${esc(e.title)}</b>${e.section?` · ${esc(e.section)}`:''}</div><p class="q">${e.pic?picCard(e.pic):e.text.map(esc).join(' <span style="color:var(--muted)">¶</span> ')}</p>${e.note?`<div class="nt">${noteHTML(e.note)}</div>`:''}</div>`;
   $('#nbList').innerHTML=!list.length?'<div class="empty">Nothing matches.</div>'
     :prefs.hlGroup==='color'?groupedList(list,card):list.map(card).join('');

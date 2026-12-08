@@ -389,6 +389,46 @@ await t.run(async()=>{
   }
   ok('a text book never shows it',await (async()=>{await bars();await page.click('#bHome');await page.waitForSelector('#shelf:not(.hidden)');await openBook('Pictures at Sea');return (await page.$eval('#bPgBm',b=>getComputedStyle(b).display))==='none';})());
 
+  // ---- a page bookmark shows its page's picture, small, in Contents, the Highlights drawer and the Notebook; a text bookmark shows none
+  {
+    const srcs=sel=>page.$$eval(sel,els=>els.map(e=>e.getAttribute('src')));
+    const up=async()=>{if(!(await barsOn())){if(page.viewport().isMobile) await mid(); else{await page.mouse.click(640,400);await sleep(250);}}};
+    const toShelf=async()=>{if(!(await vis('#shelf'))){if(await vis('#pager')) await up();await page.click('#bHome');await page.waitForSelector('#shelf:not(.hidden)');}};
+    await toShelf();
+    await openBook('Pictures at Sea');
+    await page.evaluate(()=>scrollTo(0,0));await page.keyboard.press('b');await until(()=>/Bookmarked/.test(document.querySelector('#toast').textContent));
+    await sleep(300);
+    for(const w of [390,1280]){
+      await page.setViewport(w===390?{width:390,height:844,deviceScaleFactor:2,isMobile:true,hasTouch:true}:{width:1280,height:800,deviceScaleFactor:1});await sleep(900);
+      await toShelf();
+      await openBook('Pictures at Sea');
+      await t.openDrawer('#bToc','#toc');
+      ok(`${w}px: a text bookmark in Contents has no picture`,(await page.$$('#tocList .bmgo')).length===1&&(await page.$$('#tocList .bmgo img')).length===0);
+      await t.closeDrawer();await t.openDrawer('#bHl','#drawer');
+      ok(`${w}px: nor in the Highlights drawer`,(await page.$$('#drList .bmcard')).length===1&&(await page.$$('#drList .bmcard img')).length===0);
+      await t.closeDrawer();
+      await toShelf();await openBook('Test Manga · 2');
+      const bmI=(await stateOf(page,'c2')).bm||[];
+      ok(`${w}px: chapter 2 holds its page bookmark (page 2)`,bmI.length===1&&bmI[0].pid==='b1');
+      await up();await t.openDrawer('#bToc','#toc');
+      const tc=await srcs('#tocList .bmgo img');
+      ok(`${w}px: Contents shows the page's picture beside "Page 2", small, lazy`,tc.length===1&&tc[0]===ch2[1]&&(await text('#tocList .bmgo')).includes('Page 2')&&await page.$eval('#tocList .bmgo .hpic img',i=>i.loading==='lazy'&&i.getBoundingClientRect().width===64));
+      if(w===390) await shot('bmpic-contents-390-light');
+      await t.closeDrawer();await t.openDrawer('#bHl','#drawer');
+      const dr=await srcs('#drList .bmcard img');
+      ok(`${w}px: the Highlights drawer's bookmark card shows it, with "Page 2" and the Bookmark tag`,dr.length===1&&dr[0]===ch2[1]&&(await text('#drList .bmcard')).includes('Page 2')&&(await text('#drList .bmcard .sec')).includes('Bookmark'));
+      await t.closeDrawer();
+      await toShelf();
+      await page.evaluate(()=>document.querySelector('#nbBtn').click());
+      await page.waitForSelector('#nbList .bmcard');await sleep(400);
+      const nb=await page.$$eval('#nbList .bmcard',cs=>cs.map(c=>{const i=c.querySelector('img');return {book:c.dataset.book,src:i&&i.getAttribute('src'),txt:c.textContent,w:i?i.getBoundingClientRect().width:0};}));
+      const pic=nb.find(x=>x.book==='c2'),txt=nb.find(x=>x.book==='mix1');
+      ok(`${w}px: the Notebook shows the page bookmark's picture (88 px) with "Page 2", and none for the text bookmark`,!!pic&&pic.src===ch2[1]&&pic.txt.includes('Page 2')&&pic.w===88&&!!txt&&!txt.src);
+      if(w===390){await page.evaluate(()=>scrollTo(0,0));await shot('bmpic-notebook-390-light');}
+      await page.click('#nbBack');await page.waitForSelector('#shelf:not(.hidden)');
+    }
+  }
+
   // ---- screenshots of the mini bar (only when SHOTS_DIR is set): dark, and a landscape phone
   if(shots){
     await home();await openBook('Test Manga · 2');if(await barsOn()) await tapAt(.5);
