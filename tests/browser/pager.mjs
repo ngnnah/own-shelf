@@ -498,13 +498,13 @@ await t.run(async()=>{
     // a horizontal swipe from the corner still turns the page (back from page 2: a swipe left in a right-to-left book)
     await page.keyboard.press('ArrowLeft');await sleep(350);
     {const was=await where();
-     await drag(X,Y,-250,6);await sleep(400);
+     await drag(X,Y,-250,6);await at('1 / 4');
      ok(`${tag}: a horizontal swipe that starts in the corner still turns the page, with no bookmark`,was==='2 / 4'&&(await where())==='1 / 4'&&(await bmsOf('hl1')).length===0);
      await page.keyboard.press('ArrowLeft');await sleep(350);}
     // a tap in the zone is a tap: the right third goes back a page
     {const was=await where();
      if(touch) await page.touchscreen.tap(X,Y); else await page.mouse.click(X,Y);
-     await sleep(350);
+     await at('1 / 4');
      ok(`${tag}: a tap in the corner zone still turns the page (right third), and bookmarks nothing`,was==='2 / 4'&&(await where())==='1 / 4'&&(await bmsOf('hl1')).length===0);}
     // a mouse drag must not also click through
     if(!touch){const was=await where();await drag(X,Y,0,80);ok('1280px mouse: the click that follows a mouse drag turns nothing and toggles no bars',(await where())===was&&!(await barsOn()));
@@ -553,11 +553,11 @@ await t.run(async()=>{
      ok(`${tag}: with the bookmark ribbon on the same page the mark sits clear of it (gap ${g.gap}px)`,g.bm&&g.gap>=4);}
     if(w===390&&touch){await page.waitForFunction(()=>!document.querySelector('#toast').classList.contains('on'),{timeout:8000}).catch(()=>{});await sleep(300);await cshot(2);}
     // a tap on the mark turns the page
-    await page.keyboard.press('ArrowLeft');await sleep(350);
+    await page.keyboard.press('ArrowLeft');await at('2 / 4');await sleep(300);
     {const bx=await page.$eval('#pager .pgs[data-i="1"] .pghl',e=>{const r=e.getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)};});
      const was=await where();
      if(touch) await page.touchscreen.tap(bx.x,bx.y); else await page.mouse.click(bx.x,bx.y);
-     await sleep(400);
+     await at('1 / 4');await sleep(300);
      ok(`${tag}: a tap on the mark (right third, on page 2) turns the page back`,was==='2 / 4'&&(await where())==='1 / 4');}
     // remove the bookmark of page 1 again (the next toast has to clear first)
     await until(()=>!document.querySelector('#toast').classList.contains('on'));await drag(X,Y,0,70);
