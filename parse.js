@@ -644,7 +644,7 @@ function mergeKindle(oldDoc,oldHl,newDoc,newHl){
   });
   const add=newHl.filter(h=>!had.has(h.segs[0].pid));
   const news=newDoc.blocks.filter(b=>b.text!==undefined).length;
-  return {hl:hl.concat(add),added:add.length,dropped,recoloured,same:!Object.keys(recoloured).length&&had.size===olds&&olds===news};
+  return {hl:hl.concat(add),map,added:add.length,dropped,recoloured,same:!Object.keys(recoloured).length&&had.size===olds&&olds===news};
 }
 
 /* ---------- joining highlights ---------- */

@@ -117,8 +117,11 @@ function applyPrefs(){
 applyPrefs();
 function metaFor(doc,st){
   return {id:doc.id,title:doc.title,author:doc.author||'',written:doc.written||'',writtenSort:doc.writtenSort||'',source:doc.source||'',added:doc.added,
-    color:doc.color,shelf:st.shelf||'',score:st.score||0,words:doc.words,secs:doc.sections.length,opened:st.opened||0,progress:st.finished?1:Math.min(1,st.maxP||0),finished:!!st.finished,hl:(st.hl||[]).length,bm:(st.bm||[]).length};
+    color:doc.color,shelf:st.shelf||'',score:st.score||0,words:doc.words,secs:doc.sections.length,opened:st.opened||0,progress:st.finished?1:Math.min(1,st.maxP||0),finished:!!st.finished,hl:(st.hl||[]).length,bm:bmLive(doc,st.bm).length};
 }
+// The one place bookmark counts come from: a book's bookmarks whose place is still in it, a text block or, in a pictures-only
+// book, a page. The shelf entry (meta.bm), the Export checklist, the Notebook's entries and the reader's list all hold these.
+const bmLive=(doc,bm)=>{const ids=new Set(),pages=isPages(doc);(doc.blocks||[]).forEach(b=>{if(b.text!==undefined||(pages&&b.t==='img')) ids.add(b.id);});(doc.notes||[]).forEach(n=>ids.add(n.id));return (bm||[]).filter(b=>b&&b.pid&&ids.has(b.pid));};
 // A meta from before bookmarks has no bm: read that book's state once, count, and write the meta back, so each book pays once.
 // Called before anything that finds books by m.hl>0||m.bm>0 (the Notebook, the export and its checklist).
 let bmCounting=null;
@@ -126,7 +129,7 @@ function bmCounts(){
   const old=META.filter(m=>m.bm===undefined&&!(DOC&&DOC.id===m.id));
   if(!old.length) return bmCounting||Promise.resolve();
   return bmCounting=(bmCounting||Promise.resolve()).then(()=>Promise.all(old.filter(m=>m.bm===undefined).map(async m=>{
-    const s=await DB.get('state:'+m.id);m.bm=((s||{}).bm||[]).length;await DB.put('meta:'+m.id,m);})));
+    const [d,s]=await Promise.all([DB.get('doc:'+m.id),DB.get('state:'+m.id)]);m.bm=d?bmLive(d,(s||{}).bm).length:((s||{}).bm||[]).length;await DB.put('meta:'+m.id,m);})));
 }
 const hasMarks=m=>m.hl>0||m.bm>0;
 async function saveMeta(){ if(!DOC) return; const m=metaFor(DOC,{...ST,hl:HL}); META=META.filter(x=>x.id!==m.id).concat(m); await DB.put('meta:'+m.id,m); }
@@ -268,7 +271,7 @@ function onRemoteState(id,st,info){
   ST.hl=HL;
   if(changed){rerender([...dirty]);updateCount();}
   bmRefresh();
-  const m=META.find(x=>x.id===id);if(m&&(m.hl!==HL.length||m.bm!==(ST.bm||[]).length)) saveMeta();
+  const m=META.find(x=>x.id===id);if(m&&(m.hl!==HL.length||m.bm!==bmLive(DOC,ST.bm).length)) saveMeta();
 }
 
 /* ================= views ================= */
@@ -1041,8 +1044,9 @@ async function mergeInto(d,hl,quiet){
   if(r.same) return null;
   if(old) ['added','color','title','author','written','writtenSort','source'].forEach(k=>{d[k]=old[k];}); else d.added=Date.now();
   st.hl=r.hl;
+  if(r.map) st.bm=(st.bm||[]).filter(b=>r.map[b.pid]).map(b=>({...b,pid:r.map[b.pid]})); // a bookmark follows its passage to the new id, or goes with it
   await DB.put('doc:'+id,d);await pushMarks(id,st,before); // the highlights that changed, added or dropped, each on its own
-  if(open){HL=st.hl;ST.hl=HL;MARKED.hl=markMap(HL);} // the open book is reloaded by the caller
+  if(open){HL=st.hl;ST.hl=HL;ST.bm=st.bm||[];MARKED={hl:markMap(HL),bm:markMap(ST.bm)};} // the open book is reloaded by the caller
   const m=metaFor(d,st);META=META.filter(x=>x.id!==id).concat(m);await DB.put('meta:'+id,m);
   if(open&&quiet) await openBook(id);
   return {added:r.added,dropped:r.dropped,recoloured:r.recoloured};
@@ -2224,7 +2228,7 @@ function entriesFor(doc,hl,bm=[]){
   const hs=[...hl].filter(h=>h.segs&&h.segs.length&&(h.img?!!pics[h.segs[0].pid]:map[h.segs[0].pid]!==undefined))
     .map(h=>({o:ord[h.segs[0].pid],s:h.segs[0].s,e:{id:h.id,at:h.at,text:h.img?[]:h.segs.map(s=>(map[s.pid]||'').slice(s.s,s.e)).filter(Boolean),...(h.img?{pic:pagesBook&&pg[h.segs[0].pid]?{...pics[h.segs[0].pid],page:pg[h.segs[0].pid]}:pics[h.segs[0].pid]}:{}),note:h.note||'',color:h.color,section:secOfPid(h.segs[0].pid)}}));
   // a bookmark is an entry of its own kind: the first 20 words of its paragraph (full: all of them, for the Notebook's search), no note, no colour
-  const bs=(bm||[]).filter(b=>b&&b.pid&&(map[b.pid]!==undefined||(isPages(doc)&&pics[b.pid])))
+  const bs=bmLive(doc,bm)
     .map(b=>({o:ord[b.pid],s:-1,e:{id:b.id,at:b.at,bm:true,pid:b.pid,...(pics[b.pid]?{pagePic:pics[b.pid]}:{}),text:[map[b.pid]!==undefined?wordsOf(map[b.pid],20):`Page ${pg[b.pid]}`],full:map[b.pid]!==undefined?map[b.pid]:`Page ${pg[b.pid]}`,note:'',color:'',section:secOfPid(b.pid)}}));
   return [...hs,...bs].sort((a,b)=>(a.o-b.o)||(a.s-b.s)).map(x=>x.e);
 }
@@ -4004,7 +4008,7 @@ async function restoreEntry(e){
   if(e.kind==='bookmark'){
     const st=open?ST:(await DB.get('state:'+id))||{hl:[],pos:0,maxP:0,done:[]},l=st.bm=st.bm||[],before=open?null:marksSnap(st);
     if(!l.some(x=>x.id===e.bm.id||x.pid===e.bm.pid)) l.push(e.bm); // one at that place already: it stays
-    if(open){saveState();bmRefresh();} else{await pushMarks(id,st,before);const m=META.find(x=>x.id===id);if(m){m.bm=l.length;DB.put('meta:'+id,m);}}
+    if(open){saveState();bmRefresh();} else{await pushMarks(id,st,before);const m=META.find(x=>x.id===id);if(m){const d=await DB.get('doc:'+id);m.bm=d?bmLive(d,l).length:l.length;DB.put('meta:'+id,m);}}
     DB.del('trash:'+e.id);return '';
   }
   if(e.kind==='book'){
