@@ -457,10 +457,10 @@ await t.run(async()=>{
       else{await page.mouse.move(x,y);await page.mouse.down();for(let i=1;i<=steps;i++){await page.mouse.move(x+dx*i/steps,y+dy*i/steps);await sleep(10);}if(lift) await page.mouse.up();}
       await sleep(300);};
     const none=async()=>{const c=await cur(),n=(await bmsOf('hl1')).length;return {c,n};};
-    for(let k=0;k<4;k++){const l=await bmsOf('hl1');if(!l.length) break;await goPage(+l[0].pid.slice(1)+1);await drag(X,Y,0,70);await until(()=>!document.querySelector('#toast').classList.contains('on'));} // bookmarks left by an earlier size: off, each on its own page
+    for(let k=0;k<4;k++){const l=await bmsOf('hl1');if(!l.length) break;await goPage(+l[0].pid.slice(1)+1);await sleep(300);await page.evaluate(()=>document.querySelector('#bPgBm').click());await sleep(400);await until(()=>!document.querySelector('#toast').classList.contains('on')).catch(()=>{});} // bookmarks left by an earlier size: off, each on its own page
     await goPage(1);
     let before=await none();
-    ok(`${tag}: page 1 starts unbookmarked [${before.c.i}, ${before.n} bookmarks, ${before.c.bmk} ribbons]`,before.n===0&&before.c.bmk===0&&!before.c.pressed&&before.c.i==='1 / 4');
+    ok(`${tag}: page 1 starts unbookmarked [${before.c.i}, bookmarks ${JSON.stringify((await bmsOf('hl1')).map(b=>b.pid))}, ${before.c.bmk} ribbons]`,before.n===0&&before.c.bmk===0&&!before.c.pressed&&before.c.i==='1 / 4');
     // short drag, mostly sideways drag, outside the zone, up: nothing
     await drag(X,Y,0,30);
     let a=await none();ok(`${tag}: a drag down of 30 px (under 48) does nothing and does not turn the page`,a.n===0&&a.c.i==='1 / 4'&&a.c.bmk===0);
