@@ -1439,12 +1439,21 @@ function layoutBm(){
   const on=new Set(bmSorted().map(b=>b.pid)); // a small ribbon hangs from each bookmarked paragraph (styles.css, .bmk)
   document.querySelectorAll(BM_EL).forEach(e=>e.classList.toggle('bmk',on.has(e.dataset.pid)&&!e.closest('.fn-card')));
   $('#rbm').innerHTML=l.map(p=>`<b style="top:${(p*100).toFixed(2)}%"></b>`).join('');
-  pgRibbons();
+  pgRibbons();pgBmSync();
 }
 // the toolbar's button: a ribbon, filled when the paragraph is bookmarked (then it removes the bookmark)
 function bmButton(pid){
   const on=!!pid&&bmList().some(b=>b.pid===pid);
   return `<button class="bmt" data-a="bm" aria-label="Bookmark" aria-pressed="${on}" title="Bookmark"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M7 3.5h10v17l-5-4.2-5 4.2z" fill="${on?'currentColor':'none'}" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></button>`;
+}
+// Page view's ribbon button in the bar: shown only in page view, filled when the page on screen is bookmarked, off on the end page
+function pgBmSync(){
+  const b=$('#bPgBm');if(!b) return;
+  b.classList.toggle('hidden',!PGON);if(!PGON||!DOC) return;
+  const n=DOC.blocks.length,pid=PGI<n?pgPid(PGI):null,on=!!pid&&bmList().some(x=>x.pid===pid);
+  b.disabled=!pid;b.setAttribute('aria-pressed',on);
+  b.querySelector('path').setAttribute('fill',on?'currentColor':'none');
+  const t=on?'Remove bookmark':'Bookmark this page';b.title=t;b.setAttribute('aria-label',t);
 }
 function bmRefresh(){layoutBm();if($('#toc').classList.contains('open')) renderToc();if($('#drawer').classList.contains('open')) renderDrawer();}
 function bmAdd(at){
@@ -1469,6 +1478,11 @@ function bmRemove(id){
   ST.bm=bmList().filter(x=>x.id!==id);saveState();bmRefresh();movedToTrash(e);
 }
 $('#bmAdd').onclick=()=>bmAdd();
+$('#bPgBm').onclick=()=>{ // Page view: bookmarks the page on screen, or removes its bookmark (to the Trash)
+  if(!PGON||!DOC||PGI>=DOC.blocks.length) return;
+  const pid=pgPid(PGI),had=bmList().find(x=>x.pid===pid);
+  if(had) bmRemove(had.id); else bmAdd(pid);
+};
 $('#tocList').addEventListener('click',e=>{
   const g=e.target.closest('[data-bmgo]'),x=e.target.closest('[data-bmx]');
   if(g) bmGo(g.dataset.bmgo); else if(x) bmRemove(x.dataset.bmx);
@@ -1674,7 +1688,7 @@ function pgSync(){ // after buildReader: the pager follows PGON
     $('#bPgMode').innerHTML=PGON?ICO_SCROLL:ICO_PAGE;
     const mt=PGON?'Scroll view: all pages in a column':'Page view: one page at a time';$('#bPgMode').title=mt;$('#bPgMode').setAttribute('aria-label',mt);
   }
-  body.classList.toggle('pgon',PGON);
+  body.classList.toggle('pgon',PGON);pgBmSync();
   if(!PGON){pg.innerHTML='';pg.removeAttribute('dir');return;}
   const sr=seriesOf(DOC.id),N=DOC.blocks.length,sq=seriesHTML(),rtl=pgRtl();
   pgOff=sr&&sr.prev?1:0;pgLeaving=false;pgTouch=0;pgBuilt=performance.now();
@@ -1754,6 +1768,7 @@ function pgSeen(user){ // the page shown counts: the place, the progress, the la
   const lbl=PGI>=N?`${N} pages`:`${PGI+1} / ${N}`;
   $('#barTitle small').textContent=lbl;const pn=$('#pmNum');if(pn) pn.textContent=`${Math.min(PGI+1,N)} / ${N}`; // the end page reads as the last page (Nhat)
   const sl=$('#pmSlide input');if(sl){sl.value=Math.min(PGI+1,N);pgSlFill(sl);} // the slider follows a swipe
+  pgBmSync();
   if(user) saveState();
 }
 function pgBars(on){document.body.classList.toggle('pgbars',on);}

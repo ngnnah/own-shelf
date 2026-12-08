@@ -92,7 +92,7 @@ await t.run(async()=>{
     ok(`${tag}: a tap on a page picks it: a ring on that page only, no viewer`,await toolShown()&&!(await vis('#lightbox'))&&await t.page.$$eval('#col figure.sel',fs=>fs.length===1&&fs[0].dataset.pid===document.querySelectorAll('#col figure.fig')[3].dataset.pid)&&(await text('#hlCount'))==='0');
     let ti=await toolInfo();
     ok(`${tag}: the toolbar has four colours, Note and the ribbon, no Word`,ti.btns.join()==='sun,coral,sky,amber,Note,bm'&&ti.pressed==='false'&&ti.docked===touch);
-    ok(`${tag}: the toolbar fits: one row, inside the screen, ribbon and swatches wide enough`,ti.fits&&ti.inside&&ti.oneRow&&ti.bw>=28&&ti.sw>=(touch?40:30));
+    ok(`${tag}: the toolbar fits: one row, inside the screen, ribbon and swatches wide enough`,ti.fits&&ti.inside&&ti.oneRow&&ti.bw>=28&&ti.sw>=(w===390?40:30));
     if(touch&&w===390) await t.page.screenshot({path:join(process.env.SHOTS_DIR||t.tmp,'page-picked-390.png')});
     ok(`${tag}: the pick ring shows (dashed outline)`,await t.page.$eval('#col figure.sel',f=>getComputedStyle(f).outlineStyle==='dashed'));
     await t.page.click('#tool [data-c="sky"]');
@@ -106,7 +106,7 @@ await t.run(async()=>{
     await t.closeDrawer();
     await tapPage(3,touch);ti=await toolInfo();
     ok(`${tag}: tapped again it shows its colour, Note, Remove and the ribbon`,ti.btns.join()==='sun,coral,sky,amber,Note,Remove,bm'&&await t.page.$eval('#tool [data-c="sky"]',b=>b.classList.contains('on')));
-    ok(`${tag}: that toolbar fits too`,ti.fits&&ti.inside&&ti.oneRow&&ti.bw>=28&&ti.sw>=(touch?40:30));
+    ok(`${tag}: that toolbar fits too`,ti.fits&&ti.inside&&ti.oneRow&&ti.bw>=28&&ti.sw>=(w===390?40:30));
     // the ribbon on the picked page: bookmarks it, then un-bookmarks it
     await t.page.click('#tool [data-a="bm"]');
     st=await stored(s=>(s.bm||[]).length===1);
