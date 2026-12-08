@@ -558,7 +558,7 @@ await t.run(async()=>{
      const was=await where();
      if(touch) await page.touchscreen.tap(bx.x,bx.y); else await page.mouse.click(bx.x,bx.y);
      await at('1 / 4');await sleep(300);
-     ok(`${tag}: a tap on the mark (right third, on page 2) turns the page back`,was==='2 / 4'&&(await where())==='1 / 4');}
+     {const now=await where();ok(`${tag}: a tap on the mark (right third, on page 2) turns the page back [was ${was}, now ${now}, at ${bx.x},${bx.y}, bars ${await barsOn()}]`,was==='2 / 4'&&now==='1 / 4');}}
     // remove the bookmark of page 1 again (the next toast has to clear first)
     await until(()=>!document.querySelector('#toast').classList.contains('on'));await drag(X,Y,0,70);
     // the highlights change: remove page 1's highlight from the drawer
