@@ -1,4 +1,4 @@
-// own-shelf app (formerly Upwind). Ported from legacy/app-script.js; all data goes through the store.js adapters.
+// own-shelf app (formerly Upwind). Started as a Claude artifact (Upwind); all data goes through the store.js adapters.
 import {MARKS_VERSION,makeLocal,makeCloud,clearDeviceCopy,exportShelf,importShelf,BOOKPLATE_MAX,PLATE_BYTES,validPlates,plateRefs,movePlates} from './store.js';
 import {firebaseConfig,WORKER_URL} from './config.js';
 import {wordId,normTerm,termKey,sentenceAround,isDue,schedule,nextLabel,dayStart,progress,dueByDay,LOG_DAYS,logReview,newOn,pruneLog,reviewsByDay,streak,cloze,datamuseUrl,parseDatamuse,wiktionaryUrl,parseWiktionary,baseForms,isFact,factId,factCloze,wordsIn,snapWords,

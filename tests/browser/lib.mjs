@@ -115,7 +115,7 @@ export async function start(name,port){
 
 // Paste HTML into the import dialog's paste box, as the clipboard would.
 export const pasteHtml=(page,html,text)=>page.evaluate((html,text)=>{const dt=new DataTransfer();dt.setData('text/html',html);if(text)dt.setData('text/plain',text);document.querySelector('#paste').dispatchEvent(new ClipboardEvent('paste',{clipboardData:dt,bubbles:true,cancelable:true}));},html,text);
-export const richPaste=()=>readFileSync(join(repo,'legacy/test-fixture-rich-paste.html'),'utf8');
+export const richPaste=()=>readFileSync(join(repo,'tests/fixtures/rich-paste.html'),'utf8');
 
 // First visit: the sign-in screen, then "this device only".
 export async function enterLocalMode(t,check=t.ok){
