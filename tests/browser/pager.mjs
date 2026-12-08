@@ -557,7 +557,7 @@ await t.run(async()=>{
     {const bx=await page.$eval('#pager .pgs[data-i="1"] .pghl',e=>{const r=e.getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)};});
      const was=await where();
      if(touch) await page.touchscreen.tap(bx.x,bx.y); else await page.mouse.click(bx.x,bx.y);
-     await at('1 / 4');await sleep(300);
+     await until(w=>document.querySelector('#barTitle small').textContent!==w,was).catch(()=>{});await sleep(300);
      {const now=await where();ok(`${tag}: a tap on the mark (page 2, right third) turns the page [was ${was}, now ${now}, at ${bx.x},${bx.y}, bars ${await barsOn()}]`,was==='2 / 4'&&now!==was);}}
     // remove the bookmark of page 1 again (the next toast has to clear first)
     await until(()=>!document.querySelector('#toast').classList.contains('on'));await drag(X,Y,0,70);
