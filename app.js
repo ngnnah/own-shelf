@@ -1443,7 +1443,7 @@ function layoutBm(){
   const on=new Set(bmSorted().map(b=>b.pid)); // a small ribbon hangs from each bookmarked paragraph (styles.css, .bmk)
   document.querySelectorAll(BM_EL).forEach(e=>e.classList.toggle('bmk',on.has(e.dataset.pid)&&!e.closest('.fn-card')));
   $('#rbm').innerHTML=l.map(p=>`<b style="top:${(p*100).toFixed(2)}%"></b>`).join('');
-  pgRibbons();pgBmSync();penCount();
+  pgRibbons();pgHlMarks();pgBmSync();penCount();
 }
 // the toolbar's button: a ribbon, filled when the paragraph is bookmarked (then it removes the bookmark)
 function bmButton(pid){
@@ -1456,6 +1456,7 @@ function pgBmSync(){
   b.classList.toggle('hidden',!PGON);if(!PGON||!DOC) return;
   const n=DOC.blocks.length,pid=PGI<n?pgPid(PGI):null,on=!!pid&&bmList().some(x=>x.pid===pid);
   b.disabled=!pid;b.setAttribute('aria-pressed',on);
+  const cz=$('#pgCorner');if(cz) cz.hidden=!pid; // the corner swipe works on a page, not the end page
   b.querySelector('path').setAttribute('fill',on?'currentColor':'none');
   const t=on?'Remove bookmark':'Bookmark this page';b.title=t;b.setAttribute('aria-label',t);
 }
@@ -1482,11 +1483,12 @@ function bmRemove(id){
   ST.bm=bmList().filter(x=>x.id!==id);saveState();bmRefresh();movedToTrash(e);
 }
 $('#bmAdd').onclick=()=>bmAdd();
-$('#bPgBm').onclick=()=>{ // Page view: bookmarks the page on screen, or removes its bookmark (to the Trash)
+function pgBmToggle(){ // Page view: bookmarks the page on screen, or removes its bookmark (to the Trash)
   if(!PGON||!DOC||PGI>=DOC.blocks.length) return;
   const pid=pgPid(PGI),had=bmList().find(x=>x.pid===pid);
   if(had) bmRemove(had.id); else bmAdd(pid);
-};
+}
+$('#bPgBm').onclick=pgBmToggle;
 $('#tocList').addEventListener('click',e=>{
   const g=e.target.closest('[data-bmgo]'),x=e.target.closest('[data-bmx]');
   if(g) bmGo(g.dataset.bmgo); else if(x) bmRemove(x.dataset.bmx);
@@ -1706,6 +1708,7 @@ function pgSync(){ // after buildReader: the pager follows PGON
   if($('#pgShelf')) $('#pgShelf').onclick=goShelf;
   // the mini bar. A fixed element doesn't hand its scroll to the strip, so a swipe that starts on it is read here and turns the page
   pg.insertAdjacentHTML('beforeend',`<div id="pgMini" role="toolbar" aria-label="Reading controls"><button type="button" id="pmShelf" title="Back to your shelf" aria-label="Back to your shelf">${ICO_SHELF}</button><span id="pmNum" role="button" tabindex="0" title="Go to a page" aria-controls="pmSlide" aria-expanded="false"></span><button type="button" id="pmMode" aria-label="Scroll view: all pages in a column" title="Scroll view: all pages in a column">${ICO_SCROLL}</button></div>`);
+  pg.insertAdjacentHTML('beforeend',`<div id="pgCorner" aria-hidden="true"><i class="pgrib"></i></div>`);pgCornerSetup();
   pg.insertAdjacentHTML('beforeend',`<div id="pmSlide" hidden><div class="pm-track"><div class="pm-ticks" aria-hidden="true"></div><input type="range" min="1" max="${DOC.blocks.length}" step="1" aria-label="Page"></div></div>`);
   {let sx=0,sy=0;const m=$('#pgMini');
    m.addEventListener('touchstart',e=>{sx=e.touches[0].clientX;sy=e.touches[0].clientY;},{passive:true});
@@ -1750,16 +1753,70 @@ function pgTicks(w,N,rtl){
 }
 function pgFill(){ // the pages near the current one hold their picture
   $('#pager').querySelectorAll('.pgs[data-i]').forEach(s=>{
-    const i=+s.dataset.i,near=Math.abs(i-PGI)<=2,im=s.firstElementChild;
+    const i=+s.dataset.i,near=Math.abs(i-PGI)<=2,im=s.querySelector(':scope > img');
     if(near&&!im){const b=DOC.blocks[i],e=document.createElement('img');e.alt=b.alt||'Page '+(i+1);e.decoding='async';e.draggable=false;e.src=b.src;s.append(e);}
     else if(!near&&im) im.remove();
   });
-  pgRibbons();
+  pgRibbons();pgHlMarks();
 }
 function pgRibbons(){
   if(!PGON||!DOC) return;
   const on=new Set(bmList().map(b=>b.pid));
   $('#pager').querySelectorAll('.pgs[data-pid]').forEach(s=>s.classList.toggle('bmk',on.has(s.dataset.pid)));
+}
+// A page with a picture highlight wears a round mark at its top right, left of the bookmark ribbon: the highlighter on a disc
+// in the highlight's colour, a pencil badge when it has a note. Only a sign (pointer-events none in styles.css)
+const ICO_HLM='<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l-5 5v3h3l5-5M14 6l4 4M12.5 7.5l5-5 4 4-5 5z"/></svg>';
+function pgHlMarks(){
+  if(!PGON||!DOC) return;
+  const by=new Map(HL.filter(h=>h.img).map(h=>[h.segs[0].pid,h]));
+  $('#pager').querySelectorAll('.pgs[data-pid]').forEach(s=>{
+    const h=by.get(s.dataset.pid),m=s.querySelector('.pghl');
+    if(!h){if(m) m.remove();return;}
+    const cls='pghl c-'+h.color+(h.note?' noted':''),lbl=h.note?'Highlighted, with a note':'Highlighted';
+    if(m){if(m.className!==cls){m.className=cls;m.setAttribute('aria-label',lbl);}}
+    else s.insertAdjacentHTML('beforeend',`<span class="${cls}" role="img" aria-label="${lbl}">${ICO_HLM}</span>`);
+  });
+}
+// Swipe down from the top right corner of a page: its bookmark toggles (Nhat: "similar to kindle app"). The zone is #pgCorner
+// (30% of the width, 110 px tall, under the safe-area inset, where an iPhone's own swipe opens Control Center). touch-action
+// pan-x lets a sideways drag there still turn the page while a vertical one reaches these handlers. The ribbon follows the finger
+function pgCornerSetup(){
+  const z=$('#pgCorner'),rib=z.firstElementChild;let d=null;
+  const BAR=48,reset=()=>{rib.style.transform='';rib.style.opacity='';z.classList.remove('drag');$('#pager').classList.remove('pgdrag');};
+  const lift=dy=>{const k=Math.max(0,Math.min(dy,BAR)),had=$('#pager .pgs.bmk[data-i="'+PGI+'"]');
+    // not yet bookmarked: the ribbon fades in and settles into its place (the mini bar covers its top); bookmarked: it slides down and away
+    rib.style.transform=`translateY(${had?k:k/BAR*10-10}px)`;rib.style.opacity=had?String(1-k/BAR*.7):String(.35+k/BAR*.65);};
+  z.addEventListener('pointerdown',e=>{
+    if(!PGON||!DOC||PGI>=DOC.blocks.length||(e.pointerType==='mouse'&&e.button!==0)) return;
+    z.dataset.moved='';d={id:e.pointerId,x:e.clientX,y:e.clientY,go:false,moved:false};
+  });
+  z.addEventListener('pointermove',e=>{
+    if(!d||e.pointerId!==d.id) return;
+    const dx=e.clientX-d.x,dy=e.clientY-d.y;
+    if(Math.abs(dx)>8||Math.abs(dy)>8) d.moved=true;
+    if(!d.go){
+      if(Math.abs(dy)>8&&dy>0&&Math.abs(dy)>2*Math.abs(dx)){d.go=true;try{z.setPointerCapture(e.pointerId);}catch(_){}z.classList.add('drag');$('#pager').classList.add('pgdrag');}
+      else return;
+    }
+    if(Math.abs(dy)<=2*Math.abs(dx)) return;
+    lift(dy);
+  });
+  const end=e=>{
+    if(!d||e.pointerId!==d.id) return;
+    const dx=e.clientX-d.x,dy=e.clientY-d.y,hit=e.type==='pointerup'&&d.go&&dy>=BAR&&Math.abs(dy)>2*Math.abs(dx);
+    z.dataset.moved=d.moved?'1':'';d=null;
+    if(hit){reset();pgBmToggle();return;}
+    if(z.classList.contains('drag')){rib.style.transition='transform .2s,opacity .2s';lift(0);if($('#pager .pgs.bmk[data-i="'+PGI+'"]')) rib.style.opacity='0';setTimeout(()=>{rib.style.transition='';reset();},220);}
+  };
+  z.addEventListener('pointerup',end);z.addEventListener('pointercancel',end);
+  // a fixed element hands no scroll to the strip (as with the mini bar), so a sideways swipe that starts here turns the page from touch events
+  {let sx=0,sy=0;
+   z.addEventListener('touchstart',e=>{sx=e.touches[0].clientX;sy=e.touches[0].clientY;},{passive:true});
+   z.addEventListener('touchend',e=>{const t=e.changedTouches[0],dx=t.clientX-sx,dy=t.clientY-sy;
+     if(Math.abs(dx)>40&&Math.abs(dx)>Math.abs(dy)*1.5) pgGo(PGI+(dx>0===pgRtl()?1:-1));});}
+  // a drag that moved is not a tap: the click a mouse sends after it never reaches the pager (which would turn the page)
+  z.addEventListener('click',e=>{if(z.dataset.moved){z.dataset.moved='';e.stopPropagation();}},true);
 }
 function pgAlign(){ // put the strip on slide PGI (after building, and when the width changes)
   const pg=$('#pager');pgW=pg.clientWidth;pg.scrollLeft=(pgRtl()?-1:1)*(PGI+pgOff)*pgW;
@@ -1885,10 +1942,10 @@ function rangeToSegs(range){
   return segs;
 }
 function segText(h){return h.segs.map(s=>blockIndex[s.pid]?blockIndex[s.pid].text.slice(s.s,s.e):'').join('\n\n');}
-function rerender(pids){new Set(pids).forEach(pid=>{if(picIndex[pid]){paintPic(pid);return;}const b=blockIndex[pid];if(!b||b.t==='code')return;document.querySelectorAll(`#col .hp[data-pid="${pid}"]`).forEach(el=>{el.innerHTML=inlineHTML(b);});});}
+function rerender(pids){pgHlMarks();new Set(pids).forEach(pid=>{if(picIndex[pid]){paintPic(pid);return;}const b=blockIndex[pid];if(!b||b.t==='code')return;document.querySelectorAll(`#col .hp[data-pid="${pid}"]`).forEach(el=>{el.innerHTML=inlineHTML(b);});});}
 // a picture's figure keeps its image (no reload, no flicker): only its classes change
 function paintPic(pid){const h=picHl(pid);document.querySelectorAll(`#col figure.fig[data-pid="${pid}"]`).forEach(f=>{f.className='fig'+picCls(h)+(f.classList.contains('sel')?' sel':'');if(h) f.dataset.h=h.id; else delete f.dataset.h;});}
-function commit(){ST.hl=HL;saveState();updateCount();if($('#drawer').classList.contains('open'))renderDrawer();}
+function commit(){ST.hl=HL;saveState();updateCount();pgHlMarks();if($('#drawer').classList.contains('open'))renderDrawer();}
 const newHlId=now=>'h'+now.toString(36)+Math.random().toString(36).slice(2,5);
 // A tapped picture's highlight. color null (the toolbar's Note): Sunny. One already there is recoloured.
 function addPic(pid,color){
