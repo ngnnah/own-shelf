@@ -2,7 +2,7 @@
 
 *Knowledge is power. Wisdom in the margins.*
 
-A reading app for phone and desktop. Put PDFs, articles, web links and Kindle notes on one bookshelf, read them in sections, highlight and annotate, and export your notes.
+A digital brain for what you read and note, on phone and desktop. Put PDFs, articles, web links and Kindle notes on one bookshelf, read them in sections, highlight and annotate, and export your notes.
 
 <p align="center"><a href="https://ngnnah.github.io/own-shelf/"><b>Open own-shelf</b></a> · no account, nothing to install</p>
 
