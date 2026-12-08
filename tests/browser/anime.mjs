@@ -32,9 +32,12 @@ const hit=(q,s)=>s.title.toLowerCase().includes(q.toLowerCase())||q.toLowerCase(
 export async function searchAnime(q){const l=L();l.calls.push(['search',q,Date.now()]);if(l.fail) return {source:null,results:[],error:'network'};await new Promise(r=>setTimeout(r,l.delay||0));return {source:'mal',results:l.shows.filter(s=>hit(q,s))};}
 export async function bestMatch(t){const l=L();l.calls.push(['best',t,Date.now()]);if(l.fail) return {show:null,source:null,score:0,error:'network'};const s=l.shows.find(s=>hit(t,s));return {show:s||null,source:s?s.source:null,score:s?.9:0};}
 export const titleScore=()=>1;`;
+const REAL={on:false,calls:[]};   // the real anime-lookup.js with its two sites answered by this test
 page.on('request',r=>{
   const u=new URL(r.url());
-  if(u.pathname.endsWith('/anime-lookup.js')) return r.respond({status:200,contentType:'text/javascript',body:STUB});
+  if(u.hostname==='api.jikan.moe'){REAL.calls.push(r.url());return r.respond({status:200,contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},body:JSON.stringify({data:[{mal_id:777,url:'https://myanimelist.net/anime/777',title:'Real Lantern',title_english:'',title_japanese:'',type:'TV',episodes:9,aired:{from:'2020-01-05T00:00:00+00:00'},year:2020,synopsis:'From the real module.',images:{jpg:{large_image_url:'https://cdn.example.test/r.jpg'}}}]})});}
+  if(u.hostname==='graphql.anilist.co'){REAL.calls.push(r.url());return r.respond({status:500,contentType:'application/json',body:'{}'});}
+  if(u.pathname.endsWith('/anime-lookup.js')&&!REAL.on) return r.respond({status:200,contentType:'text/javascript',body:STUB});
   if(u.hostname==='cdn.example.test'){
     if(u.pathname==='/p2.jpg'&&r.resourceType()==='fetch') return r.abort('failed');   // a poster fetch() can't read (CORS): the link stays
     return r.respond({status:200,contentType:'image/jpeg',headers:{'Access-Control-Allow-Origin':'*'},body:POSTER});
@@ -337,6 +340,20 @@ await t.run(async()=>{
   ok('offline: says so and offers the title',(await text('#anAddNote')).includes('offline')&&(await text('#anJust')).includes('just its title'));
   await page.keyboard.press('Escape');await page.setOfflineMode(false);
 
+  /* ---------- the real lookup module, its sites answered here ---------- */
+  REAL.on=true;
+  await page.goto(t.base+'?view=anime',{waitUntil:'networkidle0'});await page.waitForSelector('#anime:not(.hidden)');
+  await page.click('#anAdd');await page.waitForSelector('#anAddQ');await page.type('#anAddQ','real lantern');
+  await until(()=>document.querySelectorAll('#anRes li').length===1);
+  ok('the real module: Jikan answers first, result mapped (year, episodes, type)',/Real Lantern.*2020 · 9 eps.*TV/.test((await text('#anRes')).replace(/\s+/g,' '))&&REAL.calls.length===1&&REAL.calls[0].includes('api.jikan.moe'));
+  await (await page.$('#anRes li')).click();await sheetOpen();
+  ok('its show opens in the sheet with the MyAnimeList link',(await text('#anSheet .an-show h3'))==='Real Lantern'&&(await page.$eval('#anSheet .an-linkrow a',a=>a.href))==='https://myanimelist.net/anime/777');
+  await saveSheet();
+  ok('and the poster is kept',await poll(async()=>((await byTitle('Real Lantern')).poster||'').startsWith('data:image/jpeg')));
+  REAL.on=false;
+  await page.goto(t.base+'?view=anime',{waitUntil:'networkidle0'});await page.waitForSelector('#anime:not(.hidden)');
+  await openCard('Real Lantern');await page.click('#anRemove');await until(()=>!document.querySelector('#anSheet'));
+
   /* ---------- remove a show: Trash and Undo ---------- */
   await openCard('Moss Cathedral');
   await page.click('#anRemove');
@@ -419,4 +436,47 @@ await t.run(async()=>{
     if(theme==='dark'&&look==='leather') await t.shot('look-leather-dark');
     ok(`Look ${look} ${theme}: the page draws and doesn't overflow`,!bad.wide&&bad.h!==bad.bg);
   }
+
+  /* ---------- the fake Firestore: two tabs on one account ---------- */
+  const SYNC=FAKE.firestore+`
+addEventListener('storage',e=>{if(e.key==='__fs'){const o=JSON.parse(e.newValue||'{}');docs.clear();for(const [k,v] of Object.entries(o)) docs.set(k,v);notify();}});`;
+  const cloudPage=async()=>{
+    const p=await t.newPage();await p.setBypassServiceWorker(true);await p.setRequestInterception(true);
+    p.on('request',r=>{
+      const m=r.url().match(SDK);if(m) return r.respond({status:200,contentType:'text/javascript',headers:{'Access-Control-Allow-Origin':'*'},body:m[1]==='firestore'?SYNC:FAKE[m[1]]});
+      const u=new URL(r.url());
+      if(u.pathname.endsWith('/anime-lookup.js')) return r.respond({status:200,contentType:'text/javascript',body:STUB});
+      if(u.hostname==='cdn.example.test') return r.respond({status:200,contentType:'image/jpeg',headers:{'Access-Control-Allow-Origin':'*'},body:POSTER});
+      r.continue();});
+    await p.evaluateOnNewDocument(shows=>{window.__LK={shows,calls:[],fail:false,delay:0};},SHOWS);
+    p.setDefaultTimeout(10000);
+    return p;
+  };
+  const A1=await cloudPage();await A1.goto(t.base+'manifest.webmanifest');await A1.evaluate(()=>localStorage.clear());
+  await A1.goto(t.base+'?view=anime',{waitUntil:'networkidle0'});await A1.waitForSelector('#anime:not(.hidden)');
+  const B1=await cloudPage();await B1.goto(t.base+'?view=anime',{waitUntil:'networkidle0'});await B1.waitForSelector('#anime:not(.hidden)');
+  await A1.bringToFront();page=t.page=A1;
+  await until(()=>document.querySelector('#anBody').textContent.includes('No anime yet'));
+  await addViaSearch('mist');await page.click('[data-place="Hulu"]');await page.click('[data-today="started"]');await saveSheet();
+  const names=p=>p.$$eval('.an-card .an-name',l=>l.map(x=>x.textContent).join());
+  const waitB=async fn=>{for(const end=Date.now()+8000;Date.now()<end;await sleep(100)) if(await fn()) return true;return false;};
+  ok('cloud: the show is written under users/{uid}/anime',await page.evaluate(()=>Object.keys(JSON.parse(localStorage.getItem('__fs')||'{}')).some(k=>/^users\/u1\/anime\//.test(k))));
+  ok('sync: the other tab shows it live, in Watching',await waitB(async()=>(await names(B1))==='Mist Parade'));
+  await B1.bringToFront();page=t.page=B1;
+  await openCard('Mist Parade');await page.click('#anScore [data-score="5"]');await page.click('#anGroups [data-tag="Perfect ending"]');await saveSheet();
+  await A1.bringToFront();page=t.page=A1;
+  ok('sync: a score and a phrase set in the other tab arrive here',await waitB(async()=>(await page.$eval('.an-card .mst',e=>e.getAttribute('aria-label')).catch(()=>''))==='5 stars'));
+  await openCard('Mist Parade');await (await page.$('#anFile')).uploadFile(await draw('c1',1600,900,4));
+  await until(()=>document.querySelectorAll('#anStrip .an-mi').length===1);
+  ok('cloud: a moment is its own document under moments/, the show keeps the index',await page.evaluate(()=>{const o=JSON.parse(localStorage.getItem('__fs'));const ks=Object.keys(o);return ks.some(k=>/^users\/u1\/moments\//.test(k))&&Object.entries(o).filter(([k])=>/\/anime\//.test(k))[0][1].moments.length===1&&!('src' in Object.entries(o).filter(([k])=>/\/anime\//.test(k))[0][1]);}));
+  await page.keyboard.press('Escape');
+  await B1.bringToFront();page=t.page=B1;
+  ok('sync: the moment count reaches the other tab',await waitB(async()=>(await page.$$eval('.an-card .mc',l=>l.map(x=>x.textContent.trim()).join()))==='1'));
+  await page.click('#anChips [data-c="moments"]');await until(()=>document.querySelectorAll('.an-wt img').length===1);
+  ok('sync: and its picture, on the wall',(await page.$$eval('.an-wt img',l=>l.length))===1);
+  await page.click('#anChips [data-c="all"]');
+  await openCard('Mist Parade');await page.click('#anRemove');await until(()=>!document.querySelector('#anSheet'));
+  await A1.bringToFront();page=t.page=A1;
+  ok('sync: a show removed in one tab leaves the other',await waitB(async()=>(await names(A1))===''));
+  await A1.close();await B1.close();
 });

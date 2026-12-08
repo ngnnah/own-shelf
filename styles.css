@@ -1874,3 +1874,4 @@ html.an-lock,html.an-lock body{overflow:hidden}
 #anime .search input{min-height:44px}
 .an-link{min-width:44px}
 .an-sheet .sc-clear{min-height:44px;min-width:44px}
+.an-grid{align-items:start}

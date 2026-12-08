@@ -1,6 +1,6 @@
-import test from 'node:test';
+import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { searchAnime, bestMatch, titleScore, fromJikan, fromAniList, LOOKUP_TIMEOUT_MS } from '../anime-lookup.js';
+import { searchAnime, bestMatch, titleScore, fromJikan, fromAniList, LOOKUP_TIMEOUT_MS, resetLookup, JIKAN_DOWN_MS } from '../anime-lookup.js';
 
 const jikanItem = (o = {}) => ({
   mal_id: 9001, url: 'https://myanimelist.net/anime/9001/Made_Up', title: 'Sora no Test', title_english: 'Test of the Sky',
@@ -14,6 +14,7 @@ const aniMedia = (o = {}) => ({
   coverImage: { large: 'https://s4.example/l.jpg', extraLarge: 'https://s4.example/xl.jpg' }, siteUrl: 'https://anilist.co/anime/77', ...o,
 });
 
+beforeEach(() => resetLookup());
 const ok = body => ({ ok: true, status: 200, json: async () => body });
 const bad = status => ({ ok: false, status, json: async () => ({}) });
 const jikanOk = (...items) => ok({ data: items });
@@ -179,4 +180,53 @@ test('bestMatch gives null under 0.5, and on failure', async () => {
   assert.equal(e.show, null);
   assert.equal(e.source, null);
   assert.ok(e.error);
+});
+
+// Jikan down: skipped for ten minutes
+const realNow = Date.now;
+test('after a Jikan failure, Jikan is skipped for ten minutes, then asked again', async () => {
+  let now = 1e12; Date.now = () => now;
+  try {
+    const f = fake({ jikan: bad(503), anilist: aniOk(aniMedia()) });
+    const a = await searchAnime('sora', { fetch: f });
+    assert.equal(a.source, 'anilist');
+    assert.equal(f.calls.filter(u => u.includes('jikan')).length, 1);
+    now += 60_000;
+    const b = await searchAnime('sora', { fetch: f });
+    assert.equal(b.source, 'anilist');
+    assert.equal(f.calls.filter(u => u.includes('jikan')).length, 1, 'no second Jikan call within ten minutes');
+    now += JIKAN_DOWN_MS;
+    const g = fake({ jikan: jikanOk(jikanItem()), anilist: aniOk(aniMedia()) });
+    const c = await searchAnime('sora', { fetch: g });
+    assert.equal(c.source, 'mal', 'MAL is first again once the pause is over');
+  } finally { Date.now = realNow; }
+});
+test('a timeout, a network error and a 429 start the pause; an empty answer or a 404 do not', async () => {
+  for (const [jikan, down] of [[() => { throw new Error('Failed to fetch'); }, true], [bad(429), true], [bad(500), true], [bad(404), false], [jikanOk(), false]]) {
+    resetLookup();
+    const f = fake({ jikan, anilist: aniOk(aniMedia()) });
+    await searchAnime('sora', { fetch: f });
+    await searchAnime('sora', { fetch: f });
+    assert.equal(f.calls.filter(u => u.includes('jikan')).length, down ? 1 : 2);
+  }
+  resetLookup();
+  const slow = fake({ jikan: (u, init) => new Promise((_, rej) => init.signal.addEventListener('abort', () => rej(new Error('aborted')))), anilist: aniOk(aniMedia()) });
+  await searchAnime('sora', { fetch: slow, timeoutMs: 20 });
+  await searchAnime('sora', { fetch: slow, timeoutMs: 20 });
+  assert.equal(slow.calls.filter(u => u.includes('jikan')).length, 1, 'a timeout starts the pause');
+});
+test('a caller aborting is not a Jikan failure', async () => {
+  const ctl = new AbortController(); ctl.abort();
+  const f = fake({ jikan: jikanOk(jikanItem()), anilist: aniOk(aniMedia()) });
+  await searchAnime('sora', { fetch: f, signal: ctl.signal });
+  const g = fake({ jikan: jikanOk(jikanItem()), anilist: aniOk(aniMedia()) });
+  assert.equal((await searchAnime('sora', { fetch: g })).source, 'mal');
+});
+test('bestMatch goes straight to AniList while Jikan is paused', async () => {
+  const f = fake({ jikan: bad(500), anilist: aniOk(aniMedia()) });
+  await bestMatch('Sora no Test', { fetch: f });
+  const n = f.calls.filter(u => u.includes('jikan')).length;
+  const r = await bestMatch('Sora no Test', { fetch: f });
+  assert.equal(r.source, 'anilist');
+  assert.equal(f.calls.filter(u => u.includes('jikan')).length, n);
 });

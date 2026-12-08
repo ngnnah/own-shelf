@@ -227,7 +227,8 @@ async function runSearch(q) {
   let r; try { r = await L.searchAnime(q, { timeoutMs: L.LOOKUP_TIMEOUT_MS }); } catch (e) { r = { results: [], error: String(e) }; }
   if (my !== AD.n || !$('#anAddNote')) return;
   drawRes(r.results || []);
-  $('#anAddNote').textContent = r.error && !(r.results || []).length ? 'Couldn’t reach the search just now. You can still add it by its title.' : (r.results || []).length ? 'Tap a show to fill in its details.' : 'Nothing found. You can still add it by its title.';
+  const none = !(r.results || []).length, answered = /(jikan|anilist): no results/.test(r.error || '');   // a site that answered with nothing is not an outage
+  $('#anAddNote').textContent = none && r.error && !answered ? 'Couldn’t reach the search just now. You can still add it by its title.' : none ? 'Nothing found. You can still add it by its title.' : 'Tap a show to fill in its details.';
 }
 function pickResult(s) {
   if (!s) return;

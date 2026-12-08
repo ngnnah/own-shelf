@@ -92,18 +92,29 @@ async function timedFetch(fetchFn, url, init, timeoutMs, signal) {
   }
 }
 
+// After Jikan (MyAnimeList's service) fails to answer (a timeout, a network error, 429 or 5xx), it is skipped for ten
+// minutes, so repeated searches and Fill in go straight to AniList while it is down. MAL is first again once it's over.
+export const JIKAN_DOWN_MS = 10 * 60 * 1000;
+let jikanDownUntil = 0;
+export function resetLookup() { jikanDownUntil = 0; }
+const jikanDown = msg => msg === 'timeout' || !/^HTTP /.test(msg) || /^HTTP (429|5\d\d)$/.test(msg);
+
 export async function searchAnime(query, { fetch: fetchFn = globalThis.fetch, timeoutMs = LOOKUP_TIMEOUT_MS, signal } = {}) {
   const q = String(query ?? '').trim();
   if (!q) return { source: null, results: [], error: 'empty query' };
   if (typeof fetchFn !== 'function') return { source: null, results: [], error: 'no fetch' };
   const errors = [];
-  try {
+  if (Date.now() < jikanDownUntil) errors.push('jikan: skipped, it was down a moment ago');
+  else try {
     const url = `${JIKAN}?q=${encodeURIComponent(q)}&limit=8&sfw=true`;
     const j = await timedFetch(fetchFn, url, { headers: { Accept: 'application/json' } }, timeoutMs, signal);
     const results = (Array.isArray(j?.data) ? j.data : []).map(fromJikan);
     if (results.length) return { source: 'mal', results };
     errors.push('jikan: no results');
-  } catch (e) { errors.push(`jikan: ${e?.message || e}`); }
+  } catch (e) {
+    errors.push(`jikan: ${e?.message || e}`);
+    if (!signal?.aborted && jikanDown(String(e?.message || e))) jikanDownUntil = Date.now() + JIKAN_DOWN_MS;
+  }
   if (signal?.aborted) return { source: null, results: [], error: errors.join('; ') };
   try {
     const j = await timedFetch(fetchFn, ANILIST, {

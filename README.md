@@ -26,6 +26,7 @@ Sign-in on that site is for its owner's family. To keep your own shelf in sync a
 
 - **Add anything.** Paste an article's text, or add a file: PDF, text, Markdown or a Kindle "Notebook Export". Signed in on your own copy, paste a link too, or send a Safari page from the iPhone share sheet. [How import works](docs/import.md)
 - **Read.** Sections and checkpoints, highlights in four colours with notes, bookmarks, saved words with their meaning, and search inside a book.
+- **Anime.** A page for the shows you watch: posters, where and when you watched, a score, your take in picked phrases, and Moments, the screenshots you keep of a show.
 - **After reading.** The Notebook gathers every highlight and note across books; saved words come back as flashcards; Commonplace keeps your own notes by month and #tag.
 - **Stay safe.** Undo, a 30-day Trash, and backup files you keep.
 
