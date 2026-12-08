@@ -26,10 +26,10 @@ const book=(id,title,imgs)=>({meta:{id,shelf:'s1'},doc:doc(id,title,imgs.map(src
 const long=book('long','Long Pages',[...ch2,...ch1,...ch3,ch2[0],ch2[2],ch1[1],ch3[0]]); // 12 pages, on a shelf of its own (not in the series)
 long.meta.shelf=long.state.shelf='s2';
 const marked=book('hl1','Marked Pages',[ch1[0],ch1[1],ch2[0],ch2[2]]); // pages 1-3 carry picture highlights: Sunny, Sky with a note, Coral; page 4 none
-marked.meta.shelf=marked.state.shelf='s2';
+marked.meta.shelf=marked.state.shelf='s3'; // a shelf of its own: books on one shelf are a series, and a page-1 tap back would open the one before
 marked.state.hl=[{id:'hA',color:'sun',note:'',segs:[{pid:'b0',s:0,e:0}],img:true,at:1},{id:'hB',color:'sky',note:'A note on page two',segs:[{pid:'b1',s:0,e:0}],img:true,at:2},{id:'hC',color:'coral',note:'',segs:[{pid:'b2',s:0,e:0}],img:true,at:3}];
 const mixed={meta:{id:'mix1'},doc:doc('mix1','Pictures at Sea',[{t:'p',text:'First paragraph of a book with words. '.repeat(8),marks:[],fns:[]},{t:'img',src:ch1[0],alt:'A blue harbour'},{t:'p',text:'Second paragraph. '.repeat(8),marks:[],fns:[]}]),state:{hl:[],pos:0,maxP:0,done:[]}};
-writeFileSync(join(t.tmp,'pager.json'),JSON.stringify({app:'upwind',version:1,exported:new Date().toISOString(),shelves:[{id:'s1',name:'Manga'},{id:'s2',name:'Other'}],
+writeFileSync(join(t.tmp,'pager.json'),JSON.stringify({app:'upwind',version:1,exported:new Date().toISOString(),shelves:[{id:'s1',name:'Manga'},{id:'s2',name:'Other'},{id:'s3',name:'Marked'}],
   books:[book('c1','Test Manga · 1. One',ch1),book('c2','Test Manga · 2. Two',ch2),book('c3','Test Manga · 3. Three',ch3),long,marked,mixed]}));
 
 const stateOf=(p,id)=>p.evaluate(id=>new Promise((res,rej)=>{const r=indexedDB.open('upwind',1);r.onerror=()=>rej(r.error);
@@ -464,6 +464,7 @@ await t.run(async()=>{
     a=await none();ok(`${tag}: a mostly sideways diagonal (dy under twice dx) does nothing`,a.n===0&&a.c.bmk===0);
     await drag(Math.round(w*.5),Y,0,120);
     a=await none();ok(`${tag}: a drag down from the middle of the page does nothing`,a.n===0&&a.c.i==='1 / 4');
+    if(await barsOn()){await page.mouse.click(w/2,400);await sleep(250);} // a mouse drag ends in the click that shows the bars; put them away
     await drag(X,Math.round(zone.y+zone.h+25),0,120);
     a=await none();ok(`${tag}: a drag down from just below the zone does nothing`,a.n===0&&a.c.i==='1 / 4');
     await drag(X,Y+60,0,-80);
@@ -522,7 +523,7 @@ await t.run(async()=>{
     if((await bmsOf('hl1')).length){await until(()=>!document.querySelector('#toast').classList.contains('on'));await drag(X,Y,0,80);}
     // the end page ignores it
     for(let i=0;i<6&&!/pages$/.test(await where());i++){
-      if(/^4 \/ 4/.test(await where())&&touch) await drag(Math.round(w*.15),400,Math.round(w*.7),0); // the key stops on the last page; a swipe goes on to the end page
+      if(/^4 \/ 4/.test(await where())&&touch) await page.evaluate(()=>document.querySelector('#pager .endp').scrollIntoView({inline:'start'})); // the key stops on the last page; scroll the strip on to the end page
       else await page.keyboard.press('ArrowLeft');
       await sleep(700);}
     ok(`${tag}: on the end page the corner is off`,/pages$/.test(await where())&&await page.$eval('#pgCorner',z=>getComputedStyle(z).display==='none'));
