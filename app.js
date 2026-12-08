@@ -1566,7 +1566,9 @@ $('#scrim').onclick=closeDrawers;document.querySelectorAll('[data-close]').forEa
    synced): Pages, below, or Scroll, the vertical strip of full-width pages. The pager (#pager) is one horizontal
    scroll-snap strip, so the browser's own momentum swipe and snap turn the pages; direction:rtl puts page 1 at the
    right (manga), ltr (ls 'pgdir') for comics. Its slides, in reading order: [a start slide if the book has a chapter
-   before it], one slide per page, the end page, [an end slide if a chapter follows]. A swipe onto either outer slide
+   before it], one slide per page, then either the next chapter's slide (when a chapter follows: no end page between chapters,
+   Nhat, 2026-12-08: "Dont need the The end screen between chapters") or the end page (the last chapter of a series, a book
+   on its own: Back to shelf and the series links). A swipe onto either outer slide
    opens that chapter, at its first page going on, at its last going back. Only the pages near the current one hold
    their <img>, so a long chapter's pictures aren't all in memory twice. The chapter beyond opens only once the finger is
    off the strip, so a swipe that pauses on its slide doesn't have the strip rebuilt under it; and for a moment after a
@@ -1583,7 +1585,7 @@ const ICO_RTL='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke
 const ICO_LTR='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M4 12h15M14 6l6 6-6 6"/></svg>';
 const pgMode=()=>ls.get('pgmode','pages')!=='scroll';
 const pgRtl=()=>ls.get('pgdir','rtl')!=='ltr';
-let PGI=0,pgOff=0,pgLeaving=false,pgT=0,pgW=0; // PGI: the page shown, DOC.blocks.length for the end page; pgOff: 1 when a start slide leads
+let PGI=0,pgOff=0,pgLeaving=false,pgT=0,pgW=0; // PGI: the page shown, DOC.blocks.length for the end page (only a book with nothing after it has one); pgOff: 1 when a start slide leads
 let pgTouch=0,pgBuilt=0; // fingers on the strip; when it was last built (performance.now())
 const pgPid=i=>DOC&&DOC.blocks[i]&&DOC.blocks[i].id;
 const pgIdx=pid=>DOC?DOC.blocks.findIndex(b=>b.id===pid):-1;
@@ -1623,9 +1625,9 @@ function pgSync(){ // after buildReader: the pager follows PGON
   const dt=rtl?'Reading right to left (manga). Tap to read left to right':'Reading left to right (comics). Tap to read right to left';$('#bPgDir').title=dt;$('#bPgDir').setAttribute('aria-label',dt);
   pg.innerHTML=(pgOff?`<div class="pgs side" data-side="prev"><span>‹ ${esc(seqTitle(sr.pre,sr.prev.title))}</span></div>`:'')
     +DOC.blocks.map((b,i)=>`<div class="pgs" data-i="${i}" data-pid="${b.id}"></div>`).join('')
-    +`<div class="pgs endp" data-end><h2>The end.</h2><p class="et">${esc(DOC.title)}</p>${sq.top}${sq.end}<p><button class="btn ghost" id="pgShelf">Back to shelf</button></p></div>`
+    +(sr&&sr.next?'':`<div class="pgs endp" data-end><h2>The end.</h2><p class="et">${esc(DOC.title)}</p>${sq.top}${sq.end}<p><button class="btn ghost" id="pgShelf">Back to shelf</button></p></div>`)
     +(sr&&sr.next?`<div class="pgs side" data-side="next"><span>${esc(seqTitle(sr.pre,sr.next.title))} ›</span></div>`:'');
-  $('#pgShelf').onclick=goShelf;
+  if($('#pgShelf')) $('#pgShelf').onclick=goShelf;
   // the mini bar. A fixed element doesn't hand its scroll to the strip, so a swipe that starts on it is read here and turns the page
   pg.insertAdjacentHTML('beforeend',`<div id="pgMini" role="toolbar" aria-label="Reading controls"><button type="button" id="pmShelf" title="Back to your shelf" aria-label="Back to your shelf">${ICO_SHELF}</button><span id="pmNum" role="button" tabindex="0" title="Go to a page" aria-controls="pmSlide" aria-expanded="false"></span><button type="button" id="pmMode" aria-label="Scroll view: all pages in a column" title="Scroll view: all pages in a column">${ICO_SCROLL}</button></div>`);
   pg.insertAdjacentHTML('beforeend',`<div id="pmSlide" hidden><div class="pm-track"><div class="pm-ticks" aria-hidden="true"></div><input type="range" min="1" max="${DOC.blocks.length}" step="1" aria-label="Page"></div></div>`);
@@ -3109,7 +3111,7 @@ function extraHTML(w,k){
     return `<div class="w-add" data-x="add">${miss.length?'<span class="w-addl">Add</span>':''}${miss.map(k=>`<button class="w-addb" data-add="${k}">${k==='dex'?'Example':XL[k]}</button>`).join('')}</div>`;
   }
   const v=w[k]||[],val=k==='dex'?v.map(x=>markWord(x)+(x.cite?`<span class="wx-cite"> — ${esc(x.cite)}</span>`:'')).join('\n'):esc(v.join(', '));
-  return `<section class="wx${v.length?'':' hidden'}" data-x="${k}"><h4 class="w-lbl">${XL[k]}</h4><p class="wx-f" data-k="${k}" contenteditable="plaintext-only" role="textbox" aria-label="${XL[k]} of ${esc(w.term)}"${k==='dex'?' aria-multiline="true" data-ph="One a line"':' data-ph="Separate them with commas"'}>${val}</p></section>`;
+  return `<section class="wx${v.length?'':' hidden'}" data-x="${k}"><h3 class="w-lbl">${XL[k]}</h3><p class="wx-f" data-k="${k}" contenteditable="plaintext-only" role="textbox" aria-label="${XL[k]} of ${esc(w.term)}"${k==='dex'?' aria-multiline="true" data-ph="One a line"':' data-ph="Separate them with commas"'}>${val}</p></section>`;
 }
 // Redraws a card's extras where it shows (the word card, the Words tab), except a field being edited; `only` some.
 function showExtras(w,only){
@@ -3344,7 +3346,7 @@ const wordHTML=w=>{
   const xs=w.examples||[];
   return `<article class="wcard" data-id="${esc(w.id)}"><div class="w-head"><h3 class="w-term">${esc(w.term)}</h3><span class="w-pos">${esc(w.pos||'')}</span><button class="w-del" data-a="del" aria-label="Delete “${esc(w.term)}”">Delete</button></div>`+
     `<p class="w-def" contenteditable="plaintext-only" role="textbox" aria-label="Meaning of ${esc(w.term)}" data-ph="${esc(defPh(w))}">${esc(w.def||'')}</p><p class="w-src">${esc(srcText(w))}</p>`+
-    ['dex','syn','ant'].map(k=>extraHTML(w,k)).join('')+(xs.length?'<h4 class="w-lbl">From your reading</h4>':'')+
+    ['dex','syn','ant'].map(k=>extraHTML(w,k)).join('')+(xs.length?'<h3 class="w-lbl">From your reading</h3>':'')+
     xs.map(x=>`<button class="w-ex" data-book="${esc(x.bookId)}" data-pid="${esc(x.pid)}" data-ws="${x.ws}"><span class="w-q">${exampleHTML(x)}</span><span class="w-bk">${esc(wordBook(x))}</span></button>`).join('')+extraHTML(w,'add')+'</article>';
 };
 // Older words look up their synonyms, antonyms and examples once they're on screen (see enrich).
