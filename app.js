@@ -3366,6 +3366,19 @@ document.addEventListener('pointerup',e=>{
   const o=outTap,s=getSelection();outTap=null;
   if(o&&e.pointerId===o.id&&!far(e,o)&&(s.isCollapsed||inCards(s.anchorNode))){clearTimeout(tapped);tapped=setTimeout(saveCards,400);}
 },true);
+// A finger that starts scrolling the page while a sheet's field has the focus drops the keyboard, as in Messages: the
+// sheet stays open with its text, and a tap on the field brings the keyboard back. On an iPhone the visible area slides
+// inside the page before the page moves, so a sheet pinned to the page sinks behind the keyboard (Save with it) until
+// iOS reports the move; the keyboard gone, there is nothing to sink behind. A touch that starts inside a sheet (a long
+// note scrolling in its field, the word card's body) is not the page's, and the app's own scrolling (keeping the caret
+// in view, the visible area moving as the keyboard opens) makes no touchmove, so neither drops it.
+let padTouch=null;
+const sheetField=()=>{const a=document.activeElement;return a&&a.matches('textarea,input,[contenteditable]')&&a.closest('.sheet:not(.hidden)')?a:null;};
+addEventListener('touchstart',e=>{const t=e.touches[0];
+  padTouch=e.touches.length===1&&sheetField()&&!e.target.closest('#noteBox,#wordBox,#entryBox')?{x:t.clientX,y:t.clientY}:null;},{capture:true,passive:true});
+addEventListener('touchmove',e=>{const t=e.touches[0],f=padTouch&&sheetField();
+  if(f&&Math.hypot(t.clientX-padTouch.x,t.clientY-padTouch.y)>8){padTouch=null;f.blur();}},{capture:true,passive:true});
+addEventListener('touchend',()=>{padTouch=null;},{capture:true,passive:true});addEventListener('touchcancel',()=>{padTouch=null;},{capture:true,passive:true});
 addEventListener('click',()=>{if(tapped) saveCards();}); // on window, after the click's own handlers (opening a card saves too)
 // Tapping a saved word in the text opens its card. Capture: a word inside a highlight opens its card, not the toolbar.
 $('#col').addEventListener('click',e=>{
