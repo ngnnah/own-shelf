@@ -3659,31 +3659,87 @@ $('#backupBtn').onclick=async e=>{
   finally{b.disabled=false;b.textContent=label;}
 };
 $('#restoreBtn').onclick=()=>$('#restoreFile').click();
+// Restoring: one file at a time. Files picked while one runs wait their turn (RS.q), and the line names the next one. The page
+// stays usable (the work is awaited in small steps, the dialog may be closed meanwhile): #rsLine in Settings and, while Settings
+// is closed, the same text in the toast say what it is doing. Where the time goes: reading and parsing the file (one
+// synchronous JSON.parse, which nothing can animate), then each book's text and state written here (awaited, book by book), and
+// in the cloud the same writes only queued (never awaited, as everywhere), so the upload runs on after the loop: the last phase.
+const RS={q:[],busy:false,t:0,last:''};
+const clip=(t,k=40)=>t.length>k?t.slice(0,k-1).trimEnd()+'…':t;
+function rsShow(txt,frac){
+  const nx=RS.q.length?` · next: ${clip(RS.q[0].name,28)}${RS.q.length>1?` and ${RS.q.length-1} more`:''}`:'';
+  RS.last=txt;$('#rsLine').classList.remove('hidden');$('#rsTxt').textContent=txt+nx;
+  const bar=$('#rsBar');bar.classList.toggle('hidden',frac==null);if(frac!=null) bar.firstChild.style.width=Math.round(frac*100)+'%';
+  if($('#setM').classList.contains('hidden')){toast(txt+nx);toastWait(8000);} // dialog closed: the same line in the toast
+}
+const rsPaint=()=>new Promise(r=>setTimeout(r,0));
 $('#restoreFile').onchange=async e=>{
-  const f=e.target.files[0];e.target.value='';if(!f) return;
+  const fs=[...e.target.files];e.target.value='';if(!fs.length) return;
   $('#setErr').classList.add('hidden');
-  let data;try{data=JSON.parse(await f.text());}catch(err){setErr('That file isn’t an own-shelf backup.');return;}
-  try{
-    const had=new Set(shelves().map(s=>s.id)),r=await importShelf(DB,data,META,metaFor,shelves());if(r.shelves) SETTINGS={...SETTINGS,shelves:r.shelves};if(r.studyLog) SETTINGS={...SETTINGS,studyLog:r.studyLog};const nPl=r.bookplates?r.bookplates.length-plates().length:0;if(r.bookplates){r.bookplates.forEach(p=>{if(p.src) PLATE_SRC.set(p.id,p.src);});SETTINGS={...SETTINGS,bookplates:plateRefs(r.bookplates)};untrashPlates();}
-    const newShelves=r.shelves?r.shelves.filter(s=>!had.has(s.id)).length:0;
-    r.metas.forEach(m=>{META=META.filter(x=>x.id!==m.id).concat(m);untrashBook(m.id);});if(r.shelves) untrashShelves();
-    cpStale=true;
-    closeModal('#setM');renderShelf();
-    const n=(k,one,many=one+'s')=>`${k} ${k===1?one:many}`,parts=[];
-    if(r.added) parts.push(n(r.added,'book')); // a merge into books already here adds none
-    if(r.highlights) parts.push(n(r.highlights,'highlight'));
-    if(r.bookmarks) parts.push(n(r.bookmarks,'bookmark'));
-    if(r.words) parts.push(n(r.words,'word'));
-    if(r.entries) parts.push(n(r.entries,'entry','entries'));
-    if(newShelves) parts.push(n(newShelves,'shelf','shelves')); // one deleted since the backup is back on the list
-    if(nPl) parts.push(n(nPl,'bookplate'));
-    toast(parts.length?`Restored ${parts.length>1?parts.slice(0,-1).join(', ')+' and '+parts.at(-1):parts[0]}`:'Everything in that backup is already here');
-    if(r.entries&&prefs.nbTab==='cp'&&!$('#notebook').classList.contains('hidden')) openCommonplace();
-  }catch(err){
-    console.error(err);
-    setErr(err.message==='not_backup'?'That file isn’t an own-shelf backup.':err.message==='newer_version'?'That backup comes from a newer version of own-shelf.':'The restore stopped partway. Run it again; books already restored are skipped.');
+  const wait=RS.busy;RS.q.push(...fs);
+  if(wait){rsShow(RS.last||'Restoring…',$('#rsBar').classList.contains('hidden')?null:parseFloat($('#rsBar').firstChild.style.width)/100);return;}
+  RS.busy=true;const run={files:0,added:0,here:0,failed:0};
+  try{while(RS.q.length){const f=RS.q.shift();run.files++;if(!await restoreOne(f,run)){run.failed++;break;}}}
+  finally{
+    const left=RS.q.length;RS.q=[];RS.busy=false;
+    if(run.files>1||left){
+      const m=`${run.files-run.failed} of ${run.files+left} files restored: ${plural(run.added,'book')} added, ${run.here} already here`+(run.failed?', 1 stopped':'')+(left?`, ${left} not started`:'');
+      $('#rsTxt').textContent=m;$('#rsBar').classList.add('hidden');toast(m);
+    }
+  }
+  if(run.added&&DB.kind==='cloud'&&fb&&navigator.onLine!==false){ // queued writes: the books are here already, the upload goes on
+    const keep=$('#rsTxt').textContent;rsShow('Uploading to your account…',null);
+    try{await DB.flush();await Promise.race([fb.F.waitForPendingWrites(fb.db),new Promise(r=>addEventListener('offline',r,{once:true}))]);}catch(err){console.warn('Restore upload',err);}
+    if(!RS.busy){$('#rsTxt').textContent=keep;if($('#setM').classList.contains('hidden')) toastOff();}
   }
 };
+// → true when the file was restored, false when it stopped (the line says why, and what had come in before)
+async function restoreOne(f,run){
+  const name=f.name||'backup',pre=run.files>1?`${name}: `:'';
+  rsShow(`Reading ${clip(name,28)} (${mb(f.size)})…`,null);await rsPaint();
+  let data;try{data=JSON.parse(await f.text());}catch(err){$('#rsLine').classList.add('hidden');setErr(`${pre}That file isn’t an own-shelf backup.`);return false;}
+  const had=new Set(shelves().map(s=>s.id)),r={};
+  const apply=()=>{ // what came in so far, on screen: after a failure too, so the books already restored show on the shelf
+    if(r.shelves) SETTINGS={...SETTINGS,shelves:r.shelves};if(r.studyLog) SETTINGS={...SETTINGS,studyLog:r.studyLog};
+    const nPl=r.bookplates?r.bookplates.length-plates().length:0;if(r.bookplates){r.bookplates.forEach(p=>{if(p.src) PLATE_SRC.set(p.id,p.src);});SETTINGS={...SETTINGS,bookplates:plateRefs(r.bookplates)};untrashPlates();}
+    (r.metas||[]).forEach(m=>{META=META.filter(x=>x.id!==m.id).concat(m);untrashBook(m.id);});if(r.shelves) untrashShelves();
+    cpStale=true;return nPl;
+  };
+  try{
+    await importShelf(DB,data,META,metaFor,shelves(),{res:r,onProgress:async p=>{
+      if(p.phase==='books') rsShow(`${pre}Restoring ${p.i+1} of ${p.n} · ${clip(p.title||'Untitled')}`,(p.i+1)/p.n);
+      else rsShow(`${pre}Restoring words and notes…`,1);
+      if(performance.now()-RS.t>120){RS.t=performance.now();await rsPaint();} // paint now and then, not per book
+    }});
+    const nPl=apply(),newShelves=r.shelves?r.shelves.filter(s=>!had.has(s.id)).length:0,here=r.total-r.added;
+    run.added+=r.added;run.here+=here;
+    $('#rsTxt').textContent=`${pre}${plural(r.added,'book')} added, ${here} already here`;$('#rsBar').classList.add('hidden');
+    if(!RS.q.length) closeModal('#setM');
+    renderShelf();
+    if(!RS.q.length&&run.files===1){
+      const n=(k,one,many=one+'s')=>`${k} ${k===1?one:many}`,parts=[];
+      if(r.added) parts.push(n(r.added,'book')); // a merge into books already here adds none
+      if(r.highlights) parts.push(n(r.highlights,'highlight'));
+      if(r.bookmarks) parts.push(n(r.bookmarks,'bookmark'));
+      if(r.words) parts.push(n(r.words,'word'));
+      if(r.entries) parts.push(n(r.entries,'entry','entries'));
+      if(newShelves) parts.push(n(newShelves,'shelf','shelves')); // one deleted since the backup is back on the list
+      if(nPl) parts.push(n(nPl,'bookplate'));
+      toast(parts.length?`Restored ${parts.length>1?parts.slice(0,-1).join(', ')+' and '+parts.at(-1):parts[0]}`:'Everything in that backup is already here');
+    }
+    if(r.entries&&prefs.nbTab==='cp'&&!$('#notebook').classList.contains('hidden')) openCommonplace();
+    return true;
+  }catch(err){
+    console.warn('Restore stopped',err);apply();renderShelf();run.added+=r.added||0;
+    const total=r.total||0;
+    $('#rsBar').classList.add('hidden');
+    if(err.message==='not_backup'||err.message==='newer_version'){$('#rsLine').classList.add('hidden');setErr(`${pre}${err.message==='not_backup'?'That file isn’t an own-shelf backup.':'That backup comes from a newer version of own-shelf.'}`);return false;}
+    const m=`${pre}The restore stopped${r.at?` at book ${r.seen} of ${total} (${clip(r.at)})`:' before the books'}. ${plural(r.added||0,'book')} came in first. Run it again: books already restored are skipped.`;
+    $('#rsTxt').textContent=m;setErr(m);
+    if($('#setM').classList.contains('hidden')) toast(m);
+    return false;
+  }
+}
 
 /* ================= bookplates ================= */
 // settings:app's `bookplates` is the list and its order, [{id, added}], at most BOOKPLATE_MAX. Each picture (a JPEG data URL,
