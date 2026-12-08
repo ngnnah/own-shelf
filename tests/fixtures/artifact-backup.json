@@ -1,0 +1,272 @@
+{
+ "app": "upwind",
+ "version": 1,
+ "exported": "2026-12-08T06:19:02.997Z",
+ "books": [
+  {
+   "meta": {
+    "id": "m26ee61ih69no",
+    "title": "The Quiet Engine",
+    "author": "Ada Rivers",
+    "written": "March 14, 2025",
+    "writtenSort": "2025-03-14",
+    "source": "",
+    "added": 1796710742635,
+    "color": 0,
+    "words": 69,
+    "secs": 3,
+    "opened": 1796710742650,
+    "progress": 0,
+    "finished": false,
+    "hl": 1
+   },
+   "doc": {
+    "v": 2,
+    "title": "The Quiet Engine",
+    "author": "Ada Rivers",
+    "written": "March 14, 2025",
+    "writtenSort": "2025-03-14",
+    "source": "",
+    "blocks": [
+     {
+      "t": "p",
+      "text": "Most great tools start as toys. See this essay for more.",
+      "marks": [
+       {
+        "k": "a",
+        "s": 36,
+        "e": 46,
+        "href": "https://example.com/x"
+       },
+       {
+        "k": "b",
+        "s": 5,
+        "e": 16
+       },
+       {
+        "k": "i",
+        "s": 26,
+        "e": 30
+       }
+      ],
+      "fns": [],
+      "id": "b0",
+      "sec": 0
+     },
+     {
+      "t": "h",
+      "text": "Why small things win",
+      "marks": [],
+      "level": 2,
+      "fns": [],
+      "id": "b1",
+      "sec": 1
+     },
+     {
+      "t": "p",
+      "text": "Three reasons:",
+      "marks": [],
+      "fns": [],
+      "id": "b2",
+      "sec": 1
+     },
+     {
+      "t": "li",
+      "text": "They ship fast",
+      "marks": [
+       {
+        "k": "b",
+        "s": 10,
+        "e": 14
+       }
+      ],
+      "list": "ul",
+      "depth": 0,
+      "num": 1,
+      "fns": [],
+      "id": "b3",
+      "sec": 1
+     },
+     {
+      "t": "li",
+      "text": "They invite play",
+      "marks": [],
+      "list": "ul",
+      "depth": 0,
+      "num": 2,
+      "fns": [],
+      "id": "b4",
+      "sec": 1
+     },
+     {
+      "t": "li",
+      "text": "nested idea one",
+      "marks": [],
+      "list": "ul",
+      "depth": 1,
+      "num": 1,
+      "fns": [],
+      "id": "b5",
+      "sec": 1
+     },
+     {
+      "t": "li",
+      "text": "nested idea() two",
+      "marks": [
+       {
+        "k": "code",
+        "s": 7,
+        "e": 13
+       }
+      ],
+      "list": "ul",
+      "depth": 1,
+      "num": 2,
+      "fns": [],
+      "id": "b6",
+      "sec": 1
+     },
+     {
+      "t": "li",
+      "text": "They compound",
+      "marks": [],
+      "list": "ul",
+      "depth": 0,
+      "num": 3,
+      "fns": [],
+      "id": "b7",
+      "sec": 1
+     },
+     {
+      "t": "quote",
+      "text": "Big things start small.",
+      "marks": [],
+      "fns": [],
+      "id": "b8",
+      "sec": 1
+     },
+     {
+      "t": "img",
+      "src": "https://upload.wikimedia.org/wikipedia/commons/thumb/a/a7/Camponotus_flavomarginatus_ant.jpg/320px-Camponotus_flavomarginatus_ant.jpg",
+      "alt": "an ant",
+      "caption": "A small but mighty ant.",
+      "id": "b9",
+      "sec": 1
+     },
+     {
+      "t": "h",
+      "text": "How to start",
+      "marks": [],
+      "level": 2,
+      "fns": [],
+      "id": "b10",
+      "sec": 2
+     },
+     {
+      "t": "li",
+      "text": "Pick a problem",
+      "marks": [],
+      "list": "ol",
+      "depth": 0,
+      "num": 1,
+      "fns": [],
+      "id": "b11",
+      "sec": 2
+     },
+     {
+      "t": "li",
+      "text": "Build the dumbest version",
+      "marks": [],
+      "list": "ol",
+      "depth": 0,
+      "num": 2,
+      "fns": [],
+      "id": "b12",
+      "sec": 2
+     },
+     {
+      "t": "li",
+      "text": "Show someone",
+      "marks": [],
+      "list": "ol",
+      "depth": 0,
+      "num": 3,
+      "fns": [],
+      "id": "b13",
+      "sec": 2
+     },
+     {
+      "t": "code",
+      "text": "def main():\n    print(\"hi\")",
+      "marks": [],
+      "fns": [],
+      "id": "b14",
+      "sec": 2
+     },
+     {
+      "t": "p",
+      "text": "That is the whole method, and it works more often than you would guess when you try it honestly.",
+      "marks": [],
+      "fns": [],
+      "id": "b15",
+      "sec": 2
+     }
+    ],
+    "notes": [],
+    "thanks": "",
+    "sections": [
+     {
+      "i": 0,
+      "heading": null,
+      "subs": [],
+      "words": 11,
+      "title": "Most great tools start as toys. Seeâ€¦",
+      "auto": true
+     },
+     {
+      "i": 1,
+      "heading": "b1",
+      "subs": [],
+      "words": 24,
+      "title": "Why small things win",
+      "auto": false
+     },
+     {
+      "i": 2,
+      "heading": "b10",
+      "subs": [],
+      "words": 34,
+      "title": "How to start",
+      "auto": false
+     }
+    ],
+    "secLevel": 2,
+    "words": 69,
+    "id": "m26ee61ih69no",
+    "added": 1796710742635,
+    "color": 0
+   },
+   "state": {
+    "hl": [
+     {
+      "id": "hmxeb6pvnj4o",
+      "color": "coral",
+      "note": "",
+      "segs": [
+       {
+        "pid": "b0",
+        "s": 0,
+        "e": 4
+       }
+      ],
+      "at": 1796710742915
+     }
+    ],
+    "pos": 0,
+    "maxP": 0,
+    "done": [],
+    "opened": 1796710742650
+   }
+  }
+ ]
+}

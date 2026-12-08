@@ -58,7 +58,7 @@
 //                   editing, meanings' line breaks, Study backs, older words filled once when shown, saving offline,
 //                   fact cards never looked up; no pictures (Wikipedia never asked, a pasted one not taken), and a card
 //                   saved with pictures before shows none and loses them when next saved (an edit, a Study rating)
-//   migrate.mjs     the artifact's "Back up shelf" (legacy/app-artifact.html) → the app's "Restore from backup"
+//   migrate.mjs     a backup made in the old artifact (tests/fixtures/artifact-backup.json) → the app's "Restore from backup"
 //   study.mjs       Study flashcards: the queue (due first, the daily new-word cap), front and back, ratings and
 //                   their saved schedule, Again, keys, Sentence → word, done and empty states, ?study=1
 //   progress.mjs    the Words tab's Progress panel: its figures for cards with known schedules (due today, new left,
@@ -161,7 +161,7 @@
 // below and their output streams as it comes; with more, the longest files start first (by the last run's
 // times, kept in times.json, committed so GitHub balances its shards too) and each file's output prints whole when it ends. The summary gives each
 // file's time and the wall time.
-// Fixtures are synthetic: legacy/test-fixture-rich-paste.html, tests/fixtures/kindle-notebook.html,
+// Fixtures are synthetic: tests/fixtures/rich-paste.html, tests/fixtures/artifact-backup.json, tests/fixtures/kindle-notebook.html,
 // tests/fixtures/article-header-summary.html, tests/fixtures/chunked-article-intro.html,
 // tests/fixtures/chunked-newsletter-links.html and Markdown written to a temp dir at run time.
 // Screenshots go to tests/browser/out/ (gitignored).
@@ -207,8 +207,8 @@ const covers=[
   ['textures/',sel('looks')],
   ['art/',sel('looks-personal')],
   ['styles.css',sel('restoreprogress','pages','pager','searchexit','contents','shelfgrid','overflow','looks','looks-personal','wordbox','notesheet','wordsheet','fastscroll','grid','shelves','colours','length','progress','libsearch','pictures','bookplates','trashbin')],
-  ['legacy/app-artifact.html',sel('migrate')],
-  ['legacy/test-fixture-rich-paste.html',sel('smoke','notebook','join','undo','words','wordcard','wordbox','notesheet','wordsheet','sort','paste','signin','setup','study')],
+  ['tests/fixtures/artifact-backup.json',sel('migrate')],
+  ['tests/fixtures/rich-paste.html',sel('smoke','notebook','join','undo','words','wordcard','wordbox','notesheet','wordsheet','sort','paste','signin','setup','study')],
   ['tests/fixtures/kindle-notebook.html',sel('kindle','grid','colours','overflow','shelves','shelf')],
   ['tests/fixtures/article-header-summary.html',sel('linkimport')],
   ['tests/fixtures/chunked-article-intro.html',sel('linkimport')],
