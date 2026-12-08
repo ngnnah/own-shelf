@@ -116,7 +116,7 @@
 //                   txt), the Trash, a backup round trip, reload; screenshots (Leather & vellum, Classic, 390 and 1280
 //                   px, day and night)
 //   pages.mjs       Pages mode: a book of pictures only (drawn on a canvas) reads as pages, edge to edge at 390 px with no gaps or captions,
-//                   centred at a reading width on a wide screen; a tap opens no toolbar or viewer, pinch zoom not blocked, bookmarks on a
+//                   centred at a reading width on a wide screen; a tap picks a page for a highlight or a bookmark (toolbar with the ribbon, "Page N", Remove to the Trash; touch at 390 and 320 px, mouse at 1280), a swipe picks nothing, pinch zoom not blocked, bookmarks on a
 //                   page, the reading place after a reload, the end-of-chapter links; a book with text unchanged. Settings → On this device:
 //                   absent in local mode; signed in (Firebase faked) the cache has no size limit, the clear button refuses offline and
 //                   with unsynced writes, tells to close other tabs, and clears the cache and search index, then reloads
