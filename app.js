@@ -1568,7 +1568,10 @@ $('#scrim').onclick=closeDrawers;document.querySelectorAll('[data-close]').forEa
    right (manga), ltr (ls 'pgdir') for comics. Its slides, in reading order: [a start slide if the book has a chapter
    before it], one slide per page, the end page, [an end slide if a chapter follows]. A swipe onto either outer slide
    opens that chapter, at its first page going on, at its last going back. Only the pages near the current one hold
-   their <img>, so a long chapter's pictures aren't all in memory twice. Pinch zoom is the browser's: while the page is
+   their <img>, so a long chapter's pictures aren't all in memory twice. The chapter beyond opens only once the finger is
+   off the strip, so a swipe that pauses on its slide doesn't have the strip rebuilt under it; and for a moment after a
+   chapter opens, the strip carried onto an outer slide (the swipe that opened it, still moving) goes back to its page
+   instead of opening another (Nhat, 2026-12-08: "go to next then swipe back will jump out of order"). Pinch zoom is the browser's: while the page is
    zoomed (visualViewport.scale > 1) the strip stops scrolling, so a swipe pans.
    The place is ST.pg, the page index (a plain field, synced). keepPos() writes it in both modes, and ST.pos too in Scroll
    mode; Scroll mode opens at ST.pos only when it is on page ST.pg, so a place moved by another device's Pages mode wins.
@@ -1581,6 +1584,7 @@ const ICO_LTR='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke
 const pgMode=()=>ls.get('pgmode','pages')!=='scroll';
 const pgRtl=()=>ls.get('pgdir','rtl')!=='ltr';
 let PGI=0,pgOff=0,pgLeaving=false,pgT=0,pgW=0; // PGI: the page shown, DOC.blocks.length for the end page; pgOff: 1 when a start slide leads
+let pgTouch=0,pgBuilt=0; // fingers on the strip; when it was last built (performance.now())
 const pgPid=i=>DOC&&DOC.blocks[i]&&DOC.blocks[i].id;
 const pgIdx=pid=>DOC?DOC.blocks.findIndex(b=>b.id===pid):-1;
 function keepPos(){ // the place, to be saved
@@ -1613,7 +1617,7 @@ function pgSync(){ // after buildReader: the pager follows PGON
   body.classList.toggle('pgon',PGON);
   if(!PGON){pg.innerHTML='';pg.removeAttribute('dir');return;}
   const sr=seriesOf(DOC.id),N=DOC.blocks.length,sq=seriesHTML(),rtl=pgRtl();
-  pgOff=sr&&sr.prev?1:0;pgLeaving=false;
+  pgOff=sr&&sr.prev?1:0;pgLeaving=false;pgTouch=0;pgBuilt=performance.now();
   pg.dir=rtl?'rtl':'ltr';pg.classList.remove('zoomed');
   $('#bPgDir').innerHTML=rtl?ICO_RTL:ICO_LTR;
   const dt=rtl?'Reading right to left (manga). Tap to read left to right':'Reading left to right (comics). Tap to read right to left';$('#bPgDir').title=dt;$('#bPgDir').setAttribute('aria-label',dt);
@@ -1698,7 +1702,11 @@ function pgSettle(){
   const pg=$('#pager'),k=Math.round(Math.abs(pg.scrollLeft)/Math.max(1,pg.clientWidth)),s=pg.children[k];
   if(!s||!DOC) return;
   if(pg.clientWidth!==pgW){pgAlign();return;} // the width changed (a turned phone, a resized window): the strip is put back on its page, not read
-  if(s.dataset.side){pgSide(s.dataset.side);return;}
+  if(s.dataset.side){
+    if(pgTouch) return; // the finger is still down: its lift settles again
+    if(performance.now()-pgBuilt<PG_CARRY){pgAlign();return;} // carried there just after this chapter opened: back to its page
+    pgSide(s.dataset.side);return;
+  }
   const i=s.hasAttribute('data-end')?DOC.blocks.length:+s.dataset.i;
   if(i===PGI) return;
   PGI=i;pgFill();pgSeen(true);pgBars(false);
@@ -1713,6 +1721,9 @@ function pgGo(i){ // to page i (the end page is DOC.blocks.length), as a swipe w
   pg.scrollLeft=(pgRtl()?-1:1)*(i+pgOff)*pg.clientWidth;pgSettle();
 }
 $('#pager').addEventListener('scroll',()=>{clearTimeout(pgT);pgT=setTimeout(pgSettle,100);},{passive:true});
+const PG_CARRY=700; // ms after a chapter opens in which an outer slide isn't taken
+$('#pager').addEventListener('touchstart',e=>{pgTouch=e.touches.length;},{passive:true});
+for(const ev of ['touchend','touchcancel']) $('#pager').addEventListener(ev,e=>{pgTouch=e.touches.length;if(!pgTouch){clearTimeout(pgT);pgT=setTimeout(pgSettle,100);}},{passive:true});
 if('ResizeObserver' in window) new ResizeObserver(()=>{if(PGON&&DOC&&$('#pager').clientWidth!==pgW) pgAlign();}).observe($('#pager'));
 if(window.visualViewport) visualViewport.addEventListener('resize',()=>{if(PGON) $('#pager').classList.toggle('zoomed',visualViewport.scale>1.02);});
 // a tap: the left third and right third turn (to the next page on the side the book reads toward), the middle shows or hides the bars
