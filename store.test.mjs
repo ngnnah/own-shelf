@@ -165,6 +165,13 @@ const errs=[];
   const r2=await importShelf(B,backup,await B.all('meta:'),metaFor);
   ok('restore: twice adds nothing',r2.added===0&&r2.merged===0);
 
+  // progress: told before each book (i of n, its title), then the notes; a result object handed in is filled, and holds what came in when it throws
+  const steps=[],Bp=makeLocal({marks:2});await Bp.open();
+  await importShelf(Bp,backup,[],metaFor,[],{onProgress:async p=>{steps.push(`${p.phase}:${p.i}/${p.n}:${p.title||''}`);}});
+  ok('restore: progress before each book, then the notes',steps.join('|')==='books:0/2:Book x|books:1/2:Book y|notes:2/2:');
+  const half=JSON.parse(JSON.stringify(backup));delete half.books[1].doc.sections;const part={},Bq=makeLocal({marks:2});await Bq.open();
+  let thrown=null;try{await importShelf(Bq,half,[],(d,s)=>({id:d.id,n:d.sections.length}),[],{res:part});}catch(e){thrown=e;}
+  ok('restore: a book that breaks it leaves the result of what came in',!!thrown&&part.added===1&&part.metas.length===1&&part.total===2&&part.seen===2&&part.at==='Book y');
   const Cb=makeLocal({marks:2});await Cb.open();const own=book('x',[{id:'h1',note:'mine'},{id:'h9'}]);
   await Cb.put('doc:x',own.doc);await Cb.put('state:x',own.state);await Cb.put('meta:x',metaFor(own.doc,own.state));
   const r3=await importShelf(Cb,backup,await Cb.all('meta:'),metaFor);const st=await Cb.get('state:x');

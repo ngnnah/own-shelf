@@ -163,7 +163,7 @@
   <div id="wbBody"><textarea class="f" id="wbDef" aria-label="Meaning" placeholder="Write the meaning"></textarea>
     <p id="wbSrc"></p>
     <div id="wbMore"><div data-x="dex"></div><div data-x="syn"></div><div data-x="ant"></div>
-      <div id="wbRead"><h4 class="w-lbl">From your reading</h4><p id="wbEx"></p></div></div>
+      <div id="wbRead"><h3 class="w-lbl">From your reading</h3><p id="wbEx"></p></div></div>
     <div data-x="add"></div></div>
   <div class="row"><button class="btn ghost" id="wbClose">Cancel</button><button class="btn" id="wbSave">Save</button></div></div>
 
@@ -303,8 +303,9 @@
     </div>
     <div class="opt"><span>Backup</span>
       <div class="set-row"><button class="btn ghost" id="backupBtn">Back up shelf</button><button class="btn ghost" id="restoreBtn">Restore from backup</button></div>
-      <input type="file" id="restoreFile" accept=".json,application/json" hidden>
-      <p class="set-hint">A JSON file with every book, highlight and note. Restoring skips books already on the shelf and adds any highlights they're missing.</p>
+      <input type="file" id="restoreFile" accept=".json,application/json" multiple hidden>
+      <p class="set-hint hidden" id="rsLine" role="status" aria-live="polite"><span id="rsTxt"></span><span class="cg-bar" id="rsBar"><i></i></span></p>
+      <p class="set-hint">A JSON file with every book, highlight and note. Restoring skips books already on the shelf and adds any highlights they're missing. Pick several files to restore them one after another.</p>
     </div>
     <div class="opt hidden" id="sDevice"><span>On this device</span>
       <p class="sub" id="sDevInfo"></p>

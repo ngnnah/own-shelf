@@ -58,7 +58,7 @@
 //                   editing, meanings' line breaks, Study backs, older words filled once when shown, saving offline,
 //                   fact cards never looked up; no pictures (Wikipedia never asked, a pasted one not taken), and a card
 //                   saved with pictures before shows none and loses them when next saved (an edit, a Study rating)
-//   migrate.mjs     the artifact's "Back up shelf" (legacy/app-artifact.html) → the app's "Restore from backup"
+//   migrate.mjs     a backup made in the old artifact (tests/fixtures/artifact-backup.json) → the app's "Restore from backup"
 //   study.mjs       Study flashcards: the queue (due first, the daily new-word cap), front and back, ratings and
 //                   their saved schedule, Again, keys, Sentence → word, done and empty states, ?study=1
 //   progress.mjs    the Words tab's Progress panel: its figures for cards with known schedules (due today, new left,
@@ -80,6 +80,10 @@
 //                   removed, offline then online, a remote mark mid-selection or beside an open note box, closing the tab or
 //                   leaving right after a change, deleting a book during its leave-save, legacy-array records and their
 //                   migration, no extra reads, a backup round trip
+//   restoreprogress.mjs  restoring a backup shows its progress: a line in Settings (the same text in the toast while Settings is closed)
+//                   "Restoring 12 of 48 · title" with a thin bar, advancing per book; the summary; a second file picked meanwhile queued as
+//                   "next: <file>", with one summary for the run; a book that breaks the restore midway (where it stopped, what came in first);
+//                   no sideways scroll at 390 px (screenshots in out/)
 //   sort.mjs        To sort: Coral highlights (Kindle red and pink) become words (tap) or fact cards (a
 //                   selected phrase as the blank), Skip and Show skipped, Make the rest facts, the sorting surviving
 //                   a Kindle re-import, the Facts chip, the Trash, fact cards in Study
@@ -162,7 +166,7 @@
 // below and their output streams as it comes; with more, the longest files start first (by the last run's
 // times, kept in times.json, committed so GitHub balances its shards too) and each file's output prints whole when it ends. The summary gives each
 // file's time and the wall time.
-// Fixtures are synthetic: legacy/test-fixture-rich-paste.html, tests/fixtures/kindle-notebook.html,
+// Fixtures are synthetic: tests/fixtures/rich-paste.html, tests/fixtures/artifact-backup.json, tests/fixtures/kindle-notebook.html,
 // tests/fixtures/article-header-summary.html, tests/fixtures/chunked-article-intro.html,
 // tests/fixtures/chunked-newsletter-links.html and Markdown written to a temp dir at run time.
 // Screenshots go to tests/browser/out/ (gitignored).
@@ -178,7 +182,7 @@ import {fileURLToPath} from 'node:url';
 import {launch,quit} from './lib.mjs';
 
 const here=dirname(fileURLToPath(import.meta.url));
-const files=['smoke.mjs','notebook.mjs','search.mjs','notefilter.mjs','join.mjs','deletes.mjs','trash.mjs','undo.mjs','length.mjs','finish.mjs','shelf.mjs','shelves.mjs','grid.mjs','kindle.mjs','words.mjs','wordbox.mjs','notesheet.mjs','wordsheet.mjs','fastscroll.mjs','wordcard.mjs','study.mjs','progress.mjs','sort.mjs','migrate.mjs','linkimport.mjs','paste.mjs','setup.mjs','colours.mjs','signin.mjs','dialogs.mjs','overflow.mjs','looks.mjs','looks-personal.mjs','commonplace.mjs','links.mjs','libsearch.mjs','libsearch-speed.mjs','pictures.mjs','pages.mjs','pager.mjs','bookplates.mjs','series.mjs','swipe.mjs','trashbin.mjs','export-pick.mjs','contents.mjs','shelfgrid.mjs','bookmarks.mjs','searchexit.mjs','marksync.mjs','scenes.mjs'];
+const files=['smoke.mjs','notebook.mjs','search.mjs','notefilter.mjs','join.mjs','deletes.mjs','trash.mjs','undo.mjs','length.mjs','finish.mjs','shelf.mjs','shelves.mjs','grid.mjs','kindle.mjs','words.mjs','wordbox.mjs','notesheet.mjs','wordsheet.mjs','fastscroll.mjs','wordcard.mjs','study.mjs','progress.mjs','sort.mjs','migrate.mjs','linkimport.mjs','paste.mjs','setup.mjs','colours.mjs','signin.mjs','dialogs.mjs','overflow.mjs','looks.mjs','looks-personal.mjs','commonplace.mjs','links.mjs','libsearch.mjs','libsearch-speed.mjs','pictures.mjs','pages.mjs','pager.mjs','bookplates.mjs','series.mjs','swipe.mjs','trashbin.mjs','export-pick.mjs','contents.mjs','shelfgrid.mjs','bookmarks.mjs','searchexit.mjs','marksync.mjs','restoreprogress.mjs','scenes.mjs'];
 const jobs=Math.max(1,Math.floor(Number(process.env.TEST_JOBS))||4),live=jobs===1;
 // Every file serves on its own port: two on one port fail when they run at once, as bookmarks and contents did in one
 // shard (2026-12-08). Checked before anything starts.
@@ -201,15 +205,15 @@ const sel=(...f)=>f.map(x=>x+'.mjs');
 const covers=[
   ['app.js','*'],['index.html','*'],['tests/browser/lib.mjs','*'],['tests/browser/fakefirebase.mjs',sel('libsearch','libsearch-speed','marksync','paste','pages')],['tests/browser/run.mjs','*'],
   ['parse.js',sel('linkimport','kindle','paste','smoke','commonplace','pages','pager')],
-  ['store.js',sel('pages','pager','smoke','trash','shelves','commonplace','migrate','libsearch','libsearch-speed','bookplates','trashbin','marksync')],
+  ['store.js',sel('restoreprogress','pages','pager','smoke','trash','shelves','commonplace','migrate','libsearch','libsearch-speed','bookplates','trashbin','marksync')],
   ['vocab.js',sel('words','wordcard','wordsheet','study','progress','sort','notesheet','join','undo')],
   ['sw.js',sel('smoke')],['manifest.webmanifest',sel('smoke')],
   ['config.js',sel('setup','signin','paste')],
   ['textures/',sel('looks')],
   ['art/',sel('looks-personal','scenes')],
-  ['styles.css',sel('pages','pager','searchexit','contents','shelfgrid','overflow','looks','looks-personal','wordbox','notesheet','wordsheet','fastscroll','grid','shelves','colours','length','progress','libsearch','pictures','bookplates','trashbin','scenes')],
-  ['legacy/app-artifact.html',sel('migrate')],
-  ['legacy/test-fixture-rich-paste.html',sel('smoke','notebook','join','undo','words','wordcard','wordbox','notesheet','wordsheet','sort','paste','signin','setup','study')],
+  ['styles.css',sel('restoreprogress','pages','pager','searchexit','contents','shelfgrid','overflow','looks','looks-personal','wordbox','notesheet','wordsheet','fastscroll','grid','shelves','colours','length','progress','libsearch','pictures','bookplates','trashbin','scenes')],
+  ['tests/fixtures/artifact-backup.json',sel('migrate')],
+  ['tests/fixtures/rich-paste.html',sel('smoke','notebook','join','undo','words','wordcard','wordbox','notesheet','wordsheet','sort','paste','signin','setup','study')],
   ['tests/fixtures/kindle-notebook.html',sel('kindle','grid','colours','overflow','shelves','shelf')],
   ['tests/fixtures/article-header-summary.html',sel('linkimport')],
   ['tests/fixtures/chunked-article-intro.html',sel('linkimport')],

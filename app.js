@@ -1,4 +1,4 @@
-// own-shelf app (formerly Upwind). Ported from legacy/app-script.js; all data goes through the store.js adapters.
+// own-shelf app (formerly Upwind). Started as a Claude artifact (Upwind); all data goes through the store.js adapters.
 import {MARKS_VERSION,makeLocal,makeCloud,clearDeviceCopy,exportShelf,importShelf,BOOKPLATE_MAX,PLATE_BYTES,validPlates,plateRefs,movePlates} from './store.js';
 import {firebaseConfig,WORKER_URL} from './config.js';
 import {wordId,normTerm,termKey,sentenceAround,isDue,schedule,nextLabel,dayStart,progress,dueByDay,LOG_DAYS,logReview,newOn,pruneLog,reviewsByDay,streak,cloze,datamuseUrl,parseDatamuse,wiktionaryUrl,parseWiktionary,baseForms,isFact,factId,factCloze,wordsIn,snapWords,
@@ -1580,7 +1580,9 @@ $('#scrim').onclick=closeDrawers;document.querySelectorAll('[data-close]').forEa
    synced): Pages, below, or Scroll, the vertical strip of full-width pages. The pager (#pager) is one horizontal
    scroll-snap strip, so the browser's own momentum swipe and snap turn the pages; direction:rtl puts page 1 at the
    right (manga), ltr (ls 'pgdir') for comics. Its slides, in reading order: [a start slide if the book has a chapter
-   before it], one slide per page, the end page, [an end slide if a chapter follows]. A swipe onto either outer slide
+   before it], one slide per page, then either the next chapter's slide (when a chapter follows: no end page between chapters,
+   Nhat, 2026-12-08: "Dont need the The end screen between chapters") or the end page (the last chapter of a series, a book
+   on its own: Back to shelf and the series links). A swipe onto either outer slide
    opens that chapter, at its first page going on, at its last going back. Only the pages near the current one hold
    their <img>, so a long chapter's pictures aren't all in memory twice. The chapter beyond opens only once the finger is
    off the strip, so a swipe that pauses on its slide doesn't have the strip rebuilt under it; and for a moment after a
@@ -1597,7 +1599,7 @@ const ICO_RTL='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke
 const ICO_LTR='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M4 12h15M14 6l6 6-6 6"/></svg>';
 const pgMode=()=>ls.get('pgmode','pages')!=='scroll';
 const pgRtl=()=>ls.get('pgdir','rtl')!=='ltr';
-let PGI=0,pgOff=0,pgLeaving=false,pgT=0,pgW=0; // PGI: the page shown, DOC.blocks.length for the end page; pgOff: 1 when a start slide leads
+let PGI=0,pgOff=0,pgLeaving=false,pgT=0,pgW=0; // PGI: the page shown, DOC.blocks.length for the end page (only a book with nothing after it has one); pgOff: 1 when a start slide leads
 let pgTouch=0,pgBuilt=0; // fingers on the strip; when it was last built (performance.now())
 const pgPid=i=>DOC&&DOC.blocks[i]&&DOC.blocks[i].id;
 const pgIdx=pid=>DOC?DOC.blocks.findIndex(b=>b.id===pid):-1;
@@ -1637,9 +1639,9 @@ function pgSync(){ // after buildReader: the pager follows PGON
   const dt=rtl?'Reading right to left (manga). Tap to read left to right':'Reading left to right (comics). Tap to read right to left';$('#bPgDir').title=dt;$('#bPgDir').setAttribute('aria-label',dt);
   pg.innerHTML=(pgOff?`<div class="pgs side" data-side="prev"><span>‹ ${esc(seqTitle(sr.pre,sr.prev.title))}</span></div>`:'')
     +DOC.blocks.map((b,i)=>`<div class="pgs" data-i="${i}" data-pid="${b.id}"></div>`).join('')
-    +`<div class="pgs endp" data-end><h2>The end.</h2><p class="et">${esc(DOC.title)}</p>${sq.top}${sq.end}<p><button class="btn ghost" id="pgShelf">Back to shelf</button></p></div>`
+    +(sr&&sr.next?'':`<div class="pgs endp" data-end><h2>The end.</h2><p class="et">${esc(DOC.title)}</p>${sq.top}${sq.end}<p><button class="btn ghost" id="pgShelf">Back to shelf</button></p></div>`)
     +(sr&&sr.next?`<div class="pgs side" data-side="next"><span>${esc(seqTitle(sr.pre,sr.next.title))} ›</span></div>`:'');
-  $('#pgShelf').onclick=goShelf;
+  if($('#pgShelf')) $('#pgShelf').onclick=goShelf;
   // the mini bar. A fixed element doesn't hand its scroll to the strip, so a swipe that starts on it is read here and turns the page
   pg.insertAdjacentHTML('beforeend',`<div id="pgMini" role="toolbar" aria-label="Reading controls"><button type="button" id="pmShelf" title="Back to your shelf" aria-label="Back to your shelf">${ICO_SHELF}</button><span id="pmNum" role="button" tabindex="0" title="Go to a page" aria-controls="pmSlide" aria-expanded="false"></span><button type="button" id="pmMode" aria-label="Scroll view: all pages in a column" title="Scroll view: all pages in a column">${ICO_SCROLL}</button></div>`);
   pg.insertAdjacentHTML('beforeend',`<div id="pmSlide" hidden><div class="pm-track"><div class="pm-ticks" aria-hidden="true"></div><input type="range" min="1" max="${DOC.blocks.length}" step="1" aria-label="Page"></div></div>`);
@@ -3123,7 +3125,7 @@ function extraHTML(w,k){
     return `<div class="w-add" data-x="add">${miss.length?'<span class="w-addl">Add</span>':''}${miss.map(k=>`<button class="w-addb" data-add="${k}">${k==='dex'?'Example':XL[k]}</button>`).join('')}</div>`;
   }
   const v=w[k]||[],val=k==='dex'?v.map(x=>markWord(x)+(x.cite?`<span class="wx-cite"> — ${esc(x.cite)}</span>`:'')).join('\n'):esc(v.join(', '));
-  return `<section class="wx${v.length?'':' hidden'}" data-x="${k}"><h4 class="w-lbl">${XL[k]}</h4><p class="wx-f" data-k="${k}" contenteditable="plaintext-only" role="textbox" aria-label="${XL[k]} of ${esc(w.term)}"${k==='dex'?' aria-multiline="true" data-ph="One a line"':' data-ph="Separate them with commas"'}>${val}</p></section>`;
+  return `<section class="wx${v.length?'':' hidden'}" data-x="${k}"><h3 class="w-lbl">${XL[k]}</h3><p class="wx-f" data-k="${k}" contenteditable="plaintext-only" role="textbox" aria-label="${XL[k]} of ${esc(w.term)}"${k==='dex'?' aria-multiline="true" data-ph="One a line"':' data-ph="Separate them with commas"'}>${val}</p></section>`;
 }
 // Redraws a card's extras where it shows (the word card, the Words tab), except a field being edited; `only` some.
 function showExtras(w,only){
@@ -3358,7 +3360,7 @@ const wordHTML=w=>{
   const xs=w.examples||[];
   return `<article class="wcard" data-id="${esc(w.id)}"><div class="w-head"><h3 class="w-term">${esc(w.term)}</h3><span class="w-pos">${esc(w.pos||'')}</span><button class="w-del" data-a="del" aria-label="Delete “${esc(w.term)}”">Delete</button></div>`+
     `<p class="w-def" contenteditable="plaintext-only" role="textbox" aria-label="Meaning of ${esc(w.term)}" data-ph="${esc(defPh(w))}">${esc(w.def||'')}</p><p class="w-src">${esc(srcText(w))}</p>`+
-    ['dex','syn','ant'].map(k=>extraHTML(w,k)).join('')+(xs.length?'<h4 class="w-lbl">From your reading</h4>':'')+
+    ['dex','syn','ant'].map(k=>extraHTML(w,k)).join('')+(xs.length?'<h3 class="w-lbl">From your reading</h3>':'')+
     xs.map(x=>`<button class="w-ex" data-book="${esc(x.bookId)}" data-pid="${esc(x.pid)}" data-ws="${x.ws}"><span class="w-q">${exampleHTML(x)}</span><span class="w-bk">${esc(wordBook(x))}</span></button>`).join('')+extraHTML(w,'add')+'</article>';
 };
 // Older words look up their synonyms, antonyms and examples once they're on screen (see enrich).
@@ -3673,31 +3675,87 @@ $('#backupBtn').onclick=async e=>{
   finally{b.disabled=false;b.textContent=label;}
 };
 $('#restoreBtn').onclick=()=>$('#restoreFile').click();
+// Restoring: one file at a time. Files picked while one runs wait their turn (RS.q), and the line names the next one. The page
+// stays usable (the work is awaited in small steps, the dialog may be closed meanwhile): #rsLine in Settings and, while Settings
+// is closed, the same text in the toast say what it is doing. Where the time goes: reading and parsing the file (one
+// synchronous JSON.parse, which nothing can animate), then each book's text and state written here (awaited, book by book), and
+// in the cloud the same writes only queued (never awaited, as everywhere), so the upload runs on after the loop: the last phase.
+const RS={q:[],busy:false,t:0,last:''};
+const clip=(t,k=40)=>t.length>k?t.slice(0,k-1).trimEnd()+'…':t;
+function rsShow(txt,frac){
+  const nx=RS.q.length?` · next: ${clip(RS.q[0].name,28)}${RS.q.length>1?` and ${RS.q.length-1} more`:''}`:'';
+  RS.last=txt;$('#rsLine').classList.remove('hidden');$('#rsTxt').textContent=txt+nx;
+  const bar=$('#rsBar');bar.classList.toggle('hidden',frac==null);if(frac!=null) bar.firstChild.style.width=Math.round(frac*100)+'%';
+  if($('#setM').classList.contains('hidden')){toast(txt+nx);toastWait(8000);} // dialog closed: the same line in the toast
+}
+const rsPaint=()=>new Promise(r=>setTimeout(r,0));
 $('#restoreFile').onchange=async e=>{
-  const f=e.target.files[0];e.target.value='';if(!f) return;
+  const fs=[...e.target.files];e.target.value='';if(!fs.length) return;
   $('#setErr').classList.add('hidden');
-  let data;try{data=JSON.parse(await f.text());}catch(err){setErr('That file isn’t an own-shelf backup.');return;}
-  try{
-    const had=new Set(shelves().map(s=>s.id)),r=await importShelf(DB,data,META,metaFor,shelves());if(r.shelves) SETTINGS={...SETTINGS,shelves:r.shelves};if(r.studyLog) SETTINGS={...SETTINGS,studyLog:r.studyLog};const nPl=r.bookplates?r.bookplates.length-plates().length:0;if(r.bookplates){r.bookplates.forEach(p=>{if(p.src) PLATE_SRC.set(p.id,p.src);});SETTINGS={...SETTINGS,bookplates:plateRefs(r.bookplates)};untrashPlates();}
-    const newShelves=r.shelves?r.shelves.filter(s=>!had.has(s.id)).length:0;
-    r.metas.forEach(m=>{META=META.filter(x=>x.id!==m.id).concat(m);untrashBook(m.id);});if(r.shelves) untrashShelves();
-    cpStale=true;
-    closeModal('#setM');renderShelf();
-    const n=(k,one,many=one+'s')=>`${k} ${k===1?one:many}`,parts=[];
-    if(r.added) parts.push(n(r.added,'book')); // a merge into books already here adds none
-    if(r.highlights) parts.push(n(r.highlights,'highlight'));
-    if(r.bookmarks) parts.push(n(r.bookmarks,'bookmark'));
-    if(r.words) parts.push(n(r.words,'word'));
-    if(r.entries) parts.push(n(r.entries,'entry','entries'));
-    if(newShelves) parts.push(n(newShelves,'shelf','shelves')); // one deleted since the backup is back on the list
-    if(nPl) parts.push(n(nPl,'bookplate'));
-    toast(parts.length?`Restored ${parts.length>1?parts.slice(0,-1).join(', ')+' and '+parts.at(-1):parts[0]}`:'Everything in that backup is already here');
-    if(r.entries&&prefs.nbTab==='cp'&&!$('#notebook').classList.contains('hidden')) openCommonplace();
-  }catch(err){
-    console.error(err);
-    setErr(err.message==='not_backup'?'That file isn’t an own-shelf backup.':err.message==='newer_version'?'That backup comes from a newer version of own-shelf.':'The restore stopped partway. Run it again; books already restored are skipped.');
+  const wait=RS.busy;RS.q.push(...fs);
+  if(wait){rsShow(RS.last||'Restoring…',$('#rsBar').classList.contains('hidden')?null:parseFloat($('#rsBar').firstChild.style.width)/100);return;}
+  RS.busy=true;const run={files:0,added:0,here:0,failed:0};
+  try{while(RS.q.length){const f=RS.q.shift();run.files++;if(!await restoreOne(f,run)){run.failed++;break;}}}
+  finally{
+    const left=RS.q.length;RS.q=[];RS.busy=false;
+    if(run.files>1||left){
+      const m=`${run.files-run.failed} of ${run.files+left} files restored: ${plural(run.added,'book')} added, ${run.here} already here`+(run.failed?', 1 stopped':'')+(left?`, ${left} not started`:'');
+      $('#rsTxt').textContent=m;$('#rsBar').classList.add('hidden');toast(m);
+    }
+  }
+  if(run.added&&DB.kind==='cloud'&&fb&&navigator.onLine!==false){ // queued writes: the books are here already, the upload goes on
+    const keep=$('#rsTxt').textContent;rsShow('Uploading to your account…',null);
+    try{await DB.flush();await Promise.race([fb.F.waitForPendingWrites(fb.db),new Promise(r=>addEventListener('offline',r,{once:true}))]);}catch(err){console.warn('Restore upload',err);}
+    if(!RS.busy){$('#rsTxt').textContent=keep;if($('#setM').classList.contains('hidden')) toastOff();}
   }
 };
+// → true when the file was restored, false when it stopped (the line says why, and what had come in before)
+async function restoreOne(f,run){
+  const name=f.name||'backup',pre=run.files>1?`${name}: `:'';
+  rsShow(`Reading ${clip(name,28)} (${mb(f.size)})…`,null);await rsPaint();
+  let data;try{data=JSON.parse(await f.text());}catch(err){$('#rsLine').classList.add('hidden');setErr(`${pre}That file isn’t an own-shelf backup.`);return false;}
+  const had=new Set(shelves().map(s=>s.id)),r={};
+  const apply=()=>{ // what came in so far, on screen: after a failure too, so the books already restored show on the shelf
+    if(r.shelves) SETTINGS={...SETTINGS,shelves:r.shelves};if(r.studyLog) SETTINGS={...SETTINGS,studyLog:r.studyLog};
+    const nPl=r.bookplates?r.bookplates.length-plates().length:0;if(r.bookplates){r.bookplates.forEach(p=>{if(p.src) PLATE_SRC.set(p.id,p.src);});SETTINGS={...SETTINGS,bookplates:plateRefs(r.bookplates)};untrashPlates();}
+    (r.metas||[]).forEach(m=>{META=META.filter(x=>x.id!==m.id).concat(m);untrashBook(m.id);});if(r.shelves) untrashShelves();
+    cpStale=true;return nPl;
+  };
+  try{
+    await importShelf(DB,data,META,metaFor,shelves(),{res:r,onProgress:async p=>{
+      if(p.phase==='books') rsShow(`${pre}Restoring ${p.i+1} of ${p.n} · ${clip(p.title||'Untitled')}`,(p.i+1)/p.n);
+      else rsShow(`${pre}Restoring words and notes…`,1);
+      if(performance.now()-RS.t>120){RS.t=performance.now();await rsPaint();} // paint now and then, not per book
+    }});
+    const nPl=apply(),newShelves=r.shelves?r.shelves.filter(s=>!had.has(s.id)).length:0,here=r.total-r.added;
+    run.added+=r.added;run.here+=here;
+    $('#rsTxt').textContent=`${pre}${plural(r.added,'book')} added, ${here} already here`;$('#rsBar').classList.add('hidden');
+    if(!RS.q.length) closeModal('#setM');
+    renderShelf();
+    if(!RS.q.length&&run.files===1){
+      const n=(k,one,many=one+'s')=>`${k} ${k===1?one:many}`,parts=[];
+      if(r.added) parts.push(n(r.added,'book')); // a merge into books already here adds none
+      if(r.highlights) parts.push(n(r.highlights,'highlight'));
+      if(r.bookmarks) parts.push(n(r.bookmarks,'bookmark'));
+      if(r.words) parts.push(n(r.words,'word'));
+      if(r.entries) parts.push(n(r.entries,'entry','entries'));
+      if(newShelves) parts.push(n(newShelves,'shelf','shelves')); // one deleted since the backup is back on the list
+      if(nPl) parts.push(n(nPl,'bookplate'));
+      toast(parts.length?`Restored ${parts.length>1?parts.slice(0,-1).join(', ')+' and '+parts.at(-1):parts[0]}`:'Everything in that backup is already here');
+    }
+    if(r.entries&&prefs.nbTab==='cp'&&!$('#notebook').classList.contains('hidden')) openCommonplace();
+    return true;
+  }catch(err){
+    console.warn('Restore stopped',err);apply();renderShelf();run.added+=r.added||0;
+    const total=r.total||0;
+    $('#rsBar').classList.add('hidden');
+    if(err.message==='not_backup'||err.message==='newer_version'){$('#rsLine').classList.add('hidden');setErr(`${pre}${err.message==='not_backup'?'That file isn’t an own-shelf backup.':'That backup comes from a newer version of own-shelf.'}`);return false;}
+    const m=`${pre}The restore stopped${r.at?` at book ${r.seen} of ${total} (${clip(r.at)})`:' before the books'}. ${plural(r.added||0,'book')} came in first. Run it again: books already restored are skipped.`;
+    $('#rsTxt').textContent=m;setErr(m);
+    if($('#setM').classList.contains('hidden')) toast(m);
+    return false;
+  }
+}
 
 /* ================= bookplates ================= */
 // settings:app's `bookplates` is the list and its order, [{id, added}], at most BOOKPLATE_MAX. Each picture (a JPEG data URL,
