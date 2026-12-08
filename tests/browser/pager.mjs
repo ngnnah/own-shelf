@@ -444,6 +444,10 @@ await t.run(async()=>{
     pressed:document.querySelector('#bPgBm').getAttribute('aria-pressed')==='true',toast:document.querySelector('#toast').textContent};});
   for(const [w,h,mode] of [[390,844,'touch'],[320,844,'touch'],[1280,800,'mouse']]){
     const tag=`${w}px ${mode}`,touch=mode==='touch';
+    // Each width starts with the browser's touch input switched off and on again. CI (run 48109024176) showed a touch left down by one pass's sideways swipe
+    // (ending at 93,56) arriving as touches[0] of the next pass's first touchstart (a touchstart with 34 touches in the 320 px pass; CDP touchCancel did not clear it),
+    // so every drag there began as a second finger and the page turned. Dropping touch emulation (a reload) forgets it; a mouse pass already goes through that.
+    if(touch){await page.setViewport({width:w,height:h,deviceScaleFactor:2,isMobile:false,hasTouch:false});await sleep(900);}
     await page.setViewport({width:w,height:h,deviceScaleFactor:2,isMobile:touch,hasTouch:touch});await sleep(900);
     if(!(await vis('#shelf'))){if(!(await barsOn())) await page.touchscreen.tap(Math.round(w/2),420).catch(()=>page.mouse.click(w/2,420));await sleep(250);await page.click('#bHome');await page.waitForSelector('#shelf:not(.hidden)');}
     await openBook('Marked Pages');
@@ -452,14 +456,7 @@ await t.run(async()=>{
     ok(`${tag}: the corner zone is the top right 30% of the screen, 110 px tall, vertical drags reach the page's handlers (touch-action pan-x pinch-zoom)`,Math.abs(zone.w-zone.iw*.3)<1.5&&zone.h===110&&zone.x+zone.w===zone.iw&&zone.pe==='pan-x pinch-zoom');
     const X=Math.round(zone.x+zone.w*.6),Y=Math.round(zone.y+30+20);
     // a drag from (x,y) by (dx,dy) in steps; touch or mouse
-    // A touch the browser still counts as down from an earlier gesture (seen on CI: the 390 px pass's sideways swipe, ending at (93,56), came back as
-    // touches[0] of the 320 px pass's first touchstart, so every drag there began as a second finger). CDP's touchCancel with no points drops every touch,
-    // so each gesture starts with a clean slate. Puppeteer's own list is emptied too.
-    const cdp=touch?await page.createCDPSession():null;
-    const clearTouches=async()=>{for(const h of [...page.touchscreen.touches]) await h.end().catch(()=>{});await cdp.send('Input.dispatchTouchEvent',{type:'touchCancel',touchPoints:[]}).catch(()=>{});};
-    if(touch){await clearTouches();await page.evaluate(()=>{document.addEventListener('touchstart',e=>{if(e.touches.length>1) window.__multi=(window.__multi||0)+1;},true);});}
     const drag=async(x,y,dx,dy,{lift=true,steps=10}={})=>{
-      if(touch) await clearTouches();
       if(touch){await page.touchscreen.touchStart(x,y);for(let i=1;i<=steps;i++){await page.touchscreen.touchMove(x+dx*i/steps,y+dy*i/steps);await sleep(10);}if(lift) await page.touchscreen.touchEnd();}
       else{await page.mouse.move(x,y);await page.mouse.down();for(let i=1;i<=steps;i++){await page.mouse.move(x+dx*i/steps,y+dy*i/steps);await sleep(10);}if(lift) await page.mouse.up();}
       await sleep(300);};
@@ -540,7 +537,6 @@ await t.run(async()=>{
     ok(`${tag}: on the end page the corner is off`,/pages$/.test(await where())&&await page.$eval('#pgCorner',z=>getComputedStyle(z).display==='none'));
     {const n0=(await bmsOf('hl1')).length;await drag(X,Y,0,80);ok(`${tag}: a drag down in its corner bookmarks nothing`,(await bmsOf('hl1')).length===n0);}
 
-    if(touch) console.log(`NOTE ${tag}: touchstarts with more than one touch so far: ${await page.evaluate(()=>window.__multi||0)}`);
     // ---- the highlight mark
     for(let i=0;i<5&&(await where())!=='1 / 4';i++){await page.keyboard.press('ArrowRight');await sleep(300);}
     const mark=async i=>page.evaluate(i=>{const s=document.querySelector(`#pager .pgs[data-i="${i}"]`),m=s&&s.querySelector('.pghl');if(!m) return null;
