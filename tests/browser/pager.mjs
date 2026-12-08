@@ -553,7 +553,7 @@ await t.run(async()=>{
      ok(`${tag}: with the bookmark ribbon on the same page the mark sits clear of it (gap ${g.gap}px)`,g.bm&&g.gap>=4);}
     if(w===390&&touch){await page.waitForFunction(()=>!document.querySelector('#toast').classList.contains('on'),{timeout:8000}).catch(()=>{});await sleep(300);await cshot(2);}
     // a tap on the mark turns the page
-    await page.keyboard.press('ArrowLeft');await at('2 / 4');await sleep(300);
+    for(let i=0;i<8&&(await where())!=='2 / 4';i++){const n=+(await where()).split(' ')[0]; await page.keyboard.press(n<2?'ArrowLeft':'ArrowRight');await sleep(600);} // to page 2, one step at a time, whatever page the slow run is on
     {const bx=await page.$eval('#pager .pgs[data-i="1"] .pghl',e=>{const r=e.getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)};});
      const was=await where();
      if(touch) await page.touchscreen.tap(bx.x,bx.y); else await page.mouse.click(bx.x,bx.y);
