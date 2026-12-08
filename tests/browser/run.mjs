@@ -156,6 +156,11 @@
 //                   the chips under the search box filtering alone, together and with a search, Clear filters, not kept over a reload;
 //                   the star gold at 3:1 or better on every Look's paper and sheet; no sideways scroll at 390 and 320 px in every Look,
 //                   day and night, and at 1280 px (screenshots in out/scores/)
+//   scenes.mjs      Settings → Scene (None, then nine public-domain paintings; per device, None by default and then the Look
+//                   unchanged): each scene set at once, kept across a reload, its picture served and credited; on a phone the
+//                   picture fills the shelf screen behind paper cards and is the reader's top bar, on a wide screen a paper
+//                   card holds the shelf and the reader's page sits between the picture's margins, the page itself plain;
+//                   text contrast over the lightest and darkest picture in every Look, day and night (screenshots in out/scenes/)
 // Every file also fails on any page error.
 //
 // Run: `npm install` once, then `npm run test:browser`. One file: `node tests/browser/search.mjs`.
@@ -184,7 +189,7 @@ import {fileURLToPath} from 'node:url';
 import {launch,quit} from './lib.mjs';
 
 const here=dirname(fileURLToPath(import.meta.url));
-const files=['smoke.mjs','notebook.mjs','search.mjs','notefilter.mjs','join.mjs','deletes.mjs','trash.mjs','undo.mjs','length.mjs','finish.mjs','shelf.mjs','shelves.mjs','grid.mjs','kindle.mjs','words.mjs','wordbox.mjs','notesheet.mjs','wordsheet.mjs','fastscroll.mjs','wordcard.mjs','study.mjs','progress.mjs','sort.mjs','migrate.mjs','linkimport.mjs','paste.mjs','setup.mjs','colours.mjs','signin.mjs','dialogs.mjs','overflow.mjs','looks.mjs','looks-personal.mjs','commonplace.mjs','links.mjs','libsearch.mjs','libsearch-speed.mjs','pictures.mjs','pages.mjs','pager.mjs','bookplates.mjs','series.mjs','swipe.mjs','trashbin.mjs','export-pick.mjs','contents.mjs','shelfgrid.mjs','bookmarks.mjs','searchexit.mjs','marksync.mjs','restoreprogress.mjs','scores.mjs'];
+const files=['smoke.mjs','notebook.mjs','search.mjs','notefilter.mjs','join.mjs','deletes.mjs','trash.mjs','undo.mjs','length.mjs','finish.mjs','shelf.mjs','shelves.mjs','grid.mjs','kindle.mjs','words.mjs','wordbox.mjs','notesheet.mjs','wordsheet.mjs','fastscroll.mjs','wordcard.mjs','study.mjs','progress.mjs','sort.mjs','migrate.mjs','linkimport.mjs','paste.mjs','setup.mjs','colours.mjs','signin.mjs','dialogs.mjs','overflow.mjs','looks.mjs','looks-personal.mjs','commonplace.mjs','links.mjs','libsearch.mjs','libsearch-speed.mjs','pictures.mjs','pages.mjs','pager.mjs','bookplates.mjs','series.mjs','swipe.mjs','trashbin.mjs','export-pick.mjs','contents.mjs','shelfgrid.mjs','bookmarks.mjs','searchexit.mjs','marksync.mjs','restoreprogress.mjs','scenes.mjs','scores.mjs'];
 const jobs=Math.max(1,Math.floor(Number(process.env.TEST_JOBS))||4),live=jobs===1;
 // Every file serves on its own port: two on one port fail when they run at once, as bookmarks and contents did in one
 // shard (2026-12-08). Checked before anything starts.
@@ -212,8 +217,8 @@ const covers=[
   ['sw.js',sel('smoke')],['manifest.webmanifest',sel('smoke')],
   ['config.js',sel('setup','signin','paste')],
   ['textures/',sel('looks')],
-  ['art/',sel('looks-personal')],
-  ['styles.css',sel('restoreprogress','pages','pager','searchexit','contents','shelfgrid','overflow','looks','looks-personal','wordbox','notesheet','wordsheet','fastscroll','grid','shelves','colours','length','progress','libsearch','pictures','bookplates','trashbin','scores')],
+  ['art/',sel('looks-personal','scenes')],
+  ['styles.css',sel('restoreprogress','pages','pager','searchexit','contents','shelfgrid','overflow','looks','looks-personal','wordbox','notesheet','wordsheet','fastscroll','grid','shelves','colours','length','progress','libsearch','pictures','bookplates','trashbin','scores','scenes')],
   ['tests/fixtures/artifact-backup.json',sel('migrate')],
   ['tests/fixtures/rich-paste.html',sel('smoke','notebook','join','undo','words','wordcard','wordbox','notesheet','wordsheet','sort','paste','signin','setup','study')],
   ['tests/fixtures/kindle-notebook.html',sel('kindle','grid','colours','overflow','shelves','shelf')],
