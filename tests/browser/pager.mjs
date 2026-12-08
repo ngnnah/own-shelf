@@ -462,7 +462,16 @@ await t.run(async()=>{
     let before=await none();
     ok(`${tag}: page 1 starts unbookmarked [${before.c.i}, bookmarks ${JSON.stringify((await bmsOf('hl1')).map(b=>b.pid))}, ${before.c.bmk} ribbons]`,before.n===0&&before.c.bmk===0&&!before.c.pressed&&before.c.i==='1 / 4');
     // short drag, mostly sideways drag, outside the zone, up: nothing
+    {const D=await page.evaluate((X,Y)=>{const e=document.elementFromPoint(X,Y),r=q=>{const n=document.querySelector(q);if(!n) return null;const b=n.getBoundingClientRect();return [Math.round(b.x),Math.round(b.y),Math.round(b.width),Math.round(b.height)];};
+      return {at:e&&(e.id||e.className||e.tagName),zone:r('#pgCorner'),mini:r('#pgMini'),slide:r('#pmSlide'),slideHidden:document.querySelector('#pmSlide').hidden,bars:document.body.classList.contains('pgbars'),vv:[innerWidth,innerHeight,visualViewport.scale,visualViewport.offsetLeft,visualViewport.offsetTop],sl:document.querySelector('#pager').scrollLeft,sy:scrollY,toast:document.querySelector('#toast').className,font:getComputedStyle(document.querySelector('#pgMini')).fontFamily};},X,Y);
+     console.log('DIAG '+tag+' before drag 30',X,Y,JSON.stringify(D),JSON.stringify(await none()));}
+    await page.evaluate(()=>{window.__ev=[];const t0=performance.now(),L=e=>window.__ev.push([Math.round(performance.now()-t0),e.type,(e.target.id||e.target.className||e.target.tagName)+'',Math.round(e.clientX??e.touches?.[0]?.clientX??-1),Math.round(e.clientY??e.touches?.[0]?.clientY??-1)]);
+      for(const k of ['pointerdown','pointerup','pointercancel','touchstart','touchend','touchcancel','click']) document.addEventListener(k,L,true);
+      new MutationObserver(()=>window.__ev.push([Math.round(performance.now()-t0),'TITLE',document.querySelector('#barTitle small').textContent,0,0])).observe(document.querySelector('#barTitle small'),{childList:true,characterData:true,subtree:true});
+      document.querySelector('#pager').addEventListener('scroll',()=>window.__ev.push([Math.round(performance.now()-t0),'scroll',document.querySelector('#pager').scrollLeft,0,0]),{passive:true});});
     await drag(X,Y,0,30);
+    console.log('DIAG EV '+tag,JSON.stringify(await page.evaluate(()=>window.__ev)));
+    console.log('DIAG '+tag+' after drag 30',JSON.stringify(await none()),JSON.stringify(await page.evaluate(()=>({slideHidden:document.querySelector('#pmSlide').hidden,bars:document.body.classList.contains('pgbars'),toast:document.querySelector('#toast').className+'|'+document.querySelector('#toast').textContent}))));
     let a=await none();ok(`${tag}: a drag down of 30 px (under 48) does nothing and does not turn the page`,a.n===0&&a.c.i==='1 / 4'&&a.c.bmk===0);
     await drag(X,Y,60,70);
     a=await none();ok(`${tag}: a mostly sideways diagonal (dy under twice dx) does nothing`,a.n===0&&a.c.bmk===0);
