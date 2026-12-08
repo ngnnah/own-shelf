@@ -2,7 +2,8 @@
 // horizontal scroll-snap strip. Right to left by default (a swipe right or a tap on the left third turns forward), left to
 // right by a switch; arrow keys; the middle third shows or hides the bars; pinch zoom (a page scale set through the
 // DevTools protocol) stops a swipe turning; the end page, with the next chapter, and one more swipe opening it; a swipe
-// back from page 1 opening the chapter before at its last page; the place (ST.pg) surviving a reload and a mode switch;
+// back from page 1 opening the chapter before at its last page; a chapter beyond opening only once the finger lifts, and
+// not when the strip is carried onto an outer slide just as a chapter opens; the place (ST.pg) surviving a reload and a mode switch;
 // progress and finishing; the mini bar (Shelf, the page number, the view switch) while the full bar is hidden; a bookmark on a page and its jump; Scroll mode and a book with text unchanged.
 // Usage: node tests/browser/pager.mjs [repo dir]
 // Screenshots: out/pager-*.png, and manga-paged-*.png in $SHOTS_DIR when it is set.
@@ -286,6 +287,34 @@ await t.run(async()=>{
    await page.waitForSelector('#shelf:not(.hidden)');await sleep(600);page.off('pageerror',onErr);
    ok(`the switch to Scroll and straight back to the shelf: no error when the pictures finish decoding${errs.length?` (${errs[0]})`:''}`,!errs.length);
    await page.evaluate(()=>localStorage.setItem('upwind:pgmode',JSON.stringify('pages')));await openBook('Long Pages');}
+
+  // ---- next, then back, with the finger slow (Nhat, 2026-12-08: "go to next then swipe back will jump out of order"). A
+  // swipe that pauses with the finger still down opens the other chapter only once it lifts, and a strip carried onto an
+  // outer slide just as a chapter opens (the swipe that opened it, still moving) goes back to its page
+  {const title=()=>text('.hero h1'),slideOf=()=>page.evaluate(()=>{const p=document.querySelector('#pager'),s=p.children[Math.round(Math.abs(p.scrollLeft)/p.clientWidth)];return s.dataset.i??s.dataset.side??'end';});
+   // a finger drag by dx in 10 steps, then held still for ms before it lifts (lift: false keeps it down)
+   const hold=async(dx,ms,lift=true)=>{const y=400,x0=dx>0?80:340;await page.touchscreen.touchStart(x0,y);for(let i=1;i<=10;i++){await page.touchscreen.touchMove(x0+dx*i/10,y);await sleep(8);}await sleep(ms);if(lift) await page.touchscreen.touchEnd();};
+   await home();await openBook('Test Manga · 2');if(await barsOn()) await tapAt(.5);
+   for(let i=0;i<5&&(await where())!=='4 pages';i++) await tapAt(.12);
+   ok('chapter 2\'s end page',(await where())==='4 pages');
+   await hold(300,500,false);
+   ok('a swipe onto the next chapter\'s slide, the finger held there: nothing opens yet',/Two/.test(await title())&&(await slideOf())==='next');
+   await page.touchscreen.touchEnd();
+   ok('…the finger lifts: chapter 3 opens at its first page',(await until(()=>/Three/.test(document.querySelector('.hero h1').textContent)))&&await at('1 / 2')&&(await slideOf())==='0');
+   await hold(-300,500,false);
+   ok('a swipe back onto the slide before page 1, held there: nothing opens yet',/Three/.test(await title())&&(await slideOf())==='prev');
+   await page.touchscreen.touchEnd();
+   ok('…the finger lifts: chapter 2 opens at its last page',(await until(()=>/Two/.test(document.querySelector('.hero h1').textContent)))&&await at('4 / 4')&&(await slideOf())==='3');
+   // the strip carried onto a chapter's first slide the moment it opens, as the swipe that opened it might still move it
+   const carry=()=>page.evaluate(()=>new Promise(r=>{const h=()=>document.querySelector('.hero h1').textContent,t0=h(),
+     iv=setInterval(()=>{if(h()!==t0){clearInterval(iv);document.querySelector('#pager').scrollLeft=0;r();}},5);setTimeout(()=>{clearInterval(iv);r();},6000);}));
+   await sleep(800);await swipe(250);await at('4 pages');let c=carry();await swipe(250);await c; // 4 → the end page → chapter 3, carried back onto its slide for chapter 2
+   ok('chapter 3 opens and the strip is carried onto its slide for chapter 2 at once: it stays in chapter 3, on page 1',(await until(()=>/Three/.test(document.querySelector('.hero h1').textContent)))&&(await sleep(800),/Three/.test(await title()))&&(await where())==='1 / 2'&&(await slideOf())==='0');
+   await sleep(800);c=carry();await swipe(-250);await c; // chapter 2 opens at its last page, carried onto its slide for chapter 1
+   ok('chapter 2 opens at its last page and is carried onto its slide for chapter 1 at once: it stays in chapter 2, on its last page',(await until(()=>/Two/.test(document.querySelector('.hero h1').textContent)))&&(await sleep(800),/Two/.test(await title()))&&(await where())==='4 / 4'&&(await slideOf())==='3');
+   await tapAt(.12);await tapAt(.12);await at('1 / 2');await sleep(800);await swipe(-250);
+   ok('a moment later, a swipe back from page 1 opens the chapter before as usual',(await until(()=>/Two/.test(document.querySelector('.hero h1').textContent)))&&await at('4 / 4'));
+  }
 
   // ---- screenshots of the mini bar (only when SHOTS_DIR is set): dark, and a landscape phone
   if(shots){
