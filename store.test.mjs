@@ -69,6 +69,10 @@ const errs=[];
   ok('cloud: the page number (pg) is a plain field, an unknown field is not',(await C.get('state:a')).pg===7&&(await C.get('state:a')).junk===undefined);
   await C.flush();
   ok('cloud: flush writes the latest value once (plus one fold write from the read)',F.writes()<=2&&F.docs.get('users/u1/marks/a').pos===49);
+  await C.putFields('a',{score:4});await C.flush();
+  ok('cloud: a score is a plain field of the reading state, written to marks/{id}',(await C.get('state:a')).score===4&&F.docs.get('users/u1/marks/a').score===4);
+  await C.putFields('a',{score:0});await C.flush();
+  ok('cloud: Clear writes 0, and 0 is read back as not scored',F.docs.get('users/u1/marks/a').score===0&&!(await C.get('state:a')).score);
   await C.put('settings:app',{workerUrl:'https://w.example'});
   ok('cloud: settings write straight away',F.docs.get('users/u1/settings/app').workerUrl==='https://w.example');
 }

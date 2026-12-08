@@ -117,7 +117,7 @@ function applyPrefs(){
 applyPrefs();
 function metaFor(doc,st){
   return {id:doc.id,title:doc.title,author:doc.author||'',written:doc.written||'',writtenSort:doc.writtenSort||'',source:doc.source||'',added:doc.added,
-    color:doc.color,shelf:st.shelf||'',words:doc.words,secs:doc.sections.length,opened:st.opened||0,progress:st.finished?1:Math.min(1,st.maxP||0),finished:!!st.finished,hl:(st.hl||[]).length,bm:(st.bm||[]).length};
+    color:doc.color,shelf:st.shelf||'',score:st.score||0,words:doc.words,secs:doc.sections.length,opened:st.opened||0,progress:st.finished?1:Math.min(1,st.maxP||0),finished:!!st.finished,hl:(st.hl||[]).length,bm:(st.bm||[]).length};
 }
 // A meta from before bookmarks has no bm: read that book's state once, count, and write the meta back, so each book pays once.
 // Called before anything that finds books by m.hl>0||m.bm>0 (the Notebook, the export and its checklist).
@@ -165,7 +165,7 @@ async function pushMarks(id,st,before){
 }
 // The plain fields the open book has changed since they were last sent (or read): only these go out, so a device that
 // only scrolled never writes over another's finished, and a device that didn't touch the furthest point never sends it.
-const PLAINF=['pos','pg','maxP','readMs','done','finished','shelf','opened'];
+const PLAINF=['pos','pg','maxP','readMs','done','finished','shelf','score','opened'];
 let SENT={};
 let serverSeen=true; // false from opening a book the cache didn't hold until a server snapshot arrives: nothing of the blank start is sent
 const fieldsOf=st=>Object.fromEntries(PLAINF.filter(k=>st[k]!==undefined).map(k=>[k,JSON.stringify(st[k])]));
@@ -315,12 +315,29 @@ const shelfIdx=m=>{const i=shelves().findIndex(s=>s.id===shelfOf(m));return i<0?
 const sortTitle=m=>nbFold(m.title).replace(/^(the|an?)\s+/,'');
 function groupKey(m){
   if(prefs.group==='title'){const c=sortTitle(m)[0]||'';return /[a-z]/.test(c)?{k:c,label:c.toUpperCase()}:{k:'~',label:'#'};}
+  if(prefs.group==='score'){const s=m.score||0;return {k:s,label:s?scoreText(s):'Not scored'};} // 5 stars first, Not scored last
   if(prefs.group==='added') return {k:new Date(m.added).getFullYear()*100+new Date(m.added).getMonth(),label:fmtMonth(m.added)};
   if(prefs.group==='written') return m.writtenSort?{k:+m.writtenSort.slice(0,4),label:m.writtenSort.slice(0,4)}:{k:-1,label:'Undated'};
   return m.author?{k:m.author.toLowerCase(),label:m.author}:{k:'￿',label:'Unknown author'};
 }
 // A text's length, compact: "40 words", "4.2k words", "200k words". '' when unknown (older shelf entries have no count).
 const fmtWords=w=>!(w>0)?'':w<1000?`${w} word${w===1?'':'s'}`:`${w<9950?(w/1000).toFixed(1).replace(/\.0$/,''):Math.round(w/1000)}k words`;
+// Score and size (Nhat, 2026-12-08; Juice's design is design/juice/scores-sizes.html). A score is 1 to 5 stars, set in Book
+// details and kept as `score` in the book's reading state and shelf entry, as `shelf` is; 0 or none is "not scored". A size
+// is worked out from the word count at 230 words a minute (minsOf, so it agrees with the "N min" shown): under 15 minutes
+// Short, 15 to 44 Medium, 45 minutes to 3 hours Long, over 3 hours Book; none when the length is unknown.
+const STAR='<svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26"/></svg>';
+const starsHTML=(n,cls)=>`<span class="${cls}" aria-hidden="true">`+[1,2,3,4,5].map(i=>`<i class="${i<=n?'on':'off'}">${STAR}</i>`).join('')+'</span>';
+const scoreText=n=>`${n} star${n===1?'':'s'}`;
+const sizeOf=w=>{if(!(w>0)) return null;const mins=minsOf(w);return {mins,name:mins<15?'Short':mins<45?'Medium':mins<=180?'Long':'Book'};};
+const fmtMins=m=>m<60?`${m} min`:`${Math.floor(m/60)}h${m%60?` ${m%60}m`:''}`;
+// The chips under the search box (Short, Medium, Long, Book, ★4+) filter what the shelf shows: sizes are alternatives,
+// ★4+ and the search narrow further. Held until the page reloads, as the search box is: not in prefs, so a book never
+// stays hidden by a filter forgotten on another visit.
+const QF={sizes:new Set(),star4:false};
+const qfOn=()=>QF.sizes.size>0||QF.star4;
+const qfPass=m=>{if(QF.sizes.size){const z=sizeOf(m.words);if(!z||!QF.sizes.has(z.name)) return false;}return !QF.star4||(m.score||0)>=4;};
+const qfList=l=>qfOn()?l.filter(qfPass):l;
 // The page block's thickness in px, on a log scale: ~4 at 200 words, ~30 at 150k, clamped to 3–32. Unknown → 3.
 const pagesPx=w=>w>0?Math.round(Math.min(32,Math.max(3,9.04*Math.log10(w)-16.8))):3;
 // A Kindle notebook (your highlights, not the book) gets a ruled-paper cover. Its id is 'k' + one hash (see readFile);
@@ -328,10 +345,10 @@ const pagesPx=w=>w>0?Math.round(Math.min(32,Math.max(3,9.04*Math.log10(w)-16.8))
 const isKindleId=id=>/^k[0-9a-z]{1,7}$/.test(id);
 function bookHTML(m){
   const [bc,bt]=cover(m.id), h=186+parseInt(hash(m.id+'h'),36)%34, nb=isKindleId(m.id);
-  const pct=Math.round(m.progress*100), yr=m.writtenSort?m.writtenSort.slice(0,4):'', len=fmtWords(m.words);
+  const pct=Math.round(m.progress*100), yr=m.writtenSort?m.writtenSort.slice(0,4):'', len=fmtWords(m.words), z=sizeOf(m.words), sc=m.score||0;
   return `<div class="book" style="--pg:${pagesPx(m.words)}px">
-    <button class="cover${nb?' nb':''}" data-open="${m.id}" style="--bc:${bc};--bt:${bt};--h:${h}px" aria-label="${esc(m.title)}${m.author?' by '+esc(m.author):''}${nb?', Kindle notebook':''}${len?`, ${m.words.toLocaleString()} word${m.words===1?'':'s'}`:''}, ${m.finished?'finished':pct+'% read'}">
-      <span class="c-t">${esc(m.title)}</span>${m.author?`<span class="c-a">${esc(m.author)}</span>`:''}${m.finished?'<span class="c-done">✓ Finished</span>':''}${len?`<span class="c-l">${len}</span>`:''}
+    <button class="cover${nb?' nb':''}" data-open="${m.id}" style="--bc:${bc};--bt:${bt};--h:${h}px" aria-label="${esc(m.title)}${m.author?' by '+esc(m.author):''}${nb?', Kindle notebook':''}${len?`, ${m.words.toLocaleString()} word${m.words===1?'':'s'}`:''}${z?', '+z.name:''}${sc?', '+scoreText(sc):''}, ${m.finished?'finished':pct+'% read'}">
+      <span class="c-t">${esc(m.title)}</span>${m.author?`<span class="c-a">${esc(m.author)}</span>`:''}${sc?starsHTML(sc,'c-s'):''}${m.finished?'<span class="c-done">✓ Finished</span>':''}${z?`<span class="c-z">${z.name}</span>`:''}${len?`<span class="c-l">${len}</span>`:''}
       <span class="c-f"><span>${yr}</span><span>${m.hl?`✎ ${m.hl}`:''}${pct&&!m.finished?` · ${pct}%`:''}</span></span>
       <span class="c-p"><i style="width:${pct}%"></i></span></button><span class="pages" aria-hidden="true"></span>
     <button class="c-more" data-edit="${m.id}" aria-label="Details for ${esc(m.title)}">⋯</button></div>`;
@@ -349,23 +366,27 @@ function renderShelf(){
   const body=$('#shelfBody'),q=!!$('#q').value.trim();
   $('#shTools').classList.toggle('hidden',!dragOn()||q); // New shelf, Collapse all: not while searching
   $('#foldAll').classList.toggle('hidden',prefs.view==='grid'); // Grid has nothing to collapse
+  $('#qf').classList.toggle('hidden',!all.length||(!!shelfOnly&&!q)); // the filter chips: not on a shelf's own page unless searching
+  document.querySelectorAll('#qf [data-qf]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.qf==='star4'?QF.star4:QF.sizes.has(b.dataset.qf)));
   $('#contWrap').classList.toggle('hidden',q);$('#ctrl').classList.toggle('hidden',!all.length||q); // while searching, the results come right after the stats
   if(!all.length){
     body.innerHTML=`<div class="empty-shelf"><img src="icons/mark.svg" alt=""><h2>An empty shelf, for now.</h2><p>Add a PDF, a text file, or paste any article. It lands here as a book you can read, highlight and come back to.</p><button class="btn sea" data-add>Add your first text</button></div>`;
     return;
   }
   if(q){libRender();return;} // one list of results in every view (see search the library)
-  const list=META;
+  let list=META;
   if(shelfOnly&&!shelves().some(x=>x.id===shelfOnly)){shelfOnly=null;history.replaceState(null,'',shelfUrl());} // its shelf was deleted
   if(shelfOnly){$('#ctrl').classList.add('hidden');body.innerHTML=shelfOnlyHTML(list);return;}
+  list=qfList(list);
+  if(qfOn()&&!list.length){body.innerHTML='<div class="empty">No books match those filters.<br><button class="btn ghost" data-qf-clear>Clear filters</button></div>';return;}
   if(prefs.view==='list'){
-    const cols=[['title','Title'],['author','Author'],['shelf','Shelf'],['written','Written'],['words','Length'],['added','Added'],['progress','Progress'],['hl','Highlights']];
-    const val=(m,c)=>c==='written'?(m.writtenSort||''):c==='title'?sortTitle(m):c==='author'?(m.author||'￿').toLowerCase():c==='words'?(m.words||0):c==='shelf'?shelfIdx(m):m[c];
+    const cols=[['title','Title'],['author','Author'],['shelf','Shelf'],['written','Written'],['words','Length'],['added','Added'],['progress','Progress'],['hl','Highlights'],['score','Score']];
+    const val=(m,c)=>c==='written'?(m.writtenSort||''):c==='title'?sortTitle(m):c==='author'?(m.author||'￿').toLowerCase():c==='words'?(m.words||0):c==='shelf'?shelfIdx(m):c==='score'?(m.score||(prefs.dir>0?9:0)):m[c]; // a book with no score stays last either way
     // by shelf: in shelf order, Unsorted last, each shelf in its reading order (shelfBooks)
     const rank=prefs.sort==='shelf'?new Map(['',...shelves().map(s=>s.id)].flatMap(id=>shelfBooks(id,list).map((m,i)=>[m.id,i]))):null;
     const rows=[...list].sort((a,b)=>{const A=val(a,prefs.sort),B=val(b,prefs.sort);return (A<B?-1:A>B?1:0)*prefs.dir||(rank?rank.get(a.id)-rank.get(b.id):0);});
     body.innerHTML=`<table class="tbl${prefs.sort==='shelf'?' by-shelf':''}"><thead><tr>${cols.map(([c,l])=>`<th class="c-${c}"><button data-sort="${c}" aria-sort="${prefs.sort===c?(prefs.dir>0?'ascending':'descending'):'none'}">${l}${prefs.sort===c?(prefs.dir>0?' ↑':' ↓'):''}</button></th>`).join('')}</tr></thead><tbody>${
-      rows.map(m=>`<tr data-open="${m.id}" tabindex="0"><td><span class="tt">${isKindleId(m.id)?'<i class="nb"></i>':`<i style="background:${cover(m.id)[0]}"></i>`}${esc(m.title)}</span></td><td class="mut">${esc(m.author||'—')}</td><td class="mut c-shelf">${esc(shelfName(shelfOf(m)))}</td><td class="mut c-written">${esc(m.written||'—')}</td><td class="mut c-words">${fmtWords(m.words)||'—'}</td><td class="mut c-added">${fmtDay(m.added)}</td><td>${m.finished?'Finished':`<span class="pbar"><i style="width:${Math.round(m.progress*100)}%"></i></span>${Math.round(m.progress*100)}%`}</td><td class="mut c-hl">${m.hl}</td></tr>`).join('')}</tbody></table>`;
+      rows.map(m=>`<tr data-open="${m.id}" tabindex="0"><td><span class="tt">${isKindleId(m.id)?'<i class="nb"></i>':`<i style="background:${cover(m.id)[0]}"></i>`}${esc(m.title)}</span><span class="tt-a">${esc(m.author)}</span></td><td class="mut c-author">${esc(m.author||'—')}</td><td class="mut c-shelf">${esc(shelfName(shelfOf(m)))}</td><td class="mut c-written">${esc(m.written||'—')}</td><td class="mut c-words">${fmtWords(m.words)||'—'}</td><td class="mut c-added">${fmtDay(m.added)}</td><td>${m.finished?'Finished':`<span class="pbar"><i style="width:${Math.round(m.progress*100)}%"></i></span>${Math.round(m.progress*100)}%`}</td><td class="mut c-hl">${m.hl}</td><td class="c-score"${m.score?` aria-label="${scoreText(m.score)}"`:''}>${m.score?starsHTML(m.score,'c-s'):'<span class="mut">—</span>'}</td></tr>`).join('')}</tbody></table>`;
     return;
   }
   if(prefs.view==='grid'){
@@ -381,7 +402,7 @@ function renderShelf(){
   list.forEach(m=>{const g=groupKey(m);if(!groups.has(g.label))groups.set(g.label,{k:g.k,items:[]});groups.get(g.label).items.push(m);});
   const ord=[...groups.entries()].sort((a,b)=>{const A=a[1].k,B=b[1].k;if(prefs.group==='author'||prefs.group==='title') return A<B?-1:A>B?1:0; return B-A;});
   const inner=m=>prefs.group==='added'?-m.added:prefs.group==='written'?-(+(m.writtenSort||'0').replace(/-/g,'')):-(+(m.writtenSort||'0').replace(/-/g,''));
-  body.innerHTML=ord.map(([label,g])=>`<section class="shelf-row"><h3 class="shelf-label">${esc(label)}<small>${g.items.length}</small></h3><div class="books">${g.items.sort(prefs.group==='title'?(a,b)=>sortTitle(a).localeCompare(sortTitle(b)):(a,b)=>inner(a)-inner(b)).map(bookHTML).join('')}</div><div class="plank"></div></section>`).join('');
+  body.innerHTML=ord.map(([label,g])=>`<section class="shelf-row"><h3 class="shelf-label">${esc(label)}<small>${g.items.length}</small></h3><div class="books">${g.items.sort(prefs.group==='title'||prefs.group==='score'?(a,b)=>sortTitle(a).localeCompare(sortTitle(b)):(a,b)=>inner(a)-inner(b)).map(bookHTML).join('')}</div><div class="plank"></div></section>`).join('');
 }
 // A shelf link (?shelf=): that shelf alone, with a way back to all shelves and a Contents | Grid | Covers switch
 // (Contents: the shelf's books in reading order, see contentsHTML; Grid: a numbered tile per book, see cgHTML; Covers:
@@ -477,7 +498,7 @@ async function openContents(id){
 // shows one list of results instead (libRender).
 function shelfRows(list){
   const all=[{id:'',name:'Unsorted'},...shelves()],shut=shutSet();
-  return all.map(s=>{const parts=shelfParts(s.id,list),l=parts.flatMap(p=>p.books);if(!l.length&&!s.id) return '';
+  return all.map(s=>{const parts=shelfParts(s.id,list),l=parts.flatMap(p=>p.books);if(!l.length&&(!s.id||qfOn())) return ''; // Unsorted, and while a chip filters, every shelf with nothing to show, is left out
     const fold=shut.has(s.id);
     return `<section class="shelf-row${fold?' shut':l.length?'':' bare'}" data-shelf="${esc(s.id)}"><h3 class="shelf-label">`+
       `<button class="sl-fold" data-fold="${esc(s.id)}" aria-label="${fold?'Expand':'Collapse'} ${esc(s.name)}" title="${fold?'Expand':'Collapse'}">${fold?'▸':'▾'}</button>`+
@@ -537,6 +558,11 @@ $('#shelf').addEventListener('click',e=>{
   const s=e.target.closest('[data-sort]'); if(s){const c=s.dataset.sort;if(prefs.sort===c) prefs.dir*=-1; else {prefs.sort=c;prefs.dir=['title','author','shelf'].includes(c)?1:-1;}savePrefs();renderShelf();}
 });
 $('#shelf').addEventListener('keydown',e=>{if(e.key==='Enter'){const r=e.target.closest('tr[data-open]');if(r) openBook(r.dataset.open);}});
+document.addEventListener('click',e=>{ // the filter chips under the search box, and Clear filters
+  const c=e.target.closest('#qf [data-qf]');
+  if(c){const k=c.dataset.qf;if(k==='star4') QF.star4=!QF.star4; else if(!QF.sizes.delete(k)) QF.sizes.add(k);renderShelf();return;}
+  if(e.target.closest('[data-qf-clear]')){QF.sizes.clear();QF.star4=false;renderShelf();}
+});
 $('#segGroup').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(prefs.view==='grid'&&b.dataset.g!=='shelf') prefs.view='shelves';prefs.group=b.dataset.g;if(prefs.view==='list'){prefs.sort=prefs.group;prefs.dir=['author','title','shelf'].includes(prefs.group)?1:-1;}savePrefs();applyPrefs();renderShelf();};
 $('#segView').onclick=e=>{const b=e.target.closest('button');if(!b)return;prefs.view=b.dataset.v;savePrefs();applyPrefs();renderShelf();};
 // typing waits for a pause (the text search runs over every book); clearing shows the shelf at once
@@ -1032,7 +1058,19 @@ addEventListener('drop',e=>{e.preventDefault();dragDepth=0;$('#dropAll').classLi
 /* ================= details ================= */
 let detId=null,detWas='';
 // what the fields and the cover pick hold, so a tap outside can tell whether there is anything to save
-const detNow=()=>{const p=$('#dCover [aria-pressed="true"]');return ['#dTitle','#dAuthor','#dWritten','#dSource'].map(s=>$(s).value.trim()).concat(p?p.dataset.c:'',$('#dShelf').value).join('\n');};
+const detNow=()=>{const p=$('#dCover [aria-pressed="true"]');return ['#dTitle','#dAuthor','#dWritten','#dSource'].map(s=>$(s).value.trim()).concat(p?p.dataset.c:'',$('#dShelf').value,detScore).join('\n');};
+// Score in Details: five stars and Clear, held here until Save (or a tap outside) like the other fields; Size is worked out
+// from the length (sizeOf), nothing stored
+let detScore=0;
+function drawScore(){
+  $('#dScore .sc-stars').innerHTML=[1,2,3,4,5].map(i=>`<button type="button" class="sc-star${i<=detScore?' on':''}" data-score="${i}" role="radio" aria-checked="${i===detScore}" aria-label="${scoreText(i)}">${STAR}</button>`).join('');
+  $('#dScoreNote').textContent=detScore?`${detScore} of 5`:'Not scored';
+  $('#dScoreClear').classList.toggle('hidden',!detScore);
+}
+$('#dScore').onclick=e=>{
+  const b=e.target.closest('[data-score]');if(b){detScore=+b.dataset.score;drawScore();return;}
+  if(e.target.closest('#dScoreClear')){detScore=0;drawScore();$('#dScore .sc-star').focus();}
+};
 async function openDetails(id){
   detId=id;const m=META.find(x=>x.id===id);if(!m)return;
   $('#dTitle').value=m.title;$('#dAuthor').value=m.author;$('#dWritten').value=m.written;$('#dSource').value=m.source;renderDone(m);
@@ -1040,6 +1078,9 @@ async function openDetails(id){
   $('#dCoverRow').classList.toggle('hidden',isKindleId(id));
   $('#dCover').innerHTML=COVERS.map(([bc],i)=>`<button type="button" class="cv-sw" data-c="${i}" aria-pressed="${i===coverIdx(m)}" aria-label="${COVER_NAMES[i]}" title="${COVER_NAMES[i]}" style="--c:${bc}"></button>`).join('');
   $('#dShelf').innerHTML=[...shelves(),{id:'',name:'Unsorted'}].map(s=>`<option value="${esc(s.id)}"${s.id===shelfOf(m)?' selected':''}>${esc(s.name)}</option>`).join('');
+  detScore=m.score||0;drawScore();
+  const z=sizeOf(m.words);$('#dSizeRow').classList.toggle('hidden',!z);
+  if(z){$('#dSizeName').textContent=z.name;$('#dSizeMeta').textContent=`${m.words.toLocaleString()} word${m.words===1?'':'s'}`;$('#dSizeMins').textContent=fmtMins(z.mins);}
   detWas=detNow();openModal('#detM');
 }
 // Date written quick picks: Today, Yesterday, and a calendar chip with a transparent native date input lying over it,
@@ -1080,8 +1121,11 @@ $('#dSave').onclick=async()=>{
   if(fields()!==was) await DB.put('doc:'+d.id,d); // only the shelf changed: no doc write
   // the shelf goes in the reading state (the open book's saves on its own); a state that can't be read isn't overwritten
   const open=!!(DOC&&DOC.id===d.id),sh=$('#dShelf').value,st=open?ST:await DB.get('state:'+d.id);
-  if(st&&(st.shelf||'')!==sh){st.shelf=sh;if(open) saveState(); else DB.putFields(d.id,{shelf:sh});}
-  const m=metaFor(d,st||{hl:[],shelf:sh});META=META.filter(x=>x.id!==m.id).concat(m);await DB.put('meta:'+m.id,m);
+  if(st&&((st.shelf||'')!==sh||(st.score||0)!==detScore)){
+    const f={};if((st.shelf||'')!==sh){st.shelf=sh;f.shelf=sh;}if((st.score||0)!==detScore){st.score=detScore;f.score=detScore;}
+    if(open) saveState(); else DB.putFields(d.id,f);
+  }
+  const m=metaFor(d,st||{hl:[],shelf:sh,score:detScore});META=META.filter(x=>x.id!==m.id).concat(m);await DB.put('meta:'+m.id,m);
   closeModal('#detM');toast('Details saved');
   if(DOC&&DOC.id===d.id){DOC=d;buildReader();} else renderShelf();
 };
@@ -1136,7 +1180,7 @@ async function openBook(id,opts){
   const w=await DB.openState(id,(s,info)=>onRemoteState(id,s,info));
   const st=w.state||{hl:[],pos:0,maxP:0,done:[]};
   if(tok!==openTok){w.close();return;} // another book was asked for meanwhile: that one wins
-  const sm=META.find(x=>x.id===id);if(sm) st.shelf=sm.shelf||''; // a move just before opening may not be in the state yet
+  const sm=META.find(x=>x.id===id);if(sm){st.shelf=sm.shelf||'';if(sm.score!==undefined) st.score=sm.score;} // a move or a score just before opening may not be in the state yet
   stWatch=w;
   DOC=d;ST=st;ST.done=ST.done||[];HL=ST.hl||[];if(!ST.bm) ST.bm=[];MARKED={hl:markMap(HL),bm:markMap(ST.bm)};SENT=fieldsOf(ST);serverSeen=w.state!==undefined||!w.fromCache;ST.opened=Date.now();landSeen=false;lastTick=Date.now();
   pgStart(d,opts);show('reader');buildReader();holdPos=PAGES&&!PGON;document.body.classList.remove('pgbars');$('#busy').classList.add('hidden');
@@ -2427,7 +2471,7 @@ function libRender(){
   const raw=$('#q').value.trim(),terms=libTerms(raw),text=terms.some(t=>t.f.length>1);
   if(text) libFill();
   const res=[];
-  for(const m of META){
+  for(const m of qfList(META)){
     const ta=fold(m.title+' '+(m.author||'')).t,byTa=terms.every(t=>ta.includes(t.f)),x=text&&LIB.ix.get(m.id),h=x&&x.f?libHits(x,terms):null;
     const inText=!!(h&&h.n)&&terms.every(t=>t.f.length<2||ta.includes(t.f)||x.f.includes(t.f));
     if(byTa||inText) res.push({m,byTa,n:inText?h.n:0,hits:inText?h.hits:[]});

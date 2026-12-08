@@ -119,7 +119,7 @@ async function shelf(){
   await home();
   for(const v of ['shelves','list']){
     await clk(`#segView [data-v="${v}"]`);
-    for(const g of ['shelf','added','written','author','title']){await clk(`#segGroup [data-g="${g}"]`);await fits(`shelf, ${v==='list'?'List':'Shelves'} by ${g}`);}
+    for(const g of ['shelf','score','added','written','author','title']){await clk(`#segGroup [data-g="${g}"]`);await fits(`shelf, ${v==='list'?'List':'Shelves'} by ${g}`);}
   }
   // Arrange by Shelf: the shelf dialog, and a shelf whose name has no spaces (40 characters, the most a name takes)
   await clk('#segView [data-v="shelves"]');await clk('#segGroup [data-g="shelf"]');

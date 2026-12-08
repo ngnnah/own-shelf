@@ -149,6 +149,13 @@
 //                   book last read outlined, All / Unread / Last read and the key, a heading per series on a shelf of several
 //                   parts, a tap and Back keeping the scroll, select mode, five tiles across at 390 px and four at 320, no
 //                   sideways scroll in every Look, day and night (screenshots in out/shelfgrid/)
+//   scores.mjs      scores and sizes (from Juice's design): a 1 to 5 star score set in Book details (Save, Clear, Escape saves, Cancel drops;
+//                   in the reading state and the shelf entry, kept over a reload and in a backup), stars on the cover and the List's
+//                   Score column, Arrange by Score (unscored last, in the groups and in the List both ways); a size from the word count
+//                   (Short, Medium, Long, Book at 14/15, 44/45 and 180/181 minutes, none without a length) on the cover and in Details;
+//                   the chips under the search box filtering alone, together and with a search, Clear filters, not kept over a reload;
+//                   the star gold at 3:1 or better on every Look's paper and sheet; no sideways scroll at 390 and 320 px in every Look,
+//                   day and night, and at 1280 px (screenshots in out/scores/)
 //   scenes.mjs      Settings → Scene (None, then nine public-domain paintings; per device, None by default and then the Look
 //                   unchanged): each scene set at once, kept across a reload, its picture served and credited; on a phone the
 //                   picture fills the shelf screen behind paper cards and is the reader's top bar, on a wide screen a paper
@@ -182,7 +189,7 @@ import {fileURLToPath} from 'node:url';
 import {launch,quit} from './lib.mjs';
 
 const here=dirname(fileURLToPath(import.meta.url));
-const files=['smoke.mjs','notebook.mjs','search.mjs','notefilter.mjs','join.mjs','deletes.mjs','trash.mjs','undo.mjs','length.mjs','finish.mjs','shelf.mjs','shelves.mjs','grid.mjs','kindle.mjs','words.mjs','wordbox.mjs','notesheet.mjs','wordsheet.mjs','fastscroll.mjs','wordcard.mjs','study.mjs','progress.mjs','sort.mjs','migrate.mjs','linkimport.mjs','paste.mjs','setup.mjs','colours.mjs','signin.mjs','dialogs.mjs','overflow.mjs','looks.mjs','looks-personal.mjs','commonplace.mjs','links.mjs','libsearch.mjs','libsearch-speed.mjs','pictures.mjs','pages.mjs','pager.mjs','bookplates.mjs','series.mjs','swipe.mjs','trashbin.mjs','export-pick.mjs','contents.mjs','shelfgrid.mjs','bookmarks.mjs','searchexit.mjs','marksync.mjs','restoreprogress.mjs','scenes.mjs'];
+const files=['smoke.mjs','notebook.mjs','search.mjs','notefilter.mjs','join.mjs','deletes.mjs','trash.mjs','undo.mjs','length.mjs','finish.mjs','shelf.mjs','shelves.mjs','grid.mjs','kindle.mjs','words.mjs','wordbox.mjs','notesheet.mjs','wordsheet.mjs','fastscroll.mjs','wordcard.mjs','study.mjs','progress.mjs','sort.mjs','migrate.mjs','linkimport.mjs','paste.mjs','setup.mjs','colours.mjs','signin.mjs','dialogs.mjs','overflow.mjs','looks.mjs','looks-personal.mjs','commonplace.mjs','links.mjs','libsearch.mjs','libsearch-speed.mjs','pictures.mjs','pages.mjs','pager.mjs','bookplates.mjs','series.mjs','swipe.mjs','trashbin.mjs','export-pick.mjs','contents.mjs','shelfgrid.mjs','bookmarks.mjs','searchexit.mjs','marksync.mjs','restoreprogress.mjs','scenes.mjs','scores.mjs'];
 const jobs=Math.max(1,Math.floor(Number(process.env.TEST_JOBS))||4),live=jobs===1;
 // Every file serves on its own port: two on one port fail when they run at once, as bookmarks and contents did in one
 // shard (2026-12-08). Checked before anything starts.
@@ -205,13 +212,13 @@ const sel=(...f)=>f.map(x=>x+'.mjs');
 const covers=[
   ['app.js','*'],['index.html','*'],['tests/browser/lib.mjs','*'],['tests/browser/fakefirebase.mjs',sel('libsearch','libsearch-speed','marksync','paste','pages')],['tests/browser/run.mjs','*'],
   ['parse.js',sel('linkimport','kindle','paste','smoke','commonplace','pages','pager')],
-  ['store.js',sel('restoreprogress','pages','pager','smoke','trash','shelves','commonplace','migrate','libsearch','libsearch-speed','bookplates','trashbin','marksync')],
+  ['store.js',sel('restoreprogress','pages','pager','smoke','trash','shelves','commonplace','migrate','libsearch','libsearch-speed','bookplates','trashbin','marksync','scores')],
   ['vocab.js',sel('words','wordcard','wordsheet','study','progress','sort','notesheet','join','undo')],
   ['sw.js',sel('smoke')],['manifest.webmanifest',sel('smoke')],
   ['config.js',sel('setup','signin','paste')],
   ['textures/',sel('looks')],
   ['art/',sel('looks-personal','scenes')],
-  ['styles.css',sel('restoreprogress','pages','pager','searchexit','contents','shelfgrid','overflow','looks','looks-personal','wordbox','notesheet','wordsheet','fastscroll','grid','shelves','colours','length','progress','libsearch','pictures','bookplates','trashbin','scenes')],
+  ['styles.css',sel('restoreprogress','pages','pager','searchexit','contents','shelfgrid','overflow','looks','looks-personal','wordbox','notesheet','wordsheet','fastscroll','grid','shelves','colours','length','progress','libsearch','pictures','bookplates','trashbin','scores','scenes')],
   ['tests/fixtures/artifact-backup.json',sel('migrate')],
   ['tests/fixtures/rich-paste.html',sel('smoke','notebook','join','undo','words','wordcard','wordbox','notesheet','wordsheet','sort','paste','signin','setup','study')],
   ['tests/fixtures/kindle-notebook.html',sel('kindle','grid','colours','overflow','shelves','shelf')],

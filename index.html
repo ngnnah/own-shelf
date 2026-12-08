@@ -48,12 +48,13 @@
     <button class="btn sea" id="addBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M12 5v14M5 12h14"/></svg>Add to shelf</button>
     <button class="btn ghost" id="addPaste" type="button" aria-label="Paste from clipboard" title="Paste a copied link or article"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4h2a2 2 0 012 2v14a2 2 0 01-2 2H6a2 2 0 01-2-2V6a2 2 0 012-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg><span class="lbl">Paste</span></button>
   </div>
+  <div class="qf hidden" id="qf" role="group" aria-label="Filter by size and score"><button type="button" class="chip" data-qf="Short" aria-pressed="false">Short</button><button type="button" class="chip" data-qf="Medium" aria-pressed="false">Medium</button><button type="button" class="chip" data-qf="Long" aria-pressed="false">Long</button><button type="button" class="chip" data-qf="Book" aria-pressed="false">Book</button><button type="button" class="chip" data-qf="star4" aria-pressed="false" aria-label="Four stars and up"><span class="qf-star" aria-hidden="true">★</span>4+</button></div>
   <div class="sh-hero">
     <div><h1 id="shH1">Your shelf</h1><p class="motto sh-motto">Knowledge is power. Wisdom in the margins.</p><p class="sh-stats" id="stats"></p></div>
   </div>
   <div id="contWrap"></div>
   <div class="sh-ctrl" id="ctrl">
-    <div><span>Arrange by</span><div class="seg" id="segGroup"><button data-g="shelf">Shelf</button><button data-g="added">Date added</button><button data-g="written">Date written</button><button data-g="author">Author</button><button data-g="title">Title</button></div></div>
+    <div><span>Arrange by</span><div class="seg" id="segGroup"><button data-g="shelf">Shelf</button><button data-g="score">Score</button><button data-g="added">Date added</button><button data-g="written">Date written</button><button data-g="author">Author</button><button data-g="title">Title</button></div></div>
     <div><span>View</span><div class="seg" id="segView"><button data-v="shelves">Shelves</button><button data-v="list">List</button><button data-v="grid">Grid</button></div></div>
     <div class="sh-tools hidden" id="shTools"><button data-shelf-new>+ New shelf</button><button id="foldAll">Collapse all</button></div>
   </div>
@@ -229,6 +230,8 @@
       <label class="fl">Source link<input class="f" id="dSource" placeholder="https://"></label>
       <div class="fl" id="dCoverRow">Cover<div class="cv-sws" id="dCover" role="group" aria-label="Cover colour"></div></div>
       <label class="fl">Shelf<select class="f" id="dShelf"></select></label>
+      <div class="fl" id="dScoreRow"><span class="d-lab">Score<span class="d-note" id="dScoreNote"></span></span><div class="sc-pick" id="dScore" role="group" aria-label="Score"><span class="sc-stars"></span><button type="button" class="sc-clear" id="dScoreClear">Clear</button></div></div>
+      <div class="fl" id="dSizeRow"><span class="d-lab">Size</span><div class="sz-box"><div><div class="sz-name" id="dSizeName"></div><div class="sz-meta" id="dSizeMeta"></div></div><span class="sz-mins" id="dSizeMins"></span></div></div>
       <div class="set-row lnk"><span>Link to this book</span><button class="btn ghost" id="dCopyLink" type="button">Copy link</button></div>
     </div>
     <div class="set-row d-done" id="dDone"><span id="dState"></span><button class="btn ghost" id="dFinish"></button></div>

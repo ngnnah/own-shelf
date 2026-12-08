@@ -112,7 +112,7 @@ await t.run(async()=>{
   await until(()=>document.querySelector('#det').textContent.includes('Kindle highlights'));await page.click('#impGo');await t.reader();await home();
 
   // Arrange by: Shelf comes first, and is chosen once for everyone
-  ok('Arrange by starts with Shelf',(await page.$$eval('#segGroup button',bs=>bs.map(b=>b.textContent).join('|')))==='Shelf|Date added|Date written|Author|Title');
+  ok('Arrange by starts with Shelf',(await page.$$eval('#segGroup button',bs=>bs.map(b=>b.textContent).join('|')))==='Shelf|Score|Date added|Date written|Author|Title');
   ok('an existing user is switched to Shelf once',(await page.$eval('#segGroup [data-g="shelf"]',b=>b.getAttribute('aria-pressed')))==='true'&&(await prefs()).group==='shelf');
   ok('Unsorted comes first while it holds books, then the six starting shelves',(await names())==='Unsorted|Travel|Adventure|History|Finance|Fantasy|Philosophy');
   ok('every book starts Unsorted, Kindle notebooks too, newest added first',(await on('Unsorted')).join('|')===`${KINDLE}|Salt and Sails|A Ledger of Kings|Atlas of Winds`);
