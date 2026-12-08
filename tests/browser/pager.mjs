@@ -447,7 +447,7 @@ await t.run(async()=>{
     await page.setViewport({width:w,height:h,deviceScaleFactor:2,isMobile:touch,hasTouch:touch});await sleep(900);
     if(!(await vis('#shelf'))){if(!(await barsOn())) await page.touchscreen.tap(Math.round(w/2),420).catch(()=>page.mouse.click(w/2,420));await sleep(250);await page.click('#bHome');await page.waitForSelector('#shelf:not(.hidden)');}
     await openBook('Marked Pages');
-    await goPage(1);
+    await sleep(1200);await goPage(1); // the book may still be moving to its saved page
     const zone=await page.$eval('#pgCorner',z=>{const r=z.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height,iw:innerWidth,pe:getComputedStyle(z).touchAction};});
     ok(`${tag}: the corner zone is the top right 30% of the screen, 110 px tall, vertical drags reach the page's handlers (touch-action pan-x pinch-zoom)`,Math.abs(zone.w-zone.iw*.3)<1.5&&zone.h===110&&zone.x+zone.w===zone.iw&&zone.pe==='pan-x pinch-zoom');
     const X=Math.round(zone.x+zone.w*.6),Y=Math.round(zone.y+30+20);
@@ -457,7 +457,8 @@ await t.run(async()=>{
       else{await page.mouse.move(x,y);await page.mouse.down();for(let i=1;i<=steps;i++){await page.mouse.move(x+dx*i/steps,y+dy*i/steps);await sleep(10);}if(lift) await page.mouse.up();}
       await sleep(300);};
     const none=async()=>{const c=await cur(),n=(await bmsOf('hl1')).length;return {c,n};};
-    if((await bmsOf('hl1')).length){await drag(X,Y,0,70);await until(()=>!document.querySelector('#toast').classList.contains('on'));} // a bookmark left by an earlier size
+    for(let k=0;k<4;k++){const l=await bmsOf('hl1');if(!l.length) break;await goPage(+l[0].pid.slice(1)+1);await drag(X,Y,0,70);await until(()=>!document.querySelector('#toast').classList.contains('on'));} // bookmarks left by an earlier size: off, each on its own page
+    await goPage(1);
     let before=await none();
     ok(`${tag}: page 1 starts unbookmarked [${before.c.i}, ${before.n} bookmarks, ${before.c.bmk} ribbons]`,before.n===0&&before.c.bmk===0&&!before.c.pressed&&before.c.i==='1 / 4');
     // short drag, mostly sideways drag, outside the zone, up: nothing
