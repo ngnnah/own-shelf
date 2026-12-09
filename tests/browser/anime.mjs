@@ -110,9 +110,8 @@ await t.run(async()=>{
   await t.shot('add');
   await (await page.$$('#anRes li'))[0].click();await sheetOpen();
   ok('a result opens the show\'s page filled in, a new show with no address of its own',page.url().endsWith('?view=anime')&&(await text('#anPage .an-pback')).trim()==='Anime'&&(await text('#anPage .an-show h3'))==='Lantern Tide'&&(await text('#anPage .an-jp')).includes('灯潮')&&(await text('#anPage .an-facts'))==='First aired 29 Sep 2023 · TV · 28 eps'&&(await text('#anPage .an-head h2'))==='Lantern Tide');
-  ok('synopsis (More) and a MyAnimeList link',await vis('#anSyn')&&(await page.$eval('#anPage .an-linkrow a',a=>a.textContent+a.getAttribute('href')))==='MyAnimeList ↗https://myanimelist.net/anime/101');
-  await page.click('#anPage [data-more]');
-  ok('More shows the whole synopsis',(await page.$eval('#anSyn',e=>e.scrollHeight<=e.clientHeight+1)));
+  ok('synopsis and a MyAnimeList link',await vis('#anSyn')&&(await page.$eval('#anPage .an-linkrow a',a=>a.textContent+a.getAttribute('href')))==='MyAnimeList ↗https://myanimelist.net/anime/101');
+  ok('the synopsis shows whole, with no More or Less button',(await page.$eval('#anSyn',e=>e.scrollHeight<=e.clientHeight+1&&getComputedStyle(e).webkitLineClamp==='none'))&&!(await page.$('#anPage [data-more]')));
   ok('no Remove button on a new show',!(await page.$('#anRemove')));
   await page.goBack();await until(()=>!document.querySelector('#anPage'));
   ok('Back closes a new show and drops it, staying on the list',!(await byTitle('Lantern Tide'))&&await vis('#anime')&&page.url().endsWith('?view=anime')&&(await text('#anBody')).includes('No anime yet'));
