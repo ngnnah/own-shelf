@@ -6,7 +6,7 @@ import {start,enterLocalMode,addMarkdown,pasteHtml,sleep} from './lib.mjs';
 const t=await start('dialogs',8151);
 const {page,ok,must,vis,text,until}=t;
 const md=title=>`# ${title}\n\n`+'Plain words for a plain test book about dialogs. '.repeat(12);
-const home=async()=>{if(!(await vis('#shelf'))){await page.click('#bHome');await page.waitForSelector('#shelf:not(.hidden)');}};
+const home=async()=>{if(await vis('#notebook')){await page.click('#nbBack');await page.waitForSelector('#shelf:not(.hidden)');}if(!(await vis('#shelf'))){await page.click('#bHome');await page.waitForSelector('#shelf:not(.hidden)');}};
 const hidden=id=>until(id=>document.querySelector(id).classList.contains('hidden'),id);
 const details=async title=>{await home();await page.click(`.c-more[aria-label="Details for ${title}"]`);await page.waitForSelector('#detM:not(.hidden)');};
 const val=sel=>page.$eval(sel,e=>e.value);

@@ -275,7 +275,7 @@ await t.run(async()=>{
     ['trash:nNew',{id:'nNew',kind:'note',deletedAt:now-29*day,bookId:'zzgone',title:'A book deleted for good',hlId:'hy',text:'A recent note',quote:'A recent quote',color:'sky'}],
     ['trash:sOld',{id:'sOld',kind:'shelf',deletedAt:now-31*day,title:'History',shelf:{id:'history',name:'History'},at:2}] // The Quiet Engine's shelf
   ]);
-  await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('#shelf:not(.hidden),#reader:not(.hidden)');
+  await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('#shelf:not(.hidden),#reader:not(.hidden),#notebook:not(.hidden)');
   const old=['trash:hOld','trash:bOld','doc:zzold','state:zzold','trash:sOld'];
   k=await keysUntil(k=>!old.some(x=>k.includes(x)));
   ok('the purge deletes entries older than 30 days, with a book’s content, and shelves',!old.some(x=>k.includes(x)));

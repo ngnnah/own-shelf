@@ -1175,6 +1175,7 @@ $('#barTitle').onclick=()=>DOC&&openDetails(DOC.id);
 let blockIndex={},order={},secOf={},picIndex={}; // picIndex: the open book's picture blocks by id (order and secOf hold them too)
 async function openBook(id,opts){
   const fromShelf=onShelf(),nav=opts&&opts.nav;
+  if(nbShown()) history.replaceState(Object.assign({},history.state,{y:scrollY}),''); // the Notebook's scroll, for Back (applyRoute)
   if(fromShelf&&shelfOnly) shelfBack={id:shelfOnly,y:scrollY};
   $('#busy').classList.remove('hidden');
   const d=await DB.get('doc:'+id);
@@ -2715,13 +2716,38 @@ $('#linkPaste').onclick=()=>readClip().then(c=>{
 
 /* ================= notebook ================= */
 // Every highlight on the shelf, newest first. Read-only; the books are reloaded each time it opens.
-let NB={items:[],f:'all',run:0};
+let NB={items:[],f:'all',book:'',run:0};
 const nbCount=(n,w)=>`<b>${n}</b> ${w}${n===1?'':'s'}`;
-async function openNotebook(){
-  const run=++NB.run;show('notebook');window.scrollTo(0,0);
+// The Notebook's address: ?view=notebook, plus tab=words|commonplace (Highlights is the default and has none), filter=
+// (Highlights: note, bm or a colour key; Words: words, facts or sort), inbook=<book id> (Highlights and Words) and
+// topic=<tag key> (Commonplace). All is no param. Opening pushes it; changing a tab or filter replaces it, so Back
+// leaves the Notebook in one step. An unknown value falls back to All (nbRoute, openNotebook, openCommonplace).
+const NB_TAB_NAMES={hl:'',wd:'words',cp:'commonplace'};
+const nbShown=()=>!$('#notebook').classList.contains('hidden');
+function nbRoute(q){
+  const tab=Object.keys(NB_TAB_NAMES).find(k=>NB_TAB_NAMES[k]&&NB_TAB_NAMES[k]===q.get('tab'))||'hl',f=q.get('filter')||'';
+  return {tab,inbook:q.get('inbook')||'',topic:q.get('topic')||'',
+    f:tab==='hl'?(f==='note'||f==='bm'||BY_MEANING.includes(f)?f:'all'):tab==='wd'?(WD_CHIPS.some(c=>c[0]===f&&f!=='all')?f:'all'):'all'};
+}
+function nbUrl(r){
+  if(!r){const t=prefs.nbTab;r={tab:t,f:t==='hl'?NB.f:t==='wd'?WD.f:'all',inbook:t==='hl'?NB.book:t==='wd'?($('#wdBook').value||WD.want||''):'',topic:CP.topic};}
+  const q=new URLSearchParams({view:'notebook'});
+  if(NB_TAB_NAMES[r.tab]) q.set('tab',NB_TAB_NAMES[r.tab]);
+  if(r.f!=='all') q.set('filter',r.f);
+  if(r.inbook) q.set('inbook',r.inbook);
+  if(r.tab==='cp'&&r.topic) q.set('topic',r.topic);
+  return location.pathname+'?'+q;
+}
+function nbSync(){if(nbShown()) history.replaceState(history.state,'',nbUrl());}
+// o.route: open as the address says (a link, Back to it); o.nav 'none': the address already says so; o.y: the scroll to return to
+async function openNotebook(o={}){
+  const run=++NB.run,was=nbShown(),r=o.route?nbRoute(new URLSearchParams(location.search)):{tab:prefs.nbTab,f:'all',inbook:'',topic:''};
+  if(o.nav!=='none'&&!was) history.pushState({own:'notebook'},'',nbUrl(r)); // before anything redraws and syncs the address
+  show('notebook');window.scrollTo(0,0);
   SORT=sortReset(); // the Words tab's To sort waits for the books below
-  nbTab(prefs.nbTab,true);
-  NB.f='all';$('#nbQ').value='';$('#nbStats').innerHTML='';$('#nbCtrl').classList.add('hidden');
+  NB.f=r.tab==='hl'?r.f:'all';NB.book=r.tab==='hl'?r.inbook:'';
+  const tabP=nbTab(r.tab,true,r);
+  $('#nbQ').value='';$('#nbStats').innerHTML='';$('#nbCtrl').classList.add('hidden');
   $('#nbList').innerHTML='<div class="empty">Gathering your highlights…</div>';
   await bmCounts();if(run!==NB.run) return;
   const books=(await Promise.all(META.filter(hasMarks).map(async m=>{const [d,s]=await Promise.all([DB.get('doc:'+m.id),DB.get('state:'+m.id)]);return d&&s?{doc:d,hl:s.hl||[],bm:s.bm||[]}:null;}))).filter(Boolean);
@@ -2731,10 +2757,12 @@ async function openNotebook(){
     .sort((a,b)=>(b.at||0)-(a.at||0));
   const bk=[...new Map(NB.items.map(e=>[e.book,e.title]))].sort((a,b)=>a[1].localeCompare(b[1]));
   $('#nbBook').innerHTML='<option value="">All books</option>'+bk.map(([id,t])=>`<option value="${id}">${esc(t)}</option>`).join('');
+  $('#nbBook').value=NB.book;NB.book=$('#nbBook').value; // an unknown book is All books
   const nm=NB.items.filter(e=>e.bm).length,n=NB.items.length-nm;
   $('#nbStats').innerHTML=n||nm?`${nbCount(n,'highlight')} · ${nbCount(NB.items.filter(e=>e.note).length,'note')} · ${nbCount(bk.length,'book')}${nm?` · ${nbCount(nm,'bookmark')}`:''}`:'';
   $('#nbCtrl').classList.toggle('hidden',!NB.items.length);
-  renderNotebook();
+  renderNotebook();nbSync();
+  await tabP;if(run===NB.run&&o.y) window.scrollTo(0,o.y);
 }
 function renderNotebook(){
   if(!NB.items.length){$('#nbList').innerHTML='<div class="empty">No highlights yet.<br>Select any passage while reading and pick a color.</div>';return;}
@@ -2750,10 +2778,10 @@ function renderNotebook(){
     :prefs.hlGroup==='color'?groupedList(list,card):list.map(card).join('');
 }
 const nbOpen=c=>{if(c&&getSelection().isCollapsed) openBook(c.dataset.book,c.dataset.bmk?{pid:c.dataset.pid}:{hl:c.dataset.hl});};
-$('#nbBack').onclick=goShelf;
+$('#nbBack').onclick=()=>{if(history.state&&history.state.own==='notebook') history.back(); else goShelf();};
 $('#nbQ').oninput=renderNotebook;
-$('#nbBook').onchange=renderNotebook;
-$('#nbChips').onclick=e=>{const b=e.target.closest('[data-f]');if(!b)return;NB.f=b.dataset.f;renderNotebook();};
+$('#nbBook').onchange=()=>{NB.book=$('#nbBook').value;renderNotebook();nbSync();};
+$('#nbChips').onclick=e=>{const b=e.target.closest('[data-f]');if(!b)return;NB.f=b.dataset.f;renderNotebook();nbSync();};
 $('#nbGroup').onclick=e=>groupBy(e,renderNotebook);
 $('#nbExp').onclick=()=>{const b=$('#nbBook').value;if(b) openExport('pick',[b]);else openExport('shelf');}; // a book filter carries into the export as a pick
 $('#nbList').onclick=e=>nbOpen(e.target.closest('[data-hl],[data-bmk]'));
@@ -2761,7 +2789,7 @@ $('#nbList').onkeydown=e=>{if(e.key==='Enter') nbOpen(e.target.closest('[data-hl
 // Three tabs: Highlights (above), Words (see vocabulary) and Commonplace (see commonplace). The last one picked opens
 // next time; opening resets its filters.
 const NB_TABS={hl:'Hl',wd:'Wd',cp:'Cp'}; // tab → the suffix of its button, panel and stats line ids
-function nbTab(tab,opening){
+function nbTab(tab,opening,r){
   if(!NB_TABS[tab]) tab='hl';
   if(prefs.nbTab!==tab){prefs.nbTab=tab;savePrefs();}
   for(const [k,s] of Object.entries(NB_TABS)){
@@ -2769,9 +2797,10 @@ function nbTab(tab,opening){
     $('#nbTab'+s).setAttribute('aria-selected',on);$('#nbTab'+s).tabIndex=on?0:-1;$('#nbPanel'+s).classList.toggle('hidden',!on);
   }
   $('#nbStats').classList.toggle('hidden',tab!=='hl');$('#wdStats').classList.toggle('hidden',tab!=='wd');$('#cpStats').classList.toggle('hidden',tab!=='cp');
-  if(opening){$('#wdQ').value='';$('#wdBook').value='';WD.f='all';cpReset();}
-  if(tab==='wd') openWords(opening);
-  if(tab==='cp') openCommonplace();
+  if(opening){$('#wdQ').value='';$('#wdBook').value='';WD.f=r&&tab==='wd'?r.f:'all';WD.want=r&&tab==='wd'?r.inbook:'';cpReset();CP.topic=r&&tab==='cp'?r.topic:'';}
+  else nbSync();
+  if(tab==='wd') return openWords(opening);
+  if(tab==='cp') return openCommonplace();
 }
 $('#nbTabs').onclick=e=>{const b=e.target.closest('[data-tab]');if(b&&b.getAttribute('aria-selected')!=='true') nbTab(b.dataset.tab);};
 $('#nbTabs').onkeydown=e=>{
@@ -2812,13 +2841,14 @@ const ymd=(d=new Date())=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(
 const ymdHuman=s=>{const [y,m,d]=String(s||'').split('-').map(Number);return d?published(new Date(y,m-1,d)):'';};
 // the tab's state: its search, the chosen topic (a folded key, '' for all) and how many cards to draw
 const CP={q:'',topic:'',shown:100};
+function cpTopicOk(){if(CP.topic&&ENTRIES&&![...ENTRIES.values()].some(e=>tagsOf(e.text).some(t=>t.key===CP.topic))){CP.topic='';nbSync();}} // an address's topic nobody has falls back to All
 function cpReset(){CP.q='';CP.topic='';CP.shown=100;$('#cpQ').value='';cpStale=true;}
 // Shows what's in memory at once, then rereads the entries once per Notebook open.
 async function openCommonplace(){
-  if(ENTRIES&&entriesDb===DB) renderEntries();
+  if(ENTRIES&&entriesDb===DB){cpTopicOk();renderEntries();}
   else{$('#cpStats').innerHTML='';$('#cpList').innerHTML='<div class="empty">Gathering your entries…</div>';}
   const fresh=cpStale;cpStale=false;await loadEntries(fresh);
-  if(prefs.nbTab==='cp'&&!$('#notebook').classList.contains('hidden')) renderEntries();
+  if(prefs.nbTab==='cp'&&nbShown()){cpTopicOk();renderEntries();}
 }
 
 /* ---------- commonplace: the list (stats, months, cards, Show more) ---------- */
@@ -2954,10 +2984,10 @@ function renderCpChips(){
   $('#cpChips').innerHTML=tops.length?`<button class="chip" aria-pressed="${!CP.topic}" data-t="">All ${base.length}</button>`
     +tops.map(t=>`<button class="chip" aria-pressed="${CP.topic===t.key}" data-t="${esc(t.key)}">#${esc(t.label.replace(/^#/,''))} ${t.n}</button>`).join(''):'';
 }
-$('#cpChips').onclick=e=>{const b=e.target.closest('[data-t]');if(b) b.dataset.t?cpPick(b.dataset.t):(CP.topic='',CP.shown=100,renderEntries());};
+$('#cpChips').onclick=e=>{const b=e.target.closest('[data-t]');if(b) b.dataset.t?cpPick(b.dataset.t):(CP.topic='',CP.shown=100,renderEntries(),nbSync());};
 $('#cpQ').oninput=()=>{CP.q=$('#cpQ').value;CP.shown=100;renderEntries();};
 // Picks a topic by its folded key, or clears it when it's the one chosen (its chip, or a #tag tapped in a card).
-function cpPick(key){CP.topic=CP.topic===key?'':key;CP.shown=100;renderEntries();}
+function cpPick(key){CP.topic=CP.topic===key?'':key;CP.shown=100;renderEntries();nbSync();}
 /* ---------- end of topics and search ---------- */
 
 /* ---------- commonplace: the entry sheet ---------- */
@@ -3405,7 +3435,7 @@ $('#col').addEventListener('click',e=>{
 
 // The Notebook's Words tab: every word and fact card, newest first, with search, a book filter and Study. Chips pick
 // All, Words, Facts or To sort (coral highlights waiting to become words or fact cards, see below).
-let WD={run:0,f:'all'};
+let WD={run:0,f:'all',want:''}; // want: the book an address asks for, taken once the book list exists
 const wordBook=x=>(META.find(m=>m.id===x.bookId)||x).title||'';
 // Shows the cached words at once; fresh: reloads them too (other devices, a restored backup) and redraws only on a
 // change, and not while a meaning is being edited.
@@ -3426,9 +3456,10 @@ function renderWords(){
   const books=new Map(),add=(id,t)=>{if(!books.has(id)) books.set(id,t);};
   if(WD.f==='sort') (SORT.items||[]).forEach(it=>add(it.bookId,it.title));
   else all.forEach(w=>isFact(w)?add(w.bookId,wordBook(w)):(w.examples||[]).forEach(x=>add(x.bookId,wordBook(x))));
-  const sel=$('#wdBook'),cur=sel.value;
+  const sel=$('#wdBook'),cur=sel.value||WD.want||'';
   sel.innerHTML='<option value="">All books</option>'+[...books].sort((a,b)=>a[1].localeCompare(b[1])).map(([id,t])=>`<option value="${esc(id)}">${esc(t)}</option>`).join('');
   sel.value=books.has(cur)?cur:'';
+  if(WD.f!=='sort'||SORT.items) WD.want=''; // an address's book waits for To sort's books
   wdChips();listWords();
 }
 // The chips, To sort with how many highlights wait (within the search and book filter). The controls show once there
@@ -3554,10 +3585,10 @@ async function openAtHl(bookId,hlId,pid){
   requestAnimationFrame(()=>{const p=document.querySelector(`#col .hp[data-pid="${CSS.escape(pid)}"]`);if(p) p.scrollIntoView({block:'center'});});
 }
 $('#wdQ').oninput=()=>{wdChips();listWords();};
-$('#wdBook').onchange=()=>{wdChips();listWords();};
+$('#wdBook').onchange=()=>{WD.want='';wdChips();listWords();nbSync();};
 $('#wdStudy').onclick=()=>{if(typeof openStudy==='function') openStudy();};
 // leaving To sort ends its visit: what was sorted there can't be undone any more
-$('#wdChips').onclick=e=>{const b=e.target.closest('[data-f]');if(!b||b.dataset.f===WD.f) return;if(WD.f==='sort') SORT=sortReset(SORT.items);WD.f=b.dataset.f;renderWords();};
+$('#wdChips').onclick=e=>{const b=e.target.closest('[data-f]');if(!b||b.dataset.f===WD.f) return;if(WD.f==='sort') SORT=sortReset(SORT.items);WD.f=b.dataset.f;renderWords();nbSync();};
 $('#wdList').addEventListener('click',e=>{
   const sc=e.target.closest('.scard');if(sc){sortClick(e,sc);return;}
   const st=e.target.closest('[data-st]');if(st){if(st.dataset.st==='skipped'){SORT.skipped=!SORT.skipped;listSort();}else if(st.dataset.st==='rest') sortRest();return;}
@@ -4380,6 +4411,7 @@ $('#signOut').onclick=signOut;
 /* ================= deep links: ?add=, ?url=, ?text= (iOS Shortcut, Android share), ?study=1 ================= */
 function readDeepLink(){
   const raw=new URLSearchParams(location.search);const v=raw.get('add')||raw.get('url')||raw.get('text')||'';
+  if(!v.trim()&&!raw.has('study')&&raw.get('view')==='notebook'&&!raw.get('book')){incoming={route:true};return;} // ?view=notebook
   if(!v.trim()){if(raw.has('study'))incoming={study:true};else if(raw.get('book')||raw.get('shelf')||raw.get('view')==='anime')incoming={route:true};return;}
   const url=firstUrl(v);incoming=url?{url}:{text:v};
 }
@@ -4405,6 +4437,10 @@ async function applyRoute(){
     if(DOC){keepPos();await saveState(true);closeStateWatch();DOC=null;ST=null;HL=[];}
     await AN.route(q.get('show'));return; // the list, or one show's page (?show=<id>); on the list already, Back from a page leaves it as it is
   }
+  if(q.get('view')==='notebook'&&!b){ // ?view=notebook: the Notebook (a link, or Back to it from a book)
+    if(DOC){keepPos();await saveState(true);closeStateWatch();DOC=null;ST=null;HL=[];}
+    await openNotebook({route:true,nav:'none',y:history.state&&history.state.y});return;
+  }
   if(AN.isOpen()&&!b){shelfOnly=s&&shelves().some(x=>x.id===s)?s:null;await goShelf(true);return;} // Back from the Anime page
   if(b){
     if(DOC&&DOC.id===b) return;
@@ -4415,6 +4451,7 @@ async function applyRoute(){
     if(DOC) await goShelf(true); else if(onShelf()) renderShelf();
     return;
   }
+  if(nbShown()&&!b){shelfOnly=s&&shelves().some(x=>x.id===s)?s:null;await goShelf(true);return;} // Back from the Notebook
   if(s&&!shelves().some(x=>x.id===s)){toast("That shelf isn’t on your shelf");s=null;history.replaceState(null,'',location.pathname);}
   shelfOnly=s||null;
   if(DOC) await goShelf(true); else if(onShelf()) renderShelf();
