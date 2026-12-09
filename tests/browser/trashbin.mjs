@@ -312,6 +312,7 @@ await t.run(async()=>{
   const shelfOpen=async name=>{await page.waitForSelector('#shelfM:not(.hidden)',{timeout:3000}).catch(()=>{});return await vis('#shelfM')&&(await page.$eval('#shName',i=>i.value))===name;};
   const closeShelf=async()=>{await page.click('#shelfM [data-cancel]');await hidden('#shelfM');};
   ok('Grid: no menu for Unsorted (only shelves have tiles and ⋯)',(await page.$$('#shelfBody .g-more')).length===(await page.$$('#shelfBody .g-tile')).length&&!(await page.$('#shelfBody .g-more[data-shelf-edit=""]')));
+  await page.$eval('#shelfBody .g-tile[data-tile="adventure"]+.g-more',e=>e.scrollIntoView({block:'center'}));   // the shelf's fixed Trash button covers the bottom right, where a taller header can leave it
   await page.click('#shelfBody .g-tile[data-tile="adventure"]+.g-more');
   ok('Grid: a tile’s ⋯ opens its shelf’s dialog, still on the Grid',await shelfOpen('Adventure')&&await onGrid()&&await vis('#shDel')&&await vis('#shLink'));
   await page.$eval('#shName',i=>{i.value='';});await page.type('#shName','Adventures');await page.click('#shSave');await hidden('#shelfM');
