@@ -23,7 +23,7 @@ export const FAKE={
 const auths=new Map();export const getAuth=a=>{const k=a&&a.name||'[DEFAULT]';if(!auths.has(k)) auths.set(k,{currentUser:k==='[DEFAULT]'?user:null,name:k});return auths.get(k);};
 export const updateCurrentUser=async(a,u)=>{a.currentUser=u;localStorage.setItem('__pagesauth',u?u.uid:'');};export class GoogleAuthProvider{setCustomParameters(){}}
 export const getRedirectResult=()=>Promise.resolve(null);
-export const onAuthStateChanged=(a,cb)=>{setTimeout(()=>cb(user));return()=>{};};
+export const onAuthStateChanged=(a,cb)=>{setTimeout(()=>cb(localStorage.getItem('__signedout')?null:user));return()=>{};};   // __signedout: a visit that is not signed in (the sign-in screen, local mode)
 export const signInWithPopup=()=>new Promise(()=>{});export const signInWithRedirect=signInWithPopup;export const signOut=()=>Promise.resolve();`,
   firestore:`const LAT=Number(localStorage.getItem('__lat')||0),CLAT=Number(localStorage.getItem('__clat')||0),wait=ms=>ms?new Promise(r=>setTimeout(r,ms)):0;
 const load=k=>JSON.parse(localStorage.getItem(k)||'null');
@@ -104,6 +104,6 @@ export async function cloud(t,how,o={}){
     for(const [k,v] of [['__synth',o.synth],['__lat',o.lat],['__clat',o.clat]]) v?localStorage.setItem(k,v):localStorage.removeItem(k);
   },how,o);
   if(o.cpu) await p.emulateCPUThrottling(o.cpu);
-  await p.goto(t.base,{waitUntil:'networkidle0'});await p.waitForSelector('#shelf:not(.hidden)');
+  await p.goto(t.base,{waitUntil:'domcontentloaded'});await p.waitForSelector('#shelf:not(.hidden)',{timeout:30000});   // not networkidle0: the CDN fonts and scripts can keep it from going quiet
   return p;
 }

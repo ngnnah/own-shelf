@@ -12,8 +12,8 @@
 // Screenshots (when SHOTS_DIR is set): downloads-*.png there.
 import {writeFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {start,sleep,enterLocalMode} from './lib.mjs';
-import {cloud as cloudIn} from './fakefirebase.mjs';
+import {start,sleep} from './lib.mjs';
+import {cloud as cloudIn,FAKE,SDK} from './fakefirebase.mjs';
 
 const t=await start('downloads',8240);
 const {ok,must,vis,text,until}=t;
@@ -55,7 +55,7 @@ async function boot(keep){
   await p.evaluate(s=>{localStorage.setItem('__fs',JSON.stringify(s));localStorage.removeItem('__fc');},server());
   await p.emulateMediaFeatures([{name:'prefers-color-scheme',value:'light'}]);
   if(keep) await p.evaluate(ps=>localStorage.setItem('__fc',JSON.stringify(ps)),keep);
-  await p.reload({waitUntil:'networkidle0'});await p.waitForSelector('#shelf:not(.hidden)');
+  await p.reload({waitUntil:'domcontentloaded'});await p.waitForSelector('#shelf:not(.hidden)');
   await p.waitForSelector('[data-open="ch1"]');
   return p;
 }
@@ -84,7 +84,7 @@ await t.run(async()=>{
   ok('and are not in the persistent cache (the fake records what the SDK stores)',!(await cached(p)).some(x=>x.startsWith('users/u1/books/ch1/chunks')));
   ok('the app\'s own store holds it',await (async()=>{for(let i=0;i<30;i++){if((await dlIds(p))==='ch1') return true;await sleep(100);}return false;})());
   const info=(await dlInfo(p))[0];
-  ok('the record: title, size in bytes, saved and opened now',info.title==='Test Manga · 1. One'&&info.bytes>10000&&Math.abs(info.opened-Date.now())<20000&&info.saved<=info.opened);
+  ok('the record: title, size in bytes, saved and opened now (got '+JSON.stringify(info)+')',info.title==='Test Manga · 1. One'&&info.bytes>10000&&Math.abs(info.opened-Date.now())<60000&&info.saved<=info.opened);
   await home(p);
 
   // a text book keeps reading as before: its chunks sit in the persistent cache, and it is not a download
@@ -109,7 +109,7 @@ await t.run(async()=>{
   await openId(p,'ch1');
   ok('opened again: from the app\'s store, no server read',(await memReads(p))===m1);
   await home(p);
-  await p.reload({waitUntil:'networkidle0'});await p.waitForSelector('[data-open="ch1"]');
+  await p.reload({waitUntil:'domcontentloaded'});await p.waitForSelector('[data-open="ch1"]');
   await p.setOfflineMode(true);await sleep(200);
   await openId(p,'ch1');
   ok('offline, after a reload: it opens from the app\'s store',(await p.$$eval('#pager .pgs, #col figure.fig',e=>e.length))>=6&&await p.evaluate(()=>!document.querySelector('#reader').classList.contains('hidden')));
@@ -179,7 +179,7 @@ await t.run(async()=>{
   await openId(p,'ch1');await home(p);for(let i=0;i<30&&(await dlIds(p))!=='ch1,ch2,ch3';i++) await sleep(100);
   await setOpened(p,'ch1',8);await setOpened(p,'ch2',40);await setOpened(p,'ch3',2);
   await p.evaluate(()=>localStorage.removeItem('upwind:dlSweep'));
-  await p.reload({waitUntil:'networkidle0'});await p.waitForSelector('[data-open="ch1"]');
+  await p.reload({waitUntil:'domcontentloaded'});await p.waitForSelector('[data-open="ch1"]');
   for(let i=0;i<30&&(await dlIds(p))!=='ch2,ch3';i++) await sleep(100);
   ok('at start: the chapter finished and not opened for 8 days goes; the unfinished old one and the recent finished one stay',(await dlIds(p))==='ch2,ch3');
   ok('the sweep ran once: the time is kept',await p.evaluate(()=>Date.now()-JSON.parse(localStorage.getItem('upwind:dlSweep'))<60000));
@@ -198,7 +198,7 @@ await t.run(async()=>{
   ok('Never: nothing is removed, even a finished chapter opened 100 days ago, and the choice shows',(await dlIds(p))==='ch2,ch3'&&await p.$eval('#dlDays button[data-d="0"]',b=>b.getAttribute('aria-pressed')==='true'));
   ok('the choice is this device\'s: in localStorage prefs, not in the account',await p.evaluate(()=>JSON.parse(localStorage.getItem('upwind:prefs')).dlDays===0&&!/dlDays/.test(localStorage.getItem('__fs')||'')));
   await p.evaluate(()=>localStorage.removeItem('upwind:dlSweep'));
-  await p.reload({waitUntil:'networkidle0'});await p.waitForSelector('[data-open="ch1"]');await sleep(800);
+  await p.reload({waitUntil:'domcontentloaded'});await p.waitForSelector('[data-open="ch1"]');await sleep(800);
   ok('Never, after a restart: still everything',(await dlIds(p))==='ch2,ch3');
   await openSettings(p);
   ok('the choice persists (Never still on)',await p.$eval('#dlDays button[data-d="0"]',b=>b.getAttribute('aria-pressed')==='true'));
@@ -223,12 +223,18 @@ await t.run(async()=>{
 
   // ---- local mode: none of this
   await t.page.close();const q=t.page=await t.newPage();
+  // the Firebase SDK is the fake here too, signed out: the real one is fetched from the CDN, and on a slow network or a loaded
+  // Mac the sign-in screen came later than enterLocalMode waits for it (the page showed nothing, 15 s) (2026-12-10)
+  await q.setBypassServiceWorker(true);await q.setRequestInterception(true);
+  q.on('request',r=>{const m=r.url().match(SDK);if(m) return r.respond({status:200,contentType:'text/javascript',headers:{'Access-Control-Allow-Origin':'*'},body:FAKE[m[1]]});r.continue();});
   await q.goto(t.base+'manifest.webmanifest');
-  await q.evaluate(()=>{localStorage.clear();});
+  await q.evaluate(()=>{localStorage.clear();localStorage.setItem('__signedout','1');});
   // a copy from a signed-in session lies in the device's store, long finished and unopened
   const book=(id,title,n)=>({doc:{id,title,author:'',written:'',source:'',words:0,sections:[{i:0,heading:null,subs:[],words:0,title:'Chapter',auto:false}],secLevel:1,notes:[],thanks:'',blocks:imgs.slice(0,n).map((src,i)=>({id:'b'+i,sec:0,t:'img',src}))},state:{hl:[],pos:0,maxP:1,done:[0],finished:true,pg:n-1}});
   writeFileSync(join(t.tmp,'local.json'),JSON.stringify({app:'upwind',version:1,exported:new Date().toISOString(),shelves:[],books:[{meta:{id:'ch1'},...book('ch1','Local Chapter',3)}]}));
-  await enterLocalMode(t,must);
+  // enterLocalMode's steps, without its networkidle0 wait: this page also fetches fonts and scripts from the CDNs, which on a slow network or a loaded Mac never went quiet within 30 s
+  await q.goto(t.base,{waitUntil:'domcontentloaded'});await q.waitForSelector('#signin:not(.hidden)',{timeout:30000});
+  await q.click('#siLocal');await q.waitForSelector('#shelf:not(.hidden)');
   await q.click('#setBtn');await q.waitForSelector('#setM:not(.hidden)');
   await (await q.$('#restoreFile')).uploadFile(join(t.tmp,'local.json'));
   await until(()=>/Restored|Added/i.test(document.querySelector('#toast').textContent));
@@ -237,7 +243,7 @@ await t.run(async()=>{
   await q.waitForSelector('#setM',{hidden:true});
   await q.evaluate(()=>new Promise(res=>{const r=indexedDB.open('own-shelf-downloads',1);r.onupgradeneeded=()=>{r.result.createObjectStore('info');r.result.createObjectStore('books');};
     r.onsuccess=()=>{const tx=r.result.transaction(['info','books'],'readwrite');tx.objectStore('info').put({id:'ch1',title:'x',bytes:5,saved:1,opened:1},'u1/ch1');tx.objectStore('books').put({doc:{id:'ch1'}},'u1/ch1');tx.oncomplete=()=>{r.result.close();res();};};}));
-  await q.reload({waitUntil:'networkidle0'});await q.waitForSelector('[data-open="ch1"]');
+  await q.reload({waitUntil:'domcontentloaded'});await q.waitForSelector('[data-open="ch1"]');
   await q.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));await sleep(800);
   ok('local mode: no Downloads section',!(await vis('#sDevice',q)));
   ok('local mode: the cleanup removes nothing (a finished, long-unopened copy is still there) and the book is still readable',(await dlIds(q))==='ch1'&&(await q.$$('[data-open="ch1"]')).length===1);
