@@ -512,10 +512,12 @@ await t.run(async()=>{
     await t.shot(`add-${label}`);await page.keyboard.press('Escape');
     await openCard('Lantern Tide');
     ok(`${label}: show sheet fits`,!(await wide()));
+    ok(`${label}: the date rows fit, the clear × included`,await page.$$eval('#anPage .an-date',rs=>rs.length===2&&rs.every(r=>{const b=r.getBoundingClientRect();return [...r.children].filter(c=>c.offsetParent).every(c=>{const x=c.getBoundingClientRect();return x.right<=b.right+1&&x.left>=b.left-1&&x.right<=innerWidth;});})));
     if(label==='1280') ok('1280: the show page is a centred column under its header',await page.$eval('#anPage .an-col',e=>{const r=e.getBoundingClientRect();return r.width<=641&&r.width>400&&Math.abs(r.left-(innerWidth-r.right))<3;}));
     const sm=await small('#anPage button, #anPage input, #anPage .chip, #anPage a');
     ok(`${label}: 44 px targets in the sheet (${sm.join(',')})`,label==='1280'||sm.length===0);
     await t.shot(`sheet-${label}`);
+    await page.$eval('#anStarted',e=>e.scrollIntoView({block:'center'}));await t.shot(`dates-${label}`);
     await page.click('#anStrip .an-mi');await page.waitForSelector('#anViewL .mv');
     ok(`${label}: viewer fits, targets 44 px`,!(await wide())&&(await small('#anViewL button')).length===0);
     await t.shot(`viewer-${label}`);await page.keyboard.press('Escape');await page.keyboard.press('Escape');
