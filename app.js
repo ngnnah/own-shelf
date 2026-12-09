@@ -1462,6 +1462,7 @@ function pgBmSync(){
   const cz=$('#pgCorner');if(cz) cz.hidden=!pid; // the corner swipe works on a page, not the end page
   b.querySelector('path').setAttribute('fill',on?'currentColor':'none');
   const t=on?'Remove bookmark':'Bookmark this page';b.title=t;b.setAttribute('aria-label',t);
+  pgHlBtn();
 }
 function bmRefresh(){layoutBm();if($('#toc').classList.contains('open')) renderToc();if($('#drawer').classList.contains('open')) renderDrawer();}
 function bmAdd(at){
@@ -1771,6 +1772,7 @@ function pgRibbons(){
 // in the highlight's colour, a pencil badge when it has a note. Only a sign (pointer-events none in styles.css)
 const ICO_HLM='<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l-5 5v3h3l5-5M14 6l4 4M12.5 7.5l5-5 4 4-5 5z"/></svg>';
 function pgHlMarks(){
+  pgHlBtn();
   if(!PGON||!DOC) return;
   const by=new Map(HL.filter(h=>h.img).map(h=>[h.segs[0].pid,h]));
   $('#pager').querySelectorAll('.pgs[data-pid]').forEach(s=>{
@@ -1781,6 +1783,23 @@ function pgHlMarks(){
     else s.insertAdjacentHTML('beforeend',`<span class="${cls}" role="img" aria-label="${lbl}">${ICO_HLM}</span>`);
   });
 }
+// Page view's highlighter button in the bar, beside the ribbon: opens the picture toolbar (colours, Note or Edit note, Remove) for the
+// page on screen, the one a tap on a picture opens in Scroll. Tinted with the highlight's colour when the page has one; off on the end page
+function pgHlBtn(){
+  const b=$('#bPgHl');if(!b) return;
+  b.classList.toggle('hidden',!PGON);if(!PGON||!DOC) return;
+  const pid=PGI<DOC.blocks.length?pgPid(PGI):null,h=pid&&picHl(pid);
+  b.disabled=!pid;b.setAttribute('aria-pressed',!!h);b.style.background=h?`var(--${h.color}S)`:'';
+  const t=h?(h.note?'Edit highlight and note':'Edit highlight'):'Highlight this page';b.title=t;b.setAttribute('aria-label',t);
+}
+let pgHlWas=false; // the toolbar was open for this page when the press began: the tap then closes it
+$('#bPgHl').addEventListener('mousedown',()=>{const pid=PGI<DOC.blocks.length?pgPid(PGI):null;pgHlWas=!tool.classList.contains('hidden')&&!!pid&&picPid===pid;});
+$('#bPgHl').onclick=()=>{
+  if(!PGON||!DOC||PGI>=DOC.blocks.length) return;
+  if(pgHlWas){pgHlWas=false;return;}
+  const pid=pgPid(PGI);if(!picIndex[pid]) return;
+  getSelection().removeAllRanges();showTool($('#bPgHl').getBoundingClientRect(),picHl(pid)||null,pid);
+};
 // Swipe down from the top right corner of a page: its bookmark toggles (Nhat: "similar to kindle app"). The zone is #pgCorner
 // (30% of the width, 110 px tall, under the safe-area inset, where an iPhone's own swipe opens Control Center). touch-action
 // pan-x lets a sideways drag there still turn the page while a vertical one reaches these handlers. The ribbon follows the finger
@@ -1833,6 +1852,7 @@ function pgSeen(user){ // the page shown counts: the place, the progress, the la
   $('#barTitle small').textContent=lbl;const pn=$('#pmNum');if(pn) pn.textContent=`${Math.min(PGI+1,N)} / ${N}`; // the end page reads as the last page (Nhat)
   const sl=$('#pmSlide input');if(sl){sl.value=Math.min(PGI+1,N);pgSlFill(sl);} // the slider follows a swipe
   pgBmSync();
+  if(picPid&&PGI<N&&picPid!==pgPid(PGI)) hideTool(); // the toolbar was for the page left behind
   if(user) saveState();
 }
 function pgBars(on){document.body.classList.toggle('pgbars',on);}

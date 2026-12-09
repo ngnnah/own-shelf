@@ -389,6 +389,66 @@ await t.run(async()=>{
     await page.keyboard.press('ArrowRight');await at('1 / 2');await bars();await tapEl('#bPgBm');
     await until(()=>document.querySelector('#bPgBm').getAttribute('aria-pressed')==='false');
     ok(`${pg}: removed again, none left in the state`,(await bmCount())===0);
+    // ---- the bar's highlighter button in Page view: the picture toolbar for the page on screen (colours, Note, Remove)
+    {
+      const hlBtn=()=>page.$eval('#bPgHl',b=>({hidden:getComputedStyle(b).display==='none',on:b.getAttribute('aria-pressed')==='true',label:b.getAttribute('aria-label'),dis:b.disabled,h:b.getBoundingClientRect().height,w:b.getBoundingClientRect().width,bg:b.style.background}));
+      const toolOpen=()=>page.$eval('#tool',e=>!e.classList.contains('hidden'));
+      const hls=async()=>((await stateOf(page,'c3'))||{}).hl||[];
+      const markOf=()=>page.$eval('#pager .pgs[data-i="0"] .pghl',e=>e.className).catch(()=>null);
+      let hb=await hlBtn();
+      ok(`${pg}: the highlighter button shows in page view, unpressed, as big as the bar's other buttons, "Highlight this page"`,!hb.hidden&&!hb.on&&hb.label==='Highlight this page'&&hb.h>=33&&hb.w>=28&&!hb.dis&&await page.evaluate(()=>{const a=document.getElementById('bPgHl').getBoundingClientRect(),b=document.getElementById('bPgBm').getBoundingClientRect();return Math.abs(a.width-b.width)<1&&Math.abs(a.height-b.height)<1;}));
+      await bars();await tapEl('#bPgHl');
+      await until(()=>!document.querySelector('#tool').classList.contains('hidden'));
+      ok(`${pg}: a tap opens the picture toolbar: colours, Note, the ribbon; no Remove, no Word`,await page.$eval('#tool',e=>e.querySelectorAll('.sw').length>=4&&!!e.querySelector('[data-a="note"]')&&!!e.querySelector('[data-a="bm"]')&&!e.querySelector('[data-a="del"]')&&!e.querySelector('[data-a="word"]')));
+      ok(`${pg}: the toolbar sits inside the screen`,await page.$eval('#tool',e=>{const r=e.getBoundingClientRect();return r.left>=-.5&&r.right<=innerWidth+.5&&r.top>=0&&r.bottom<=innerHeight+.5;}));
+      if(w===390) await shot('pghl-tool-390-light');
+      await tapEl('#bPgHl');
+      await until(()=>document.querySelector('#tool').classList.contains('hidden'));
+      ok(`${pg}: a second tap on the button closes it`,!(await toolOpen())&&(await hls()).length===0);
+      await tapEl('#bPgHl');await until(()=>!document.querySelector('#tool').classList.contains('hidden'));
+      await page.click('#tool .sw[data-c="sky"]');
+      await until(()=>document.querySelector('#bPgHl').getAttribute('aria-pressed')==='true'&&!!document.querySelector('#pager .pgs[data-i="0"] .pghl'));
+      let hl=await hls();
+      ok(`${pg}: a colour makes a picture highlight on page 1 (img, one seg, no note), the toolbar closes, the mark and the button show it at once`,hl.length===1&&hl[0].img===true&&hl[0].color==='sky'&&hl[0].segs.length===1&&hl[0].segs[0].pid==='b0'&&!hl[0].note&&!(await toolOpen())&&(await markOf()).includes('c-sky')&&(await hlBtn()).bg!==''&&(await hlBtn()).label==='Edit highlight');
+      if(w===390){await sleep(300);await shot('pghl-bar-on-390-light');}
+      await bars();await tapEl('#bPgHl');await until(()=>!document.querySelector('#tool').classList.contains('hidden'));
+      ok(`${pg}: on a highlighted page the toolbar marks its colour and offers Remove`,await page.$eval('#tool',e=>!!e.querySelector('.sw.on[data-c="sky"]')&&!!e.querySelector('[data-a="del"]')));
+      await page.click('#tool .sw[data-c="coral"]');
+      await until(()=>document.querySelector('#pager .pgs[data-i="0"] .pghl.c-coral'));
+      hl=await hls();
+      ok(`${pg}: another colour recolours it (still one highlight) and the mark follows`,hl.length===1&&hl[0].color==='coral');
+      await bars();await tapEl('#bPgHl');await until(()=>!document.querySelector('#tool').classList.contains('hidden'));
+      await page.click('#tool [data-a="note"]');await page.waitForSelector('#noteBox:not(.hidden)');
+      await page.type('#noteTa','Seen from the bar.');await page.click('#noteSave');
+      await until(()=>document.querySelector('#pager .pgs[data-i="0"] .pghl.noted'));
+      hl=await hls();
+      ok(`${pg}: Note writes the page highlight's note, and the mark shows the note badge`,hl.length===1&&hl[0].note==='Seen from the bar.'&&(await hlBtn()).label==='Edit highlight and note');
+      await t.openDrawer('#bHl','#drawer');
+      ok(`${pg}: the Highlights drawer lists it with its note`,await page.$$eval('#drList .hcard',c=>c.some(x=>x.textContent.includes('Seen from the bar.'))));
+      await t.closeDrawer();
+      // a turn of the page closes an open toolbar, and a side tap still turns pages
+      await bars();await tapEl('#bPgHl');await until(()=>!document.querySelector('#tool').classList.contains('hidden'));
+      await page.keyboard.press('ArrowLeft');await at('2 / 2');
+      await until(()=>document.querySelector('#tool').classList.contains('hidden'));
+      ok(`${pg}: turning the page closes the toolbar; page 2 has no highlight, its button is unpressed`,!(await hlBtn()).on&&(await hls()).length===1);
+      await page.keyboard.press('ArrowRight');await at('1 / 2');
+      await tapAt(.1);await until(()=>document.querySelector('#barTitle small').textContent==='2 / 2');
+      ok(`${pg}: a tap on the page's side still turns it`,true);
+      await page.keyboard.press('ArrowRight');await at('1 / 2');
+      // the end page has no page to mark
+      await page.keyboard.press('ArrowLeft');await at('2 / 2');await page.keyboard.press('ArrowLeft');await until(()=>document.querySelector('#barTitle small').textContent==='2 pages');
+      ok(`${pg}: on the end page the highlighter button is disabled`,(await hlBtn()).dis);
+      await page.keyboard.press('ArrowRight');await at('2 / 2');await page.keyboard.press('ArrowRight');await at('1 / 2');
+      // Remove from the toolbar takes the mark off at once
+      await bars();await tapEl('#bPgHl');await until(()=>!document.querySelector('#tool').classList.contains('hidden'));
+      await page.click('#tool [data-a="del"]');
+      await until(()=>!document.querySelector('#pager .pgs[data-i="0"] .pghl'));
+      ok(`${pg}: Remove deletes the highlight, the mark goes at once and the button is unpressed`,(await hls()).length===0&&!(await hlBtn()).on);
+      await toastBtn();await until(()=>!!document.querySelector('#pager .pgs[data-i="0"] .pghl'));
+      await bars();await tapEl('#bPgHl');await until(()=>!document.querySelector('#tool').classList.contains('hidden'));
+      await page.click('#tool [data-a="del"]');await until(()=>!document.querySelector('#pager .pgs[data-i="0"] .pghl'));
+      ok(`${pg}: Undo brings it back, and it can be removed again (left clean for the next width)`,(await hls()).length===0);
+    }
   }
   ok('a text book never shows it',await (async()=>{await bars();await page.click('#bHome');await page.waitForSelector('#shelf:not(.hidden)');await openBook('Pictures at Sea');return (await page.$eval('#bPgBm',b=>getComputedStyle(b).display))==='none';})());
 
