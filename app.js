@@ -2428,7 +2428,7 @@ $('#expDl').onclick=()=>{
 };
 $('#nbBtn').onclick=()=>openNotebook();
 // The Anime page (anime.js): its own view, address ?view=anime, and a show's own page at ?view=anime&show=<id>. The shelf's TV button pushes it; Shelf (or Back) returns.
-AN.init({db:()=>DB,toast,movedToTrash,toTrash,shrinkImage,STAR,show,goShelf,fetchPage:helperPage,back:()=>{if(history.state&&history.state.own==='anime') history.back(); else goShelf();}});
+AN.init({ls,db:()=>DB,toast,movedToTrash,toTrash,shrinkImage,STAR,show,goShelf,fetchPage:helperPage,back:()=>{if(history.state&&history.state.own==='anime') history.back(); else goShelf();}});
 $('#anBtn').onclick=()=>{AN.open();};
 $('#expBook').onclick=()=>openExport('book');
 
