@@ -21,7 +21,7 @@ const prefs=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('upwind:prefs'
 const scene=()=>page.evaluate(()=>document.documentElement.dataset.scene||'');
 const settle=()=>page.evaluate(()=>document.fonts.ready.then(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))));
 const home=async()=>{if(!(await t.vis('#shelf'))){await page.click('#bHome');await page.waitForSelector('#shelf:not(.hidden)');}};
-const reload=async()=>{await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('#shelf:not(.hidden),#reader:not(.hidden)');await home();await settle();};
+const reload=async()=>{await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('#shelf:not(.hidden),#reader:not(.hidden),#notebook:not(.hidden)');await home();await settle();};
 const view=async(w,h)=>{await page.setViewport({width:w,height:h,deviceScaleFactor:1,hasTouch:w<600,isMobile:w<600});await settle();};
 const scheme=s=>page.emulateMediaFeatures([{name:'prefers-color-scheme',value:s}]);
 async function pick(label){

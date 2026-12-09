@@ -2,7 +2,7 @@
 //   smoke.mjs       sign-in screen, local mode, rich paste, nested lists, highlights (in a block, across list
 //                   items, in a footnote), Markdown upload, export in md/html/txt, reload, settings,
 //                   backup and restore, ?add= deep link, service worker and offline reload
-//   notebook.mjs    the Notebook: every highlight across books, chips, search, book filter, export, open at a highlight
+//   notebook.mjs    the Notebook: every highlight across books, chips, search, book filter, export, open at a highlight; its own address (?view=notebook&tab=&filter=&inbook=&topic=), reload and Back
 //   search.mjs      search inside a book: accent folding, counts, the 200 cap, marking the match, Enter, Escape
 //   notefilter.mjs  the "With note" chip in the highlights drawer
 //   join.mjs        overlapping or touching highlights join into one, as on a Kindle: at either end, bridging two,

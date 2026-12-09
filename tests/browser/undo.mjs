@@ -247,7 +247,7 @@ await t.run(async()=>{
   // 14. screenshots: in the reader with the toolbar docked (a touch screen), and on the shelf
   for(const [width,height,size] of [[390,844,'phone'],[1280,900,'desktop']]){
     await page.setViewport({width,height,deviceScaleFactor:2,hasTouch:true,isMobile:size==='phone'});
-    await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('#shelf:not(.hidden),#reader:not(.hidden)');
+    await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('#shelf:not(.hidden),#reader:not(.hidden),#notebook:not(.hidden)');
     for(const theme of ['light','dark']){
       await page.emulateMediaFeatures([{name:'prefers-color-scheme',value:theme}]);
       await openBook('Undo Notes');

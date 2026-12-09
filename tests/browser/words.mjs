@@ -226,7 +226,7 @@ await t.run(async()=>{
   await page.keyboard.press('Enter');
   w=await stored('tide',w=>w.def.startsWith('When'));
   ok('a meaning edited in the list is saved (Enter)',(await toast())==='Meaning saved'&&w.def==='When the sea comes in and goes out'&&w.defSource===''&&(await text(cardOf('tide')+' .w-src'))==='');
-  await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('#shelf:not(.hidden),#reader:not(.hidden)');
+  await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('#shelf:not(.hidden),#reader:not(.hidden),#notebook:not(.hidden)');
   await openWordsTab();await until(()=>document.querySelectorAll('#wdList .wcard').length===7);
   ok('after a reload: the Words tab reopens, with the edited meaning',await page.$eval('#nbTabWd',e=>e.getAttribute('aria-selected'))==='true'&&(await text(cardOf('tide')+' .w-def'))==='When the sea comes in and goes out');
 

@@ -194,7 +194,7 @@ await t.run(async()=>{
   ok('restoring the backup brings the picture highlight back',(await figCls(1)).includes('c-amber')&&(await figCls(1)).includes('noted')&&(await text('#hlCount'))==='3');
 
   // reload keeps it (the app reopens the book being read, else the shelf does); search still works around the picture
-  const reloadTo=async()=>{await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('#shelf:not(.hidden),#reader:not(.hidden)',{timeout:10000});if(await vis('#shelf')) await openIt(); else await t.reader();};
+  const reloadTo=async()=>{await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('#shelf:not(.hidden),#reader:not(.hidden),#notebook:not(.hidden)',{timeout:10000});if(await vis('#shelf')) await openIt(); else await t.reader();};
   await reloadTo();
   ok('after a reload the picture is still highlighted',(await figCls(1)).includes('c-amber')&&(await figCls(1)).includes('noted'));
   await t.openDrawer('#bFind','#find');await page.type('#findQ','harbour');await sleep(400);

@@ -284,7 +284,7 @@ await t.run(async()=>{
   ok('every text field and menu is at least 16 px on a touch screen',!small.length);if(small.length)console.log('     under 16 px: '+small.join(', '));
 
   // 320 px: the shelf and the reader
-  await phone(320);await page.goto(t.base,{waitUntil:'networkidle0'});await page.waitForSelector('#shelf:not(.hidden),#reader:not(.hidden)');
+  await phone(320);await page.goto(t.base,{waitUntil:'networkidle0'});await page.waitForSelector('#shelf:not(.hidden),#reader:not(.hidden),#notebook:not(.hidden)');
   await shelf();
   await dialogs(false);
   await clk('#nbBtn');await shown('#notebook');await clk('#nbTabWd');await until(()=>document.querySelectorAll('#wdList .wcard').length>0);

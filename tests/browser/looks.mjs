@@ -25,9 +25,9 @@ const tok=(name,p=page)=>p.evaluate(n=>getComputedStyle(document.documentElement
 const fontLinks=(p=page)=>p.$$eval('link[rel=stylesheet]',ls=>ls.map(l=>l.href).filter(h=>h.includes('fonts.googleapis.com')).join(' '));
 const textures=(p=page)=>p.evaluate(()=>[...new Set(performance.getEntriesByType('resource').map(e=>e.name).filter(n=>n.includes('/textures/')).map(n=>n.split('/textures/')[1]))].sort());
 const settle=(p=page)=>p.evaluate(()=>document.fonts.ready.then(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))));
-const home=async()=>{if(!(await t.vis('#shelf'))){await page.click('#bHome');await page.waitForSelector('#shelf:not(.hidden)');}};
+const home=async()=>{if(await t.vis('#notebook')){await page.click('#nbBack');await page.waitForSelector('#shelf:not(.hidden)');}if(!(await t.vis('#shelf'))){await page.click('#bHome');await page.waitForSelector('#shelf:not(.hidden)');}};
 // reload; the app may reopen the book that was open, so go back to the shelf
-const reload=async()=>{await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('#shelf:not(.hidden),#reader:not(.hidden)');await home();await settle();};
+const reload=async()=>{await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('#shelf:not(.hidden),#reader:not(.hidden),#notebook:not(.hidden)');await home();await settle();};
 const scheme=s=>page.emulateMediaFeatures([{name:'prefers-color-scheme',value:s}]);
 async function pick(v){
   await page.click('#setBtn');await page.waitForSelector('#setM:not(.hidden)');
