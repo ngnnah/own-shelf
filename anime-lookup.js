@@ -49,6 +49,7 @@ export function fromJikan(item) {
     synopsis: plain(it.synopsis),
     poster: it.images?.webp?.large_image_url || it.images?.jpg?.large_image_url || '',
     url: it.url || (mal ? `https://myanimelist.net/anime/${mal}` : ''),
+    malScore: Number.isFinite(it.score) && it.score > 0 ? it.score : null,
   };
 }
 
@@ -127,6 +128,41 @@ export async function searchAnime(query, { fetch: fetchFn = globalThis.fetch, ti
     errors.push('anilist: no results');
   } catch (e) { errors.push(`anilist: ${e?.message || e}`); }
   return { source: null, results: [], error: errors.join('; ') };
+}
+
+// ---- MyAnimeList's score ----
+
+// The score on a show's MyAnimeList page (its "ratingValue"), or null when the page has none (not yet aired, too few votes).
+export function scoreFromMalPage(html) {
+  const m = /itemprop="ratingValue"[^>]*>\s*(\d{1,2}(?:\.\d+)?)\s*</.exec(String(html || ''));
+  const n = m ? Number(m[1]) : NaN;
+  return n > 0 && n <= 10 ? n : null;
+}
+
+// MyAnimeList's score for the show with MAL id `mal`: Jikan first (skipped while it's down, as for searches), else the
+// show's MAL page through fetchPage (url → its HTML, or null when there's no way to fetch it: the link-import helper
+// needs sign-in). -> {score} when one answered (score null if MAL has none yet), {score: null, error} when none did.
+export async function malScore(mal, { fetch: fetchFn = globalThis.fetch, fetchPage, timeoutMs = LOOKUP_TIMEOUT_MS } = {}) {
+  if (!Number.isFinite(mal)) return { score: null, error: 'no MAL id' };
+  const errors = [];
+  if (Date.now() < jikanDownUntil) errors.push('jikan: skipped, it was down a moment ago');
+  else if (typeof fetchFn !== 'function') errors.push('jikan: no fetch');
+  else try {
+    const j = await timedFetch(fetchFn, `${JIKAN}/${mal}`, { headers: { Accept: 'application/json' } }, timeoutMs);
+    const s = j?.data?.score;
+    return { score: Number.isFinite(s) && s > 0 ? s : null, source: 'jikan' };
+  } catch (e) {
+    errors.push(`jikan: ${e?.message || e}`);
+    if (jikanDown(String(e?.message || e))) jikanDownUntil = Date.now() + JIKAN_DOWN_MS;
+  }
+  if (typeof fetchPage === 'function') {
+    try {
+      const html = await fetchPage(`https://myanimelist.net/anime/${mal}`);
+      if (typeof html === 'string') return { score: scoreFromMalPage(html), source: 'page' };
+      errors.push('page: no way to fetch it');
+    } catch (e) { errors.push(`page: ${e?.message || e}`); }
+  }
+  return { score: null, error: errors.join('; ') };
 }
 
 // ---- matching ----

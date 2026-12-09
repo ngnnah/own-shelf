@@ -1,5 +1,5 @@
 import {ok,done} from './test-util.mjs';
-import {statusOf,dayCount,dateShort,dateLong,sinceLabel,epsText,metaLine,statsLine,groupFinished,matches,chipCounts,passes,wallOf,fromShow,withDetails,hasDetails,isYmd,ymd,isLink,linkHref,placeName} from './anime-core.js';
+import {statusOf,dayCount,dateShort,dateLong,sinceLabel,epsText,metaLine,statsLine,groupFinished,matches,chipCounts,passes,wallOf,fromShow,withDetails,hasDetails,isYmd,ymd,isLink,linkHref,placeName,malText,scoreDue,SCORE_AGE_MS} from './anime-core.js';
 import {PHRASE_GROUPS,PHRASES} from './anime-phrases.js';
 
 ok('status: nothing → To watch; Started → Watching; Finished → Finished; Dropped overrides',statusOf({})==='towatch'&&statusOf({started:'2026-11-02'})==='watching'&&statusOf({started:'2026-11-02',finished:'2026-12-01'})==='finished'&&statusOf({finished:'2026-12-01'})==='finished'&&statusOf({started:'2026-11-02',dropped:true})==='dropped'&&statusOf({finished:'2026-12-01',dropped:true})==='dropped');
@@ -34,4 +34,19 @@ ok('placeName: a link is its host without www., other text stays',placeName('htt
 const L2=[{source:'https://www.crunchyroll.com/a'},{source:'https://crunchyroll.com/b'},{source:'Crunchyroll'},{source:'www.hulu.com/x'}];
 ok('chips group links by host; a chip filters by host',chipCounts(L2).places.map(p=>p.join(':')).join()==='crunchyroll.com:2,Crunchyroll:1,hulu.com:1'&&passes(L2[0],'place:crunchyroll.com')&&passes(L2[1],'place:crunchyroll.com')&&!passes(L2[2],'place:crunchyroll.com')&&passes(L2[2],'place:Crunchyroll'));
 ok('metaLine shows a link as its host',metaLine({source:'https://www.crunchyroll.com/a/b',type:'TV',eps:12})==='crunchyroll.com · 12 eps');
+// MyAnimeList's score: kept from a lookup with when it was read, shown with two decimals, asked again after a week
+{
+  const n=fromShow({title:'X',mal:5,malScore:8.1},1000);
+  ok('fromShow keeps malScore with malScoreAt',n.malScore===8.1&&n.malScoreAt===1000);
+  ok('fromShow without a score has neither',!('malScore' in fromShow({title:'X',mal:5},1000))&&!('malScoreAt' in fromShow({title:'X'},1000)));
+  const w=withDetails({id:'a',title:'X',score:4,malScore:7,malScoreAt:1},{mal:5,malScore:8.25},2000);
+  ok('withDetails takes the new score and its time, Nhat\'s own score stays',w.malScore===8.25&&w.malScoreAt===2000&&w.score===4);
+  ok('withDetails without a score keeps the old one',withDetails({id:'a',malScore:7,malScoreAt:1},{mal:5},2000).malScoreAt===1);
+  ok('malText: two decimals, blank without',malText({malScore:9.2})==='9.20'&&malText({malScore:8.734})==='8.73'&&malText({malScore:null})===''&&malText({})==='');
+  const now=10*SCORE_AGE_MS;
+  ok('scoreDue: a MAL id with no score yet',scoreDue({mal:1},now)&&scoreDue({mal:1,malScore:null},now));
+  ok('scoreDue: not within a week, yes after',!scoreDue({mal:1,malScoreAt:now-1000},now)&&scoreDue({mal:1,malScoreAt:now-SCORE_AGE_MS-1},now));
+  ok('scoreDue: a checked show with no MAL score yet waits a week too',!scoreDue({mal:1,malScore:null,malScoreAt:now-5},now));
+  ok('scoreDue: none without a MAL id',!scoreDue({anilist:3},now)&&!scoreDue({},now));
+}
 done();

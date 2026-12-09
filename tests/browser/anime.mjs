@@ -31,10 +31,12 @@ const L=()=>window.__LK;
 const hit=(q,s)=>s.title.toLowerCase().includes(q.toLowerCase())||q.toLowerCase().includes(s.title.toLowerCase());
 export async function searchAnime(q){const l=L();l.calls.push(['search',q,Date.now()]);if(l.fail) return {source:null,results:[],error:'network'};await new Promise(r=>setTimeout(r,l.delay||0));return {source:'mal',results:l.shows.filter(s=>hit(q,s))};}
 export async function bestMatch(t){const l=L();l.calls.push(['best',t,Date.now()]);if(l.fail) return {show:null,source:null,score:0,error:'network'};const s=l.shows.find(s=>hit(t,s));return {show:s||null,source:s?s.source:null,score:s?.9:0};}
-export const titleScore=()=>1;`;
+export const titleScore=()=>1;
+export async function malScore(id){const s=(window.__LKscores||{})[id];window.__LK.calls.push(['score',id]);return s===undefined?{score:null,error:'not in this test'}:{score:s,source:'jikan'};}`;
 const REAL={on:false,calls:[]};   // the real anime-lookup.js with its two sites answered by this test
 page.on('request',r=>{
   const u=new URL(r.url());
+  if(u.hostname==='api.jikan.moe'&&/^\/v4\/anime\/\d+$/.test(u.pathname)) return r.respond({status:404,contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},body:'{}'});   // a score by MAL id: none here (see the score section)
   if(u.hostname==='api.jikan.moe'){REAL.calls.push(r.url());return r.respond({status:200,contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},body:JSON.stringify({data:[{mal_id:777,url:'https://myanimelist.net/anime/777',title:'Real Lantern',title_english:'',title_japanese:'',type:'TV',episodes:9,aired:{from:'2020-01-05T00:00:00+00:00'},year:2020,synopsis:'From the real module.',images:{jpg:{large_image_url:'https://cdn.example.test/r.jpg'}}}]})});}
   if(u.hostname==='graphql.anilist.co'){REAL.calls.push(r.url());return r.respond({status:500,contentType:'application/json',body:'{}'});}
   if(u.pathname.endsWith('/anime-lookup.js')&&!REAL.on) return r.respond({status:200,contentType:'text/javascript',body:STUB});
@@ -437,6 +439,34 @@ await t.run(async()=>{
   await until(()=>document.querySelector('#anAddNote').textContent.includes('offline'));
   ok('offline: says so and offers the title',(await text('#anAddNote')).includes('offline')&&(await text('#anJust')).includes('just its title'));
   await page.keyboard.press('Escape');await page.setOfflineMode(false);
+
+  /* ---------- MyAnimeList's score after the title ---------- */
+  {
+    const now=Date.now(),wk=7*864e5;
+    const long='The Very Long and Winding Story of the Lighthouse Keeper Who Counted Every Wave Until the Sea Answered';
+    await idb('put','anime:mal1',{id:'mal1',mal:4242,title:long,tags:[],moments:[],added:now,up:now});
+    await idb('put','anime:mal2',{id:'mal2',mal:4243,title:'Fresh Score',malScore:6.5,malScoreAt:now-1000,tags:[],moments:[],added:now,up:now});
+    await idb('put','anime:mal3',{id:'mal3',mal:4244,title:'Old Score',malScore:5,malScoreAt:now-wk-1000,tags:[],moments:[],added:now,up:5});
+    await page.evaluateOnNewDocument(()=>{window.__LKscores={4242:8.4,4243:9.9,4244:7.25};});
+    await page.goto(t.base+'?view=anime',{waitUntil:'networkidle0'});await page.waitForSelector('#anime:not(.hidden)');
+    const badge=id=>page.$eval(`.an-card[data-id="${id}"] .an-mal`,e=>e.textContent).catch(()=>null);
+    ok('a missing score is filled in while the view is open and shows after the title: MAL 8.40',await poll(async()=>(await badge('mal1'))==='MAL 8.40'));
+    const r1=await rec('mal1');
+    ok('…and is kept with when it was read',r1.malScore===8.4&&r1.malScoreAt>=now);
+    ok('a score read this week is not asked again',(await badge('mal2'))==='MAL 6.50'&&!(await page.evaluate(()=>window.__LK.calls.some(c=>c[0]==='score'&&c[1]===4243))));
+    ok('a week-old one is read again, and the write leaves `up` alone',await poll(async()=>(await badge('mal3'))==='MAL 7.25')&&(await rec('mal3')).up===5);
+    ok('the long title shows whole on its card, the score after it',await page.$eval('.an-card[data-id="mal1"] .an-name',n=>n.firstChild.textContent.length>90&&n.scrollHeight<=n.clientHeight+1&&getComputedStyle(n).webkitLineClamp==='none'));
+    ok('a show without a MAL id is not asked',!(await page.evaluate(()=>window.__LK.calls.some(c=>c[0]==='score'&&!c[1]))));
+    const vp=page.viewport();await page.setViewport({width:390,height:844,deviceScaleFactor:2});
+    await page.$eval('.an-card[data-id="mal1"]',e=>e.scrollIntoView({block:'center'}));await sleep(200);
+    await page.screenshot({path:join(shots,'anime-mal-card-390.png')});
+    await page.evaluate(()=>document.querySelector('.an-card[data-id="mal1"]').click());await sheetOpen();
+    ok('its page shows the score after the title too',(await page.$eval('#anPage .an-show h3 .an-mal',e=>e.textContent))==='MAL 8.40');
+    await page.screenshot({path:join(shots,'anime-mal-page-390.png')});
+    await page.keyboard.press('Escape');await until(()=>!document.querySelector('#anPage'));
+    for(const id of ['mal1','mal2','mal3']) await idb('del','anime:'+id);
+    await page.setViewport(vp);
+  }
 
   /* ---------- the real lookup module, its sites answered here ---------- */
   REAL.on=true;

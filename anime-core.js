@@ -1,7 +1,8 @@
 // The anime list's logic with no page in it: what status a show has, the stats line, the sections, search, the card's
 // lines. A show is one record `anime:<id>` (see HANDOFF "Anime"): {id, mal, anilist, title, titleEn, titleJa, type, eps,
-// aired, year, synopsis, poster, url, source (the place watched), started, finished (YYYY-MM-DD, Nhat's own dates),
-// dropped, score, tags, note, moments: [{id, cap, ep, at}], added, up}.
+// aired, year, synopsis, poster, url, malScore (MyAnimeList's score, null when it has none) and malScoreAt (ms, when it
+// was read), source (the place watched), started, finished (YYYY-MM-DD, Nhat's own dates), dropped, score (Nhat's own
+// 1-5), tags, note, moments: [{id, cap, ep, at}], added, up}.
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 export const isYmd = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
 export const ymd = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -72,13 +73,20 @@ export const passes = (a, chip) => chip === 'all' || chip === 'moments' || (chip
 export const wallOf = list => list.flatMap(a => (a.moments || []).map(m => ({ m, a }))).sort((x, y) => (y.m.at || 0) - (x.m.at || 0));
 // a new record from what the lookup found (or just a typed title)
 export function fromShow(s, now = Date.now()) {
-  const keep = ['mal', 'anilist', 'title', 'titleEn', 'titleJa', 'type', 'eps', 'aired', 'year', 'synopsis', 'poster', 'url'];
+  const keep = ['mal', 'anilist', 'title', 'titleEn', 'titleJa', 'type', 'eps', 'aired', 'year', 'synopsis', 'poster', 'url', 'malScore'];
   const o = {}; for (const k of keep) if (s && s[k] != null && s[k] !== '') o[k] = s[k];
+  if (o.malScore) o.malScoreAt = now;
   return { id: 'a' + now.toString(36) + Math.random().toString(36).slice(2, 6), tags: [], moments: [], added: now, up: now, ...o, title: String(o.title || '').trim() };
 }
 // the details a lookup gives, applied to an existing show (Fill in): its own words, dates and place stay
 export function withDetails(a, s, now = Date.now()) {
-  const keep = ['mal', 'anilist', 'titleEn', 'titleJa', 'type', 'eps', 'aired', 'year', 'synopsis', 'poster', 'url'];
+  const keep = ['mal', 'anilist', 'titleEn', 'titleJa', 'type', 'eps', 'aired', 'year', 'synopsis', 'poster', 'url', 'malScore'];
   const o = { ...a, up: now }; for (const k of keep) if (s && s[k] != null && s[k] !== '') o[k] = s[k];
+  if (s && s.malScore) o.malScoreAt = now;
   return o;
 }
+// "9.24": MyAnimeList's score as MAL shows it, two decimals; '' when there's none
+export const malText = a => Number.isFinite(a.malScore) && a.malScore > 0 ? a.malScore.toFixed(2) : '';
+// a show whose MAL score is missing or a week old, and that has a MAL id to ask with
+export const SCORE_AGE_MS = 7 * 864e5;
+export const scoreDue = (a, now = Date.now()) => Number.isFinite(a.mal) && !(a.malScoreAt > now - SCORE_AGE_MS);
