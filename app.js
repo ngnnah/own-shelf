@@ -2400,7 +2400,7 @@ $('#expDl').onclick=()=>{
 };
 $('#nbBtn').onclick=()=>openNotebook();
 // The Anime page (anime.js): its own view, address ?view=anime, and a show's own page at ?view=anime&show=<id>. The shelf's TV button pushes it; Shelf (or Back) returns.
-AN.init({db:()=>DB,toast,movedToTrash,toTrash,shrinkImage,STAR,show,goShelf,back:()=>{if(history.state&&history.state.own==='anime') history.back(); else goShelf();}});
+AN.init({db:()=>DB,toast,movedToTrash,toTrash,shrinkImage,STAR,show,goShelf,fetchPage:helperPage,back:()=>{if(history.state&&history.state.own==='anime') history.back(); else goShelf();}});
 $('#anBtn').onclick=()=>{AN.open();};
 $('#expBook').onclick=()=>openExport('book');
 
@@ -2610,6 +2610,12 @@ const REFUSALS=new Set([401,403,429,451,503]);
 const sameSite=(a,b)=>{try{return new URL(a).hostname.replace(/^www\./,'')===new URL(b).hostname.replace(/^www\./,'');}catch(e){return false;}};
 // One call to the helper. A failure throws the helper's message; .refused is set when the site itself answered with a
 // refusal (not a redirect loop, a miss or an unreachable site).
+// A page's HTML through the link-import helper, for the Anime view's MyAnimeList scores: null without sign-in or a helper.
+async function helperPage(url){
+  if(!DB||DB.kind!=='cloud'||!fb||!fb.auth.currentUser) return null;
+  const base=workerUrl();if(!base) return null;
+  return (await helperGet(base,await fb.auth.currentUser.getIdToken(),url)).text();
+}
 async function helperGet(base,token,target){
   let r;
   try{r=await fetch(base+'/?url='+encodeURIComponent(target),{headers:{Authorization:'Bearer '+token}});}

@@ -1,11 +1,11 @@
 import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { searchAnime, bestMatch, titleScore, fromJikan, fromAniList, LOOKUP_TIMEOUT_MS, resetLookup, JIKAN_DOWN_MS } from '../anime-lookup.js';
+import { searchAnime, bestMatch, titleScore, fromJikan, fromAniList, LOOKUP_TIMEOUT_MS, resetLookup, JIKAN_DOWN_MS, malScore, scoreFromMalPage } from '../anime-lookup.js';
 
 const jikanItem = (o = {}) => ({
   mal_id: 9001, url: 'https://myanimelist.net/anime/9001/Made_Up', title: 'Sora no Test', title_english: 'Test of the Sky',
   title_japanese: 'テストの空', type: 'TV', episodes: 12, aired: { from: '2023-09-29T00:00:00+00:00' }, year: 2023,
-  synopsis: 'A made-up story.\n\n[Written by MAL Rewrite]',
+  synopsis: 'A made-up story.\n\n[Written by MAL Rewrite]', score: 8.73,
   images: { webp: { large_image_url: 'https://cdn.example/a.webp' }, jpg: { large_image_url: 'https://cdn.example/a.jpg' } }, ...o,
 });
 const aniMedia = (o = {}) => ({
@@ -40,6 +40,7 @@ test('Jikan success maps a show', async () => {
   assert.deepEqual(r.results[0], {
     source: 'mal', mal: 9001, anilist: null, title: 'Sora no Test', titleEn: 'Test of the Sky', titleJa: 'テストの空', type: 'TV', eps: 12,
     aired: '2023-09-29', year: 2023, synopsis: 'A made-up story.', poster: 'https://cdn.example/a.webp', url: 'https://myanimelist.net/anime/9001/Made_Up',
+    malScore: 8.73,
   });
   assert.match(f.calls[0], /q=sora&limit=8&sfw=true/);
   assert.equal(f.calls.length, 1);
@@ -229,4 +230,67 @@ test('bestMatch goes straight to AniList while Jikan is paused', async () => {
   const r = await bestMatch('Sora no Test', { fetch: f });
   assert.equal(r.source, 'anilist');
   assert.equal(f.calls.filter(u => u.includes('jikan')).length, n);
+});
+
+// ---- MyAnimeList's score ----
+
+const page = score => `<div class="score" data-title="score"><div class="score-label score-9" itemprop="ratingValue" class="x">${score}</div></div>`;
+
+test('fromJikan: no score (not yet aired) is null; AniList has no MAL score', () => {
+  assert.equal(fromJikan(jikanItem({ score: null })).malScore, null);
+  assert.equal(fromJikan(jikanItem({ score: 0 })).malScore, null);
+  assert.equal(fromAniList(aniMedia()).malScore, undefined);
+});
+
+test('scoreFromMalPage reads ratingValue, null without one', () => {
+  assert.equal(scoreFromMalPage('<span itemprop="ratingValue" class="score-label score-9">9.24</span>'), 9.24);
+  assert.equal(scoreFromMalPage(page('7.1')), 7.1);
+  assert.equal(scoreFromMalPage('<span itemprop="ratingValue">N/A</span>'), null);
+  assert.equal(scoreFromMalPage(''), null);
+  assert.equal(scoreFromMalPage(null), null);
+});
+
+test('malScore asks Jikan by MAL id first', async () => {
+  const f = fake({ jikan: ok({ data: { mal_id: 52991, score: 9.24 } }) });
+  let paged = 0;
+  const r = await malScore(52991, { fetch: f, fetchPage: async () => { paged++; return page('1.00'); } });
+  assert.deepEqual(r, { score: 9.24, source: 'jikan' });
+  assert.equal(f.calls[0], 'https://api.jikan.moe/v4/anime/52991');
+  assert.equal(paged, 0);
+});
+
+test('malScore: Jikan answers with no score yet -> null, no error', async () => {
+  const r = await malScore(1, { fetch: fake({ jikan: ok({ data: { score: null } }) }) });
+  assert.deepEqual(r, { score: null, source: 'jikan' });
+});
+
+test('malScore reads the MAL page when Jikan times out, then skips Jikan while it is down', async () => {
+  const f = fake({ jikan: hang });
+  const asked = [];
+  const fetchPage = async url => { asked.push(url); return page('8.40'); };
+  assert.deepEqual(await malScore(52991, { fetch: f, fetchPage, timeoutMs: 20 }), { score: 8.4, source: 'page' });
+  assert.deepEqual(asked, ['https://myanimelist.net/anime/52991']);
+  assert.deepEqual(await malScore(7, { fetch: f, fetchPage, timeoutMs: 20 }), { score: 8.4, source: 'page' });
+  assert.equal(f.calls.length, 1); // the second went straight to the page
+});
+
+test('malScore: a 404 from Jikan does not mark it down; the page still answers', async () => {
+  const f = fake({ jikan: bad(404) });
+  const r = await malScore(5, { fetch: f, fetchPage: async () => page('6.5') });
+  assert.equal(r.score, 6.5);
+  await malScore(6, { fetch: f, fetchPage: async () => page('6.5') });
+  assert.equal(f.calls.length, 2);
+});
+
+test('malScore: neither answers -> an error, so the caller tries again later', async () => {
+  const noHelper = await malScore(5, { fetch: fake({ jikan: bad(503) }), fetchPage: async () => null });
+  assert.equal(noHelper.score, null);
+  assert.match(noHelper.error, /jikan: HTTP 503; page: no way to fetch it/);
+  resetLookup();
+  const thrown = await malScore(5, { fetch: fake({ jikan: bad(500) }), fetchPage: async () => { throw new Error('The site answered 403.'); } });
+  assert.match(thrown.error, /page: The site answered 403/);
+  resetLookup();
+  const none = await malScore(5, { fetch: fake({ jikan: bad(500) }) });
+  assert.match(none.error, /^jikan: HTTP 500$/);
+  assert.match((await malScore(null)).error, /no MAL id/);
 });

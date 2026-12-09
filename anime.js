@@ -4,7 +4,7 @@
 // loaded the first time it's needed so a missing or blocked lookup never stops the view.
 // Data: one record `anime:<id>` per show; each moment's picture is its own record `moment:<id>` = {id, animeId, src, at},
 // and the show's record holds only the small index of them: moments [{id, cap, ep, at}] (cap and ep are edited there).
-import {statusOf, STATUS_NAME, dayCount, sinceLabel, dateShort, dateLong, hasDetails, epsText, isLink, linkHref, placeName, statsLine, groupFinished, byStarted, byAdded, byFinished, matches, chipCounts, passes, wallOf, fromShow, withDetails, ymd} from './anime-core.js';
+import {statusOf, STATUS_NAME, dayCount, sinceLabel, dateShort, dateLong, hasDetails, epsText, isLink, linkHref, placeName, statsLine, groupFinished, byStarted, byAdded, byFinished, matches, chipCounts, passes, wallOf, fromShow, withDetails, ymd, malText, scoreDue} from './anime-core.js';
 import {PHRASE_GROUPS, FIRST_GROUPS, PLACES} from './anime-phrases.js';
 import {MOMENT_BYTES} from './store.js';
 
@@ -27,7 +27,7 @@ let A = new Map();                 // id → show, the account's list (kept live
 let M = new Map();                 // moment id → {id, animeId, src, at}: pictures, never change once written
 let loaded = null, unwatch = () => {}, gen = 0;
 let chip = 'all', query = '', lk = null, lkTried = false;
-const S = { open: null };          // the open show page: {rec (draft), orig (JSON of what was last saved), isNew, more, otherPlace, fromOther, syn}
+const S = { open: null };          // the open show page: {rec (draft), orig (JSON of what was last saved), isNew, more, otherPlace, fromOther}
 const db = () => ctx.db();
 const listOf = () => [...A.values()];
 
@@ -85,6 +85,34 @@ async function keepPoster(id) {   // after a save: the poster link becomes a pic
   save({ ...now, poster: src });
   if (visible()) render();
 }
+/* ---------- MyAnimeList's score ---------- */
+// Each show with a MAL id keeps MAL's score (malScore, read at malScoreAt). While the view is open it fills in missing
+// scores and refreshes week-old ones, one show at a time: Jikan first, else the show's MAL page through the link-import
+// helper (ctx.fetchPage, signed in only). A show that fails is tried again on the next visit; one MAL hasn't scored yet
+// stores null and is asked again in a week. The write keeps `up`: a score isn't an edit of Nhat's.
+let scoring = false, scoreTried = new Set(), scoreGen = -1;
+async function freshenScores() {
+  if (scoring || !db()) return;
+  if (scoreGen !== gen) { scoreGen = gen; scoreTried = new Set(); }
+  const my = gen, due = () => listOf().find(a => scoreDue(a) && !scoreTried.has(a.id) && !(S.open && S.open.rec.id === a.id));
+  if (!due()) return;
+  scoring = true;
+  try {
+    const l = await lookup();
+    if (!l || typeof l.malScore !== 'function') return;
+    for (let a; my === gen && visible() && (a = due());) {
+      scoreTried.add(a.id);
+      const r = await l.malScore(a.mal, { fetchPage: ctx.fetchPage });
+      const cur = A.get(a.id);
+      if (r.error || !cur || my !== gen || (S.open && S.open.rec.id === a.id)) continue;
+      const n = { ...cur, malScore: r.score, malScoreAt: Date.now() };
+      A.set(n.id, n); db().put('anime:' + n.id, JSON.parse(JSON.stringify(n)));
+      if (visible()) render();
+      await new Promise(res => setTimeout(res, 700));   // gentle on MAL and Jikan (3 a second at most)
+    }
+  } finally { scoring = false; }
+}
+const malBadge = a => malText(a) ? `<span class="an-mal" title="MyAnimeList score">MAL ${malText(a)}</span>` : '';
 const poster = (a, big) => a.poster ? `<div class="an-pos"><img src="${esc(a.poster)}" alt="" ${big ? '' : 'loading="lazy"'}></div>` : plainPoster(a);
 const plainPoster = (a, tag) => `<div class="an-pos plain">${tag ? `<span class="tag">${esc(tag)}</span>` : ''}<b>${esc(a.title)}</b></div>`;
 
@@ -117,7 +145,7 @@ function card(a, tod) {
   const second = [placeName(a.source), epsText(a) || (!hasDetails(a) ? 'No details yet' : '')].filter(Boolean);
   const l2 = second.length ? `<span class="pl">${esc(second[0])}</span>${second[1] ? `<span aria-hidden="true">·</span><span>${esc(second[1])}</span>` : ''}` : '';
   const mc = n ? `${l2 ? '<span aria-hidden="true">·</span>' : ''}<span class="mc" aria-label="${plural(n, 'moment')}">${MCI}${n}</span>` : '';
-  return `<button class="an-card" type="button" data-id="${esc(a.id)}">${pos}<p class="an-name">${esc(a.title)}</p>`
+  return `<button class="an-card" type="button" data-id="${esc(a.id)}">${pos}<p class="an-name">${esc(a.title)}${malBadge(a)}</p>`
     + (a.score ? `<div class="an-meta">${stars(a.score)}</div>` : '')
     + (st === 'watching' && a.started ? `<div class="an-meta"><span>${esc(sinceLabel(a, tod))}</span></div>` : '')
     + (l2 || mc ? `<div class="an-meta">${l2}${mc}</div>` : '') + '</button>';
@@ -126,6 +154,7 @@ const stars = n => `<span class="mst" role="img" aria-label="${plural(n, 'star')
 const grid = (list, tod) => `<div class="an-grid">${list.map(a => card(a, tod)).join('')}</div>`;
 function render() {
   if (!visible()) return;
+  freshenScores();
   const all = listOf(), tod = today(), cc = chipCounts(all);
   const stat = statsLine(all, tod);
   $('#anStats').innerHTML = stat ? `<b>${esc(stat.slice(0, 5))}</b>${esc(stat.slice(5))}` : '';
@@ -268,7 +297,7 @@ export function openShow(a, isNew, o = {}) {
 function sheetBody(a) {
   const facts = [a.aired ? 'First aired ' + dateLong(a.aired) : '', a.type, epsText(a) && a.type !== 'Movie' ? epsText(a) : ''].filter(Boolean).join(' · ');
   const alt = [a.titleEn && a.titleEn !== a.title ? a.titleEn : '', a.titleJa].filter(Boolean).join(' · ');
-  return `<div class="an-show">${a.poster ? `<div class="an-pos"><img src="${esc(a.poster)}" alt=""></div>` : plainPoster(a)}<div style="min-width:0"><h3>${esc(a.title)}</h3>${alt ? `<p class="an-jp">${esc(alt)}</p>` : ''}<p class="an-facts">${esc(facts || 'No details yet')}</p></div></div>
+  return `<div class="an-show">${a.poster ? `<div class="an-pos"><img src="${esc(a.poster)}" alt=""></div>` : plainPoster(a)}<div style="min-width:0"><h3>${esc(a.title)}${malBadge(a)}</h3>${alt ? `<p class="an-jp">${esc(alt)}</p>` : ''}<p class="an-facts">${esc(facts || 'No details yet')}</p></div></div>
   ${a.synopsis ? `<p class="an-syn" id="anSyn">${esc(a.synopsis)}</p>` : ''}
   ${a.url ? `<div class="an-linkrow"><a class="an-link" href="${esc(a.url)}" target="_blank" rel="noopener">${/anilist/.test(a.url) ? 'AniList' : 'MyAnimeList'} ↗</a></div>` : ''}
   <div class="an-mh"><h4>Moments</h4><span id="anMomN"></span></div><div class="an-strip" id="anStrip"></div>
