@@ -354,7 +354,7 @@ function bookHTML(m){
   return `<div class="book" style="--pg:${pagesPx(m.words)}px">
     <button class="cover${nb?' nb':''}" data-open="${m.id}" style="--bc:${bc};--bt:${bt};--h:${h}px" aria-label="${esc(m.title)}${m.author?' by '+esc(m.author):''}${nb?', Kindle notebook':''}${len?`, ${m.words.toLocaleString()} word${m.words===1?'':'s'}`:''}${z?', '+z.name:''}${sc?', '+scoreText(sc):''}, ${m.finished?'finished':pct+'% read'}">
       <span class="c-t">${esc(m.title)}</span>${m.author?`<span class="c-a">${esc(m.author)}</span>`:''}${sc?starsHTML(sc,'c-s'):''}${m.finished?'<span class="c-done">✓ Finished</span>':''}${z?`<span class="c-z">${z.name}</span>`:''}${len?`<span class="c-l">${len}</span>`:''}
-      <span class="c-f"><span>${yr}</span><span>${m.hl?`✎ ${m.hl}`:''}${pct&&!m.finished?` · ${pct}%`:''}</span></span>
+      <span class="c-f"><span>${yr}</span><span>${m.hl+(m.bm||0)?`✎ ${m.hl+(m.bm||0)}`:''}${pct&&!m.finished?` · ${pct}%`:''}</span></span>
       <span class="c-p"><i style="width:${pct}%"></i></span></button><span class="pages" aria-hidden="true"></span>
     <button class="c-more" data-edit="${m.id}" aria-label="Details for ${esc(m.title)}">⋯</button></div>`;
 }

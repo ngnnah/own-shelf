@@ -125,11 +125,12 @@ await t.run(async()=>{
   ok('Where I watch is one choice',(await page.$$eval('#anPlaces [aria-checked="true"]',l=>l.map(x=>x.textContent))).join()==='Crunchyroll');
   await page.click('[data-place="Netflix"]');
   ok('picking another place moves the choice',(await page.$$eval('#anPlaces [aria-checked="true"]',l=>l.map(x=>x.textContent))).join()==='Netflix');
-  await page.click('#anPlaces [data-other]');await page.type('#anOtherIn','Library loan');
-  ok('Other… has no Add button; the typed text is the place at once, and no chip yet',!(await page.$('#anOtherGo'))&&await vis('#anOtherIn')&&!(await page.$$eval('#anPlaces .chip',l=>l.map(x=>x.textContent))).some(x=>x.includes('Library'))&&!(await vis('#anOtherOpen')));
+  ok('the Other box is open under the chips, empty, with no Other… chip',await vis('#anOtherIn')&&(await page.$eval('#anOtherIn',e=>e.value))===''&&!(await page.$('#anPlaces [data-other]')));
+  await page.type('#anOtherIn','Library loan');
+  ok('the box has no Add button; the typed text is the place at once, no chip is picked, and no chip yet',!(await page.$('#anOtherGo'))&&!(await page.$('#anPlaces [aria-checked="true"]'))&&!(await page.$$eval('#anPlaces .chip',l=>l.map(x=>x.textContent))).some(x=>x.includes('Library'))&&!(await vis('#anOtherOpen')));
   await page.keyboard.press('Enter');
-  ok('Enter makes a typed place a chip, picked, and closes the box (no newline)',(await page.$$eval('#anPlaces [aria-checked="true"]',l=>l.map(x=>x.textContent))).join()==='Library loan'&&!(await vis('#anOther')));
-  await sleep(150);   // the box has just closed and the page settles
+  ok('Enter makes a typed place a chip, picked, and empties the box, still open (no newline)',(await page.$$eval('#anPlaces [aria-checked="true"]',l=>l.map(x=>x.textContent))).join()==='Library loan'&&await vis('#anOther')&&(await page.$eval('#anOtherIn',e=>e.value))==='');
+  await sleep(150);   // the chips have just been redrawn and the page settles
   await page.click('[data-place="Crunchyroll"]');
   ok('status: To watch with no dates',(await text('#anStatus'))==='Status: To watch');
   await page.click('[data-today="started"]');
@@ -194,8 +195,7 @@ await t.run(async()=>{
   const longRound=async(w,how)=>{
     await touch(w,844);
     await openCard('Lantern Tide');
-    await page.click('#anPlaces [data-other]');
-    ok(`${w}: Other opens an empty box, a textarea with no length limit`,(await OTHER()).tag==='TEXTAREA'&&(await OTHER()).max===null&&(await OTHER()).v==='');
+    ok(`${w}: the Other box is open and empty, a textarea with no length limit`,(await OTHER()).tag==='TEXTAREA'&&(await OTHER()).max===null&&(await OTHER()).v==='');
     const h1=(await OTHER()).h;
     if(how==='type') await page.type('#anOtherIn',LONG); else {await page.focus('#anOtherIn');await page.evaluate(v=>document.execCommand('insertText',false,v),LONG);}
     const o=await OTHER(),oh=await openHref();
@@ -213,33 +213,37 @@ await t.run(async()=>{
     ok(`${w}: the place chip is the host`,(await page.$$eval('#anChips [data-c^="place:"]',l=>l.map(x=>x.dataset.c))).includes('place:crunchyroll.com'));
     if(w===390&&how==='type') await t.shot('card-host-390');
     await openCard('Lantern Tide');
-    ok(`${w}: coming back shows the box open with the whole address`,await vis('#anOtherIn')&&(await OTHER()).v===LONG&&(await OTHER()).fits&&(await openHref()).href===LONG&&(await page.$eval('#anPlaces [data-other]',e=>e.getAttribute('aria-pressed')))==='true');
+    ok(`${w}: coming back shows the box open with the whole address`,await vis('#anOtherIn')&&(await OTHER()).v===LONG&&(await OTHER()).fits&&(await openHref()).href===LONG&&!(await page.$('#anPlaces [aria-checked="true"]')));
     ok(`${w}: the page still doesn't scroll sideways`,!(await wide()));
     await page.click('#anPage [data-cancel]');await until(()=>!document.querySelector('#anPage'));
   };
   await longRound(390,'type');
   // a second show with the same host in another form: the chip groups by host
-  await openCard('Lantern Kite');await page.click('#anPlaces [data-other]');await page.type('#anOtherIn','https://crunchyroll.com/other-show');await saveSheet();
+  await openCard('Lantern Kite');await page.type('#anOtherIn','https://crunchyroll.com/other-show');await saveSheet();
   ok('the filter chip groups shows by host (two)',(await page.$eval('#anChips [data-c="place:crunchyroll.com"] .n',e=>e.textContent))==='2');
   await page.click('#anChips [data-c="place:crunchyroll.com"]');
   ok('and filters by host',(await page.$$eval('.an-card .an-name',l=>l.map(x=>x.textContent).sort())).join()==='Lantern Kite,Lantern Tide');
   await page.click('#anChips [data-c="all"]');
-  await openCard('Lantern Kite');await page.click('#anPlaces [data-other]');
-  ok('tapping a pressed Other closes the box and clears a place that came from it',!(await vis('#anOther'))&&!(await page.$('#anPlaces [aria-checked="true"]')));
+  await openCard('Lantern Kite');await page.$eval('#anOtherIn',e=>{e.value='';e.dispatchEvent(new Event('input',{bubbles:true}));});
+  ok('emptying the box clears a place that came from it',await vis('#anOther')&&!(await page.$('#anPlaces [aria-checked="true"]'))&&!(await openHref()).href);
   await saveSheet();
   ok('so the show has no place',!('source' in (await byTitle('Lantern Kite'))));
   await openCard('Lantern Tide');   // it still shows the 390 round's address; a second round at 320, pasted
-  await page.click('#anPlaces [data-other]');await page.click('#anPlaces [data-other]');await saveSheet();
+  await page.$eval('#anOtherIn',e=>{e.value='';e.dispatchEvent(new Event('input',{bubbles:true}));});await saveSheet();
   await longRound(320,'paste');
-  await openCard('Lantern Tide');await page.click('#anPlaces [data-other]');
+  await openCard('Lantern Tide');
   await page.click('#anPlaces [data-place="Crunchyroll"]');
-  ok('a place chip closes Other and replaces what was typed',!(await vis('#anOther'))&&(await page.$eval('#anPlaces [aria-checked="true"]',e=>e.textContent))==='Crunchyroll');
-  await page.click('#anPlaces [data-other]');await page.type('#anOtherIn','www.hulu.com/watch/1');
+  ok('a place chip empties the Other box and replaces what was in it',await vis('#anOther')&&(await OTHER()).v===''&&(await page.$eval('#anPlaces [aria-checked="true"]',e=>e.textContent))==='Crunchyroll');
+  await page.type('#anOtherIn','https://crunch');
+  ok('a half-typed address has no Open ↗ yet',(await openHref()).hidden&&!(await page.$('#anPlaces [aria-checked="true"]')));
+  await page.type('#anOtherIn','yroll.com/x');
+  ok('Open ↗ shows once the address is valid',!(await openHref()).hidden&&(await openHref()).href==='https://crunchyroll.com/x');
+  await page.$eval('#anOtherIn',e=>{e.value='';e.dispatchEvent(new Event('input',{bubbles:true}));});await page.type('#anOtherIn','www.hulu.com/watch/1');
   ok('www. is a link too, opened over https',(await openHref()).href==='https://www.hulu.com/watch/1');
   await page.$eval('#anOtherIn',e=>{e.value='';e.dispatchEvent(new Event('input',{bubbles:true}));});await page.type('#anOtherIn','javascript:alert(1)');
   ok('javascript: is no link: no Open ↗',(await openHref()).hidden&&(await page.$eval('#anOtherOpen',a=>a.hasAttribute('href')))===false);
-  await page.click('#anPlaces [data-other]');await page.click('#anPlaces [data-place="Crunchyroll"]');await saveSheet();
-  ok('Lantern Tide is back on Crunchyroll',(await byTitle('Lantern Tide')).source==='Crunchyroll');
+  await page.click('#anPlaces [data-place="Crunchyroll"]');await saveSheet();
+  {const src=(await byTitle('Lantern Tide')).source;ok('Lantern Tide is back on Crunchyroll ('+src+')',src==='Crunchyroll');}
   await touch(390,844);
 
   /* ---------- add by title only ---------- */

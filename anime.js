@@ -30,7 +30,7 @@ let loaded = null, unwatch = () => {}, gen = 0;
 let chip = 'all', query = '', lk = null, lkTried = false;
 const LAYOUTS = [['list', 'List'], ['s', 'Grid S'], ['m', 'Grid M'], ['l', 'Grid L']];   // the layout choice, kept per device like the shelf's View (ls 'prefs'-style key)
 let lay = 'm';
-const S = { open: null };          // the open show page: {rec (draft), orig (JSON of what was last saved), isNew, more, otherPlace, fromOther}
+const S = { open: null };          // the open show page: {rec (draft), orig (JSON of what was last saved), isNew, more, fromOther: the place is what the Other box holds}
 const db = () => ctx.db();
 const listOf = () => [...A.values()];
 
@@ -354,7 +354,7 @@ export function openShow(a, isNew, o = {}) {
   if (S.open) finish({ save: !S.open.isNew && dirty(), nav: false });
   const rec = JSON.parse(JSON.stringify(a)); rec.tags = rec.tags || []; rec.moments = rec.moments || [];
   const link = isLink(rec.source);
-  S.open = { rec, orig: snapshot(rec), isNew: !!isNew, more: false, otherPlace: link, fromOther: link };
+  S.open = { rec, orig: snapshot(rec), isNew: !!isNew, more: false, fromOther: link };
   if (o.nav !== 'none') { const h = here(); history.pushState(h.state, '', h.url); }
   const d = layer('anSheetL', `<div class="an-sheet an-page" role="dialog" aria-modal="true" aria-label="${esc(rec.title)}" id="anPage"><div class="an-head an-ptop"><button class="an-pback" type="button" data-back aria-label="Back to Anime">${ARROW}<span>Anime</span></button><h2>${esc(rec.title)}</h2></div><div class="an-body"><div class="an-col">${sheetBody(rec)}</div></div><div class="an-foot"><button class="btn ghost" type="button" data-cancel>Cancel</button><button class="btn sea" type="button" id="anSave">Save</button></div></div>`);
   d.onclick = sheetClick; d.oninput = sheetInput; d.onchange = sheetInput;
@@ -370,7 +370,7 @@ function sheetBody(a) {
   <div class="an-mh"><h4>Moments</h4><span id="anMomN"></span></div><div class="an-strip" id="anStrip"></div>
   <input type="file" id="anFile" accept="image/*" multiple hidden>
   <div class="an-yours"><h4>Yours</h4>
-    <div class="an-f"><span class="lb">Where I watch</span><div class="an-chips" id="anPlaces" role="radiogroup" aria-label="Where I watch"></div><div class="an-other hidden" id="anOther"><textarea class="f" id="anOtherIn" rows="1" placeholder="Where? Paste a link if you like" aria-label="Where I watch, other" enterkeyhint="done" autocapitalize="off" spellcheck="false"></textarea><a class="btn ghost an-open hidden" id="anOtherOpen" target="_blank" rel="noopener">Open ↗</a></div></div>
+    <div class="an-f"><span class="lb">Where I watch</span><div class="an-chips" id="anPlaces" role="radiogroup" aria-label="Where I watch"></div><div class="an-other" id="anOther"><textarea class="f" id="anOtherIn" rows="1" placeholder="Other: paste a link or type a place" aria-label="Where I watch, other" enterkeyhint="done" autocapitalize="off" spellcheck="false"></textarea><a class="btn ghost an-open hidden" id="anOtherOpen" target="_blank" rel="noopener">Open ↗</a></div></div>
     <div class="an-f"><div class="an-date"><span class="dl">Started</span><input type="date" id="anStarted" aria-label="Started"><button class="tb" type="button" data-today="started">Today</button><button class="tb clr" type="button" data-clear="started" aria-label="Clear Started">${XI(16)}</button></div>
     <div class="an-date"><span class="dl">Finished</span><input type="date" id="anFinished" aria-label="Finished"><button class="tb" type="button" data-today="finished">Today</button><button class="tb clr" type="button" data-clear="finished" aria-label="Clear Finished">${XI(16)}</button></div></div>
     <p class="an-status" id="anStatus" role="status"></p>
@@ -386,29 +386,28 @@ function drawAll() {
   $('#anStarted').value = r.started || ''; $('#anFinished').value = r.finished || ''; $('#anNote').value = r.note || '';
   drawPlaces(); drawStatus(); drawScore(); drawTake();
 }
-function placeList(r) {   // links never become chips; a place being typed in Other isn't one until Enter
+function placeList(r) {   // links never become chips; a place being typed in the Other box isn't one until Enter
   const o = S.open, extra = new Set(); listOf().forEach(a => { if (a.source && !isLink(a.source)) extra.add(a.source); });
-  if (r.source && !isLink(r.source) && !(o && o.otherPlace && o.fromOther)) extra.add(r.source);
+  if (r.source && !isLink(r.source) && !(o && o.fromOther)) extra.add(r.source);
   return [...PLACES, ...[...extra].filter(p => !PLACES.includes(p)).sort()];
 }
 const placesHTML = () => { const o = S.open, r = o.rec;
   return placeList(r).map(p => `<button class="chip" type="button" role="radio" aria-checked="${r.source === p}" aria-pressed="${r.source === p}" data-place="${esc(p)}">${esc(p)}</button>`).join('')
-    + `<button class="chip" type="button" data-other aria-pressed="${o.otherPlace}">Other…</button>`; };
-function drawPlaces(opened) {
-  const o = S.open, r = o.rec;
+; };
+// The Other box is always open under the chips, ready for a paste (Nhat, 2026-12-10): it holds the place when the place
+// is a link or is being typed, and is empty when a chip is picked.
+function drawPlaces() {
+  const o = S.open, r = o.rec, ta = $('#anOtherIn');
   $('#anPlaces').innerHTML = placesHTML();
-  $('#anOther').classList.toggle('hidden', !o.otherPlace);
-  const ta = $('#anOtherIn');
-  if (opened || (o.otherPlace && !ta.dataset.set)) { ta.value = o.fromOther ? r.source || '' : ''; ta.dataset.set = '1'; }
-  if (!o.otherPlace) delete ta.dataset.set;
+  ta.value = o.fromOther ? r.source || '' : '';
   drawOpen(); grow(ta);
 }
 function grow(ta) {   // one row to start, then as tall as its text: nothing is cut off
   if (!ta || !ta.offsetParent) return;
   ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + (ta.offsetHeight - ta.clientHeight) + 'px';
 }
-function drawOpen() {   // an address in the box gets an Open link beside it (http and https only)
-  const a = $('#anOtherOpen'), o = S.open, h = o && o.otherPlace ? linkHref(o.rec.source) : '';
+function drawOpen() {   // a valid address in the box gets an Open link beside it (linkHref: http and https, a host with a dot)
+  const a = $('#anOtherOpen'), o = S.open, h = o && o.fromOther ? linkHref(o.rec.source) : '';
   if (!a) return;
   if (h) a.setAttribute('href', h); else a.removeAttribute('href');
   a.classList.toggle('hidden', !h);
@@ -418,9 +417,9 @@ function otherInput(ta) {
   if (v !== ta.value) ta.value = v;
   o.fromOther = true; o.rec.source = v.trim(); drawOpen(); grow(ta); $('#anPlaces').innerHTML = placesHTML();   // the Open link first: it narrows the box
 }
-function otherDone() {   // Enter: a typed place becomes a chip, a link stays in its box
+function otherDone() {   // Enter: a typed place becomes a chip, picked, and the box empties; a link stays in the box
   const o = S.open, ta = $('#anOtherIn'), v = o.rec.source;
-  if (v && !isLink(v)) { o.otherPlace = false; o.fromOther = false; drawPlaces(); } else ta.blur();
+  if (v && !isLink(v)) { o.fromOther = false; drawPlaces(); } else ta.blur();
 }
 function drawStatus() {
   const r = S.open.rec, st = statusOf(r), d = st === 'watching' ? dayCount(r, today()) : null;
@@ -446,7 +445,7 @@ function sheetInput(e) {
   const r = S.open && S.open.rec; if (!r) return;
   if (e.target.id === 'anStarted' || e.target.id === 'anFinished') { r[e.target.id === 'anStarted' ? 'started' : 'finished'] = e.target.value; drawStatus(); }
   else if (e.target.id === 'anNote') r.note = e.target.value;
-  else if (e.target.id === 'anOtherIn') otherInput(e.target);
+  else if (e.target.id === 'anOtherIn') { if (e.type === 'input') otherInput(e.target); }   // not its change on blur: that redraws the chips between a chip's press and its click, and the tap is lost
   else if (e.target.id === 'anFile') { const f = [...e.target.files]; e.target.value = ''; if (f.length) addMoments(f); }
 }
 function sheetClick(e) {
@@ -455,11 +454,7 @@ function sheetClick(e) {
   if (t.closest('[data-back]')) return finish({ save: !o.isNew && dirty() });   // Back keeps changes to a saved show, drops a new one
   if (t.closest('[data-cancel]')) return finish({ save: false });
   let b;
-  if ((b = t.closest('[data-place]'))) { r.source = r.source === b.dataset.place ? '' : b.dataset.place; o.otherPlace = false; o.fromOther = false; drawPlaces(); }
-  else if (t.closest('[data-other]')) {   // a pressed Other closes its box and clears a place that came from it
-    if (o.otherPlace) { o.otherPlace = false; if (o.fromOther) r.source = ''; o.fromOther = false; drawPlaces(); }
-    else { o.otherPlace = true; o.fromOther = false; drawPlaces(true); $('#anOtherIn').focus(); }
-  }
+  if ((b = t.closest('[data-place]'))) { r.source = r.source === b.dataset.place ? '' : b.dataset.place; o.fromOther = false; drawPlaces(); }
   else if ((b = t.closest('[data-today]'))) { r[b.dataset.today] = today(); $('#an' + (b.dataset.today === 'started' ? 'Started' : 'Finished')).value = r[b.dataset.today]; drawStatus(); }
   else if ((b = t.closest('[data-clear]'))) { r[b.dataset.clear] = ''; $('#an' + (b.dataset.clear === 'started' ? 'Started' : 'Finished')).value = ''; drawStatus(); }
   else if (t.closest('#anDrop')) { r.dropped = !r.dropped; drawStatus(); }

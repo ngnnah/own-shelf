@@ -20,11 +20,12 @@ export const sinceLabel = (a, today) => isYmd(a.started) ? 'Since ' + dateShort(
 export const hasDetails = a => !!(a.mal || a.anilist || a.synopsis || a.poster || a.eps || a.type || a.aired);
 // a place can be pasted text, and a link is welcome there: it shows as its host on cards, chips and the Trash
 export const isLink = s => /^(https?:\/\/|www\.)\S/i.test(String(s || '').trim());
-// the address to open: http(s) only, www. gets https://; '' for anything else
+// the address to open: http(s) only, with a host that has a dot (so a half-typed "https://crunch" isn't one yet);
+// www. gets https://; '' for anything else
 export function linkHref(s) {
   s = String(s || '').trim(); if (!isLink(s)) return '';
   const u = /^www\./i.test(s) ? 'https://' + s : s;
-  try { return /^https?:$/.test(new URL(u).protocol) ? u : ''; } catch (e) { return ''; }
+  try { const x = new URL(u); return /^https?:$/.test(x.protocol) && /[^.]\.[^.]/.test(x.hostname) ? u : ''; } catch (e) { return ''; }
 }
 // "crunchyroll.com" for a link, else the text as it is
 export function placeName(s) {

@@ -55,6 +55,7 @@ await t.run(async()=>{
   ok('the reader\'s drawer counts the same',(await text('#drFilters')).includes('Bookmarks 2'));
   await t.closeDrawer();
   await page.click('#bHome');await page.waitForSelector('#shelf:not(.hidden)');
+  ok('the shelf card\'s ✎ counts highlights and bookmarks, as the pen does ('+meta.hl+' + 2)',(await page.$eval(`.cover[data-open="${BOOK}"] .c-f`,e=>e.textContent)).includes('✎ '+(meta.hl+2)));
   await page.click('#nbBtn');await page.waitForSelector('#nbList .bmcard',{timeout:5000});
   ok('the Notebook lists the same',(await page.$$eval('#nbList .bmcard',c=>c.length))===2&&(await text('#nbStats')).includes('2 bookmarks'));
 
