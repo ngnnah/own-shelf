@@ -1018,23 +1018,29 @@ async function addDoc(d,{kindle,quiet}={}){
   d.id=d.id||hash(JSON.stringify(d.blocks.map(b=>b.text||b.src)).slice(0,200000))+hash(d.title);
   if(META.some(m=>m.id===d.id)){
     const r=kindle?await mergeInto(d,hl,quiet):null;
-    if(!quiet){toast(r?`Merged: ${plural(r.added,'new highlight')}${r.dropped?` · ${r.dropped} no longer in the notebook`:''}${Object.entries(r.recoloured).map(([c,n])=>` · ${n} moved to ${meaning(c)}`).join('')}`:kindle?'No new highlights — opening it':'Already on your shelf — opening it');openBook(d.id);}
+    if(!quiet){toast(r?mergedText(r):kindle?'No new highlights — opening it':'Already on your shelf — opening it');openBook(d.id);}
     return r?'merged':'same';
   }
-  // The same text added again while its old copy is in the Trash: the old copy comes back, marks and all (the Trash keeps it 30 days)
+  // The same text added again while its old copy is in the Trash: the old copy comes back, marks and all (the Trash keeps
+  // it 30 days). A newer export of a Kindle notebook in the Trash then merges into it, as it would on the shelf.
   const gone=(await DB.all('trash:')).find(e=>e.kind==='book'&&e.bookId===d.id);
   if(gone&&!(await restoreEntry(gone))){
-    if(!quiet){toast('Restored from the Trash');openBook(d.id);}
+    const r=kindle?await mergeInto(d,hl,quiet):null;
+    if(!quiet){toast('Restored from the Trash'+(r?' · '+mergedText(r):''));openBook(d.id);}
     return 'added';
   }
   d.added=Date.now();
   const used=META.slice().sort((a,b)=>b.added-a.added).slice(0,3).map(m=>m.color);let c=META.length%COVERS.length;while(used.includes(c))c=(c+1)%COVERS.length;d.color=c;
-  const st={hl,pos:0,maxP:0,done:[],opened:Date.now()};
+  // The state holds no place, progress or checkpoints: a device whose shelf is behind (offline since before another one
+  // added this text) can't tell a new book from one read elsewhere, and a whole state's fields overwrite the stored ones.
+  // Readers take a missing one as the start.
+  const st={hl,opened:Date.now()};
   await DB.put('doc:'+d.id,d);await DB.put('state:'+d.id,st);const m=metaFor(d,st);await DB.put('meta:'+d.id,m);META.push(m);
   untrashBook(d.id); // the same text added again while its old copy is in the Trash
   if(!quiet) openBook(d.id);
   return 'added';
 }
+const mergedText=r=>`Merged: ${plural(r.added,'new highlight')}${r.dropped?` · ${r.dropped} no longer in the notebook`:''}${Object.entries(r.recoloured).map(([c,n])=>` · ${n} moved to ${meaning(c)}`).join('')}`;
 // A newer export of a Kindle book on the shelf: the book is rebuilt from it and keeps its highlights (see mergeKindle)
 // and what Details can edit. → {added, dropped, recoloured}, or null when the export holds nothing new. An open book is reloaded.
 async function mergeInto(d,hl,quiet){
@@ -1189,7 +1195,9 @@ async function openBook(id,opts){
   if(tok!==openTok){w.close();return;} // another book was asked for meanwhile: that one wins
   const sm=META.find(x=>x.id===id);if(sm){st.shelf=sm.shelf||'';if(sm.score!==undefined) st.score=sm.score;} // a move or a score just before opening may not be in the state yet
   stWatch=w;
-  DOC=d;ST=st;ST.done=ST.done||[];HL=ST.hl||[];if(!ST.bm) ST.bm=[];MARKED={hl:markMap(HL),bm:markMap(ST.bm)};SENT=fieldsOf(ST);serverSeen=w.state!==undefined||!w.fromCache;ST.opened=Date.now();landSeen=false;lastTick=Date.now();
+  // no place stored (a book just added here, see addDoc) is the start, already sent: landing there sends nothing, and a place
+  // from another device, once its snapshot comes, is taken (adoptFields)
+  DOC=d;ST=st;ST.done=ST.done||[];if(ST.pos===undefined) ST.pos=0;HL=ST.hl||[];if(!ST.bm) ST.bm=[];MARKED={hl:markMap(HL),bm:markMap(ST.bm)};SENT=fieldsOf(ST);serverSeen=w.state!==undefined||!w.fromCache;ST.opened=Date.now();landSeen=false;lastTick=Date.now();
   pgStart(d,opts);show('reader');buildReader();holdPos=PAGES&&!PGON;document.body.classList.remove('pgbars');$('#busy').classList.add('hidden');
   ls.set('last',id);
   if(nav!=='none'&&new URLSearchParams(location.search).get('book')!==id){

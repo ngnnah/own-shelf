@@ -41,6 +41,8 @@ const apply=w=>{refresh();if(w.del) server.delete(w.path); else server.set(w.pat
 const log=(path,v,o)=>window.__writes.push({path,v:v&&JSON.parse(JSON.stringify(v,(k,x)=>x&&x.__del?'<DEL>':x)),opts:o?Object.keys(o)[0]:''});
 window.__goOnline=()=>{window.__offline=false;refresh();while(pend.length) apply(pend.shift());notify();};
 window.__goOffline=()=>{refresh();seen=new Map(server);window.__offline=true;};
+// offline: this page never had the paths holding s, in its cache or its queue (it went offline before another device added them)
+window.__forget=s=>{for(const k of [...seen.keys()]) if(k.includes(s)) seen.delete(k);for(let i=pend.length;i--;) if(pend[i].path.includes(s)) pend.splice(i,1);notify();};
 export const initializeFirestore=()=>({}),getFirestore=()=>({}),persistentLocalCache=()=>({}),persistentMultipleTabManager=()=>({});
 export const doc=(db,...p)=>({path:p.join('/')}),collection=(db,...p)=>({path:p.join('/')});
 export async function setDoc(r,v,o){
@@ -314,12 +316,17 @@ await t.run(async()=>{
 
   /* ---------------- review s4: the same text added again ---------------- */
   const C=await cloudPage();
+  await X.evaluate(()=>localStorage.removeItem('upwind:last'));   // C starts on the shelf: it never opened the book
   await C.goto(t.base,{waitUntil:'networkidle0'});await C.waitForSelector('#shelf:not(.hidden),#reader:not(.hidden),#notebook:not(.hidden)');
   if(await C.$('#reader:not(.hidden)')){await C.click('#bHome');await C.waitForSelector('#shelf:not(.hidden)');}
   await C.evaluate(()=>window.__goOffline());
-  // (a) C's shelf is stale (it holds the book from its cache, but pretend it doesn't: it is offline and adds the same text under a new id)
+  // (a) C's shelf is behind: it went offline before the book was added, so it doesn't know it, and adds the same text
+  const atlas=await X.evaluate(()=>Object.keys(JSON.parse(localStorage.getItem('__fs')||'{}')).find(k=>k.includes('/marks/')).split('/').pop());
+  await C.evaluate(id=>window.__forget('/'+id),atlas);
+  must('C\'s shelf doesn\'t have the book',await until(()=>C.evaluate(()=>!document.querySelector('.cover[data-open]'))));
   t.page=S;await S.bringToFront();
-  await S.click('#bHome').catch(()=>{});await S.waitForSelector('#shelf:not(.hidden)').catch(()=>{});
+  await S.click('#bHome').catch(()=>{});await S.waitForSelector('#shelf:not(.hidden)').catch(()=>{});await sleep(1500);
+  await remote("s.pos=3000;s.maxP=0.6;s.readMs=1800000;s.done=[0];");   // S's reading: its place, progress, time and a checkpoint
   const before4=await srvMark();
   t.page=C;await C.bringToFront();
   await addMarkdown(t,'atlas-again.md',BOOK,'Atlas of Winds');await sleep(600);
@@ -327,6 +334,8 @@ await t.run(async()=>{
   await C.evaluate(()=>window.__goOnline());await sleep(1800);
   const after4=await srvMark();
   ok('(a) a device adding the same text again deletes nothing and N\'s marks all survive ('+before4.hl.length+' highlights, '+before4.bm.length+' bookmarks then '+after4.hl.length+', '+after4.bm.length+')',!dels.some(p=>/\/(marks|state)\//.test(p))&&after4.hl.length>=before4.hl.length&&after4.bm.length>=before4.bm.length);
+  const s4=await srv();
+  ok('(a) and S\'s place, progress, reading time and checkpoint survive too ('+JSON.stringify({pos:s4.pos,maxP:s4.maxP,readMs:s4.readMs,done:s4.done})+')',s4.pos===3000&&s4.maxP===0.6&&s4.readMs>=1800000&&JSON.stringify(s4.done)==='[0]');
   await C.close();
   // (b) the Trash: the book is removed with its highlights, then the same text is added again: it comes back, marks and all
   t.page=S;await S.bringToFront();

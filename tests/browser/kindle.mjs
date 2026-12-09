@@ -76,4 +76,18 @@ await t.run(async()=>{
   ok('notebook covers use their own ink, not the cloth text colour',(await page.$$eval('.cover.nb .c-t',ts=>ts.map(x=>getComputedStyle(x).color))).every(c=>c==='rgb(35, 57, 91)'));
   ok('screen readers hear "Kindle notebook"',(await page.$eval('.cover.nb',c=>c.getAttribute('aria-label'))).includes(', Kindle notebook,'));
   await t.shot('shelf',{fullPage:true});
+
+  // 5. a newer export of a notebook in the Trash: the notebook comes back and the export merges into it
+  await page.evaluate(()=>document.querySelector('#bin').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true})));await page.waitForSelector('#binMenu:not(.hidden)');
+  await page.evaluate(()=>document.querySelector('#binMenu [data-bm="pick"]').click());await page.waitForSelector('#pickBar:not(.hidden)');
+  await page.click('.cover[aria-label^="The Lighthouse Ledger"]');await page.click('#pickDel');
+  await page.waitForSelector('#confirmM:not(.hidden)');await page.type('#cfInput','yes');await page.click('#cfGo');
+  must('the notebook is in the Trash',await until(()=>!document.querySelector('.cover[aria-label^="The Lighthouse Ledger"]')));
+  const fourth=third.replace('Part Two\n</div>','Part Two\n</div>'+newHl('A last line, read after the notebook was put away.',288));
+  await pick(file('lighthouse-4.html',fourth));
+  await until(()=>document.querySelector('#det').textContent.includes('Kindle highlights'));
+  await page.click('#impGo');await t.reader();
+  ok('it comes back with its highlights and the new one',await toast('Restored from the Trash · Merged: 1 new highlight')&&await until(()=>document.querySelector('#hlCount').textContent==='9')&&(await page.$$eval('mark.hl',m=>m.map(x=>x.textContent).join(' '))).includes('A last line, read after the notebook was put away.'));
+  await page.click('#bHome');await page.waitForSelector('#shelf:not(.hidden)');
+  ok('one copy on the shelf',(await page.$$('.cover[aria-label^="The Lighthouse Ledger"]')).length===1&&(await books())===5);
 });
