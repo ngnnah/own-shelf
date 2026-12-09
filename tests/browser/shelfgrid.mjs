@@ -102,6 +102,7 @@ await t.run(async()=>{
   ok('no gaps where they were: 31 is the first tile, top left',await page.$eval('#shelfBody .cg-t[data-open="s30"]',e=>{const g=e.closest('.cg-grid').getBoundingClientRect(),r=e.getBoundingClientRect();return Math.abs(r.left-g.left)<2&&Math.abs(r.top-g.top)<2;}));
   await page.click('#shelfBody [data-so="covers"]');await page.click('#shelfBody [data-so="grid"]');
   ok('Unread holds across a switch to Covers and back',(await tiles()).length===90&&(await chips())==='All 120|Unread*|Last read');
+  await page.$eval('#shelfBody [data-cg-last]',e=>e.scrollIntoView({block:'center'}));   // the shelf's fixed Trash button covers the bottom right, where a taller header can leave it
   await page.click('#shelfBody [data-cg-last]');
   await until(()=>{const r=document.querySelector('#shelfBody .cg-t.last').getBoundingClientRect();return Math.abs(r.top+r.height/2-innerHeight/2)<60;});
   vt=await tiles();
