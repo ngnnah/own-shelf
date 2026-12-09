@@ -1,4 +1,4 @@
-import {clearDeviceCopy,makeLocal,makeCloud,exportShelf,importShelf,BOOKPLATE_MAX,PLATE_BYTES,validPlates,plateRefs,plateRecords,movePlates,validMomentThumb,THUMB_BYTES} from './store.js';
+import {clearDeviceCopy,makeLocal,makeCloud,exportShelf,importShelf,BOOKPLATE_MAX,PLATE_BYTES,validPlates,plateRefs,plateRecords,movePlates,validMomentThumb,THUMB_BYTES,validScore} from './store.js';
 import {ok,done} from './test-util.mjs';
 
 // In-memory stand-in for the firebase-firestore module. It rejects what real Firestore rejects:
@@ -285,6 +285,21 @@ const errs=[];
   ok('restore: the same again changes nothing',r6.words===0);
 }
 
+// scores run 1 to 7 (5 great, 6 and 7 all-time favourites); anything else is "not scored"; a shelf's score rides in its entry
+{
+  ok('validScore: whole numbers 1 to 7',[1,2,3,4,5,6,7].every(validScore));
+  ok('validScore: 0, 8, negatives, fractions, strings and nothing are not scores',![0,8,-1,2.5,'6',null,undefined,NaN].some(validScore));
+  const metaFor=(d,s)=>({id:d.id,title:d.title,shelf:s.shelf||'',score:s.score||0,hl:(s.hl||[]).length});
+  const A=makeLocal({marks:2});await A.open();
+  const d={id:'q',title:'Book q',blocks:[{t:'p',id:'b0',text:'hi'}],sections:[]};await A.put('doc:q',d);await A.put('state:q',{hl:[],shelf:'s1',score:7});await A.put('meta:q',metaFor(d,{shelf:'s1',score:7}));
+  const bk=JSON.parse(JSON.stringify(await exportShelf(A,null,[{id:'s1',name:'Poetry',score:6},{id:'s2',name:'Maps'}])));
+  ok('backup: a shelf keeps its score, a book keeps 7',bk.shelves[0].score===6&&!('score' in bk.shelves[1])&&bk.books[0].state.score===7);
+  bk.shelves.push({id:'s3',name:'Bad',score:9},{id:'s4',name:'Float',score:2.5});
+  const B=makeLocal({marks:2});await B.open();
+  const r=await importShelf(B,bk,[],metaFor,[]),sb=await B.get('settings:app');
+  ok('restore: the shelf score comes back, a 9 or a fraction is dropped',r.shelves.find(x=>x.id==='s1').score===6&&!('score' in r.shelves.find(x=>x.id==='s2'))&&!('score' in sb.shelves.find(x=>x.id==='s3'))&&!('score' in sb.shelves.find(x=>x.id==='s4')));
+  ok('restore: a book scored 7 comes back with 7',(await B.get('state:q')).score===7&&(await B.get('meta:q')).score===7);
+}
 // shelves (categories): the list in backups, each book's shelf on its reading state and shelf entry
 {
   const metaFor=(d,s)=>({id:d.id,title:d.title,shelf:s.shelf||'',hl:(s.hl||[]).length});

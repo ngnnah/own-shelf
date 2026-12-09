@@ -149,6 +149,7 @@ await t.run(async()=>{
   await visit('?shelf=travel');
   ok('a shelf with no series: "Books", titles on the tiles, no heading',await page.$eval('#shelfBody .cg-title',e=>e.textContent)==='Books'&&(await labels())==='Harbour Notes|Atlas of Winds'&&(await heads()).length===0);
   await putMeta(['t1','t2'],{finished:true,progress:1});await visit('?shelf=travel');
+  await page.$eval('#shelfBody [data-cg="unread"]',e=>e.scrollIntoView({block:'center'}));   // the shelf score row pushed the chip down under the trash button
   await page.click('#shelfBody [data-cg="unread"]');
   ok('every book finished: Unread shows none and says so',(await tiles()).length===0&&await page.$eval('#shelfBody .cg-none',e=>e.offsetParent!==null&&e.textContent==='Every book here is finished.'));
   await page.click('#shelfBody [data-cg="all"]');

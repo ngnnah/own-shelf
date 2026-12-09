@@ -1,4 +1,4 @@
-// Scores and sizes, from Juice's design (design/juice/scores-sizes.html): a score of one to five stars set in Book details
+// Scores and sizes, from Juice's design (design/juice/scores-sizes.html): a score of 1 to 7 set in Book details (five stars, then two hearts for the all-time favourites)
 // (Save writes it to the reading state and the shelf entry; Clear removes it; it survives a reload and a backup round trip),
 // shown as stars on the cover and as the List's Score column; Arrange by Score (unscored last, in the groups and in the List,
 // whichever way the column is sorted); a size worked out from the word count at 230 words a minute, shown on the cover and
@@ -7,7 +7,7 @@
 // with a search, Clear filters, kept until a reload; the star gold at 3:1 or better on every Look's paper and sheet, day
 // and night; no sideways scroll at 390 and 320 px in every Look, day and night, nor at 1280 px. Local mode; the books come
 // from a made-up backup. Screenshots: out/scores/. Usage: node tests/browser/scores.mjs [repo dir].
-import {mkdirSync,readFileSync,writeFileSync} from 'node:fs';
+import {mkdirSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {dirname,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {start,sleep,enterLocalMode,waitForFile} from './lib.mjs';
@@ -91,12 +91,12 @@ await t.run(async()=>{
   /* ---------- a score in Book details ---------- */
   ok('scores from the backup show as stars on the covers; unscored covers have none',JSON.stringify([await stars('m14'),await stars('m45'),await stars('m180'),await stars('none')])===JSON.stringify([{on:5,all:5},{on:2,all:5},NOSTARS,NOSTARS]));
   await openDetails('m180');
-  ok('Details: Score row of five stars, "Not scored", no Clear yet',(await page.$$('#dScore .sc-star')).length===5&&(await t.text('#dScoreNote'))==='Not scored'&&await page.$eval('#dScoreClear',b=>b.offsetParent===null));
+  ok('Details: Score row of five stars and two hearts, "Not scored", no Clear yet',(await page.$$('#dScore .sc-star')).length===7&&(await page.$$('#dScore .sc-heart')).length===2&&(await t.text('#dScoreNote'))==='Not scored'&&await page.$eval('#dScoreClear',b=>b.offsetParent===null));
   await page.click('#dScore [data-score="4"]');
-  ok('tapping the fourth star fills four, says "4 of 5" and shows Clear',await page.$$eval('#dScore .sc-star.on',s=>s.length)===4&&(await t.text('#dScoreNote'))==='4 of 5'&&await page.$eval('#dScoreClear',b=>b.offsetParent!==null)
-    &&await page.$$eval('#dScore .sc-star',s=>s.map(x=>x.getAttribute('aria-checked')).join())==='false,false,false,true,false');
+  ok('tapping the fourth star fills four, says nothing for 4 and shows Clear',await page.$$eval('#dScore .sc-star.on',s=>s.length)===4&&(await t.text('#dScoreNote'))===''&&await page.$eval('#dScoreClear',b=>b.offsetParent!==null)
+    &&await page.$$eval('#dScore .sc-star',s=>s.map(x=>x.getAttribute('aria-checked')).join())==='false,false,false,true,false,false,false');
   await page.click('#dScore [data-score="2"]');
-  ok('another star changes it',(await t.text('#dScoreNote'))==='2 of 5');
+  ok('another star changes it',await page.$$eval('#dScore .sc-star.on',s=>s.length)===2);
   await page.click('#dScore [data-score="5"]');
   await shot('details-390.png');
   await saveDetails();
@@ -105,7 +105,7 @@ await t.run(async()=>{
   await reload();
   ok('it survives a reload',JSON.stringify(await stars('m180'))===JSON.stringify({on:5,all:5}));
   await openDetails('m180');
-  ok('Details opens on it',(await t.text('#dScoreNote'))==='5 of 5'&&await page.$$eval('#dScore .sc-star.on',s=>s.length)===5);
+  ok('Details opens on it, 5 is "Great"',(await t.text('#dScoreNote'))==='Great'&&await page.$$eval('#dScore .sc-star.on',s=>s.length)===5);
   await page.click('#dScoreClear');
   ok('Clear: no stars, "Not scored", Clear gone',await page.$$eval('#dScore .sc-star.on',s=>s.length)===0&&(await t.text('#dScoreNote'))==='Not scored'&&await page.$eval('#dScoreClear',b=>b.offsetParent===null));
   await saveDetails();
@@ -209,6 +209,103 @@ await t.run(async()=>{
   await page.click('#segView [data-v="grid"]');await page.waitForSelector('#shelfBody .g-tray,#shelfBody .g-tiles');
   ok('Grid: the chips filter the books it shows',await page.$$eval('#shelfBody .cover',c=>c.length)<=3);
   await page.click('#segView [data-v="shelves"]');await page.click(chip('Short'));
+
+  /* ---------- scores 6 and 7: all-time favourites ---------- */
+  await page.setViewport(PHONE);await setPrefs({look:'leather',theme:'light',view:'shelves',group:'shelf'});await scheme('light');await reload();
+  const hearts=id=>page.$eval(cov(id),c=>({stars:c.querySelectorAll('.c-s i:not(.h)').length,on:c.querySelectorAll('.c-s i.on:not(.h)').length,hearts:c.querySelectorAll('.c-s i.h').length})).catch(()=>null);
+  await openDetails('m180');await page.click('#dScore [data-score="7"]');
+  ok('Details: heart 2 is 7, five stars and both hearts on, "All-time favourite", labelled',await page.$$eval('#dScore .sc-star.on',s=>s.length)===7&&(await t.text('#dScoreNote'))==='All-time favourite'
+    &&await page.$eval('#dScore [data-score="7"]',b=>b.getAttribute('aria-label')==='7, all-time favourite'&&b.getAttribute('aria-checked')==='true')&&await page.$eval('#dScore [data-score="5"]',b=>b.getAttribute('aria-label')==='5 stars, great'));
+  await page.click('#dScore [data-score="6"]');
+  ok('heart 1 is 6: five stars and one heart on',await page.$$eval('#dScore .sc-star.on',s=>s.length)===6&&await page.$eval('#dScore [data-score="7"]',b=>!b.classList.contains('on')));
+  await page.click('#dScore [data-score="7"]');
+  const hit=await page.$$eval('#dScore .sc-star',b=>b.map(x=>{const r=x.getBoundingClientRect();return [Math.round(r.width),Math.round(r.height)];}));
+  ok('the picker at 390 px: every mark a tap target at least 36 wide and 44 tall, the row not wider than the dialog',hit.every(([w,h])=>w>=36&&h>=44)&&await noSide());
+  await shot('scores7-details-picker-390.png');
+  await saveDetails();
+  ok('Save: a 7 shows five stars and two hearts on the cover',JSON.stringify(await hearts('m180'))===JSON.stringify({stars:5,on:5,hearts:2})&&(await idb('state:m180')).score===7&&(await idb('meta:m180')).score===7);
+  await openDetails('tiny');await page.click('#dScore [data-score="6"]');await saveDetails();
+  ok('a 6 shows five stars and one heart',JSON.stringify(await hearts('tiny'))===JSON.stringify({stars:5,on:5,hearts:1}));
+  ok('a 5 has five stars and no hearts; a 4 shows four on of five and no hearts',JSON.stringify(await hearts('m14'))===JSON.stringify({stars:5,on:5,hearts:0})&&JSON.stringify(await hearts('m15'))===JSON.stringify({stars:5,on:4,hearts:0}));
+  ok('a cover says "7, all-time favourite" to a screen reader',await page.$eval(cov('m180'),c=>/7, all-time favourite/.test(c.getAttribute('aria-label'))));
+  await reload();
+  ok('a book scored 7 survives a reload',JSON.stringify(await hearts('m180'))===JSON.stringify({stars:5,on:5,hearts:2})&&(await idb('state:m180')).score===7);
+  ok('the ★4+ chip takes 4 to 7',await (async()=>{await page.click(chip('star4'));const r=(await seeing())===idsOf('m14','m15','m44','m181','m180','tiny');await page.click(chip('star4'));return r;})());
+  await group('score');
+  ok('Arrange by Score: 7 · All-time favourite, 6 · All-time favourite, 5 stars … 2 stars, Not scored',(await labelsOf()).join('|')==='7 · All-time favourite|6 · All-time favourite|5 stars|4 stars|3 stars|2 stars|Not scored');
+  await page.click('#segView [data-v="list"]');await page.waitForSelector('.tbl');
+  ok('List: the 7 is first, then the 6, then the 5',(await rows()).slice(0,3).join('|')==='Three Hours|Tiny|Fourteen Minutes');
+  ok('List: the 7 cell has five stars and two hearts and says so; a 5 has no hearts',await page.$eval('.tbl tbody tr td.c-score',c=>c.getAttribute('aria-label')==='7, all-time favourite'&&c.querySelectorAll('.c-s i:not(.h)').length===5&&c.querySelectorAll('.c-s i.h').length===2)
+    &&await page.$eval('.tbl tbody tr:nth-child(3) td.c-score',c=>c.querySelectorAll('.c-s i.h').length===0));
+  await page.click('.tbl [data-sort="score"]');
+  ok('List: lowest first puts the 7 and 6 last of the scored, the unscored still last',await (async()=>{const r=await rows();return r.indexOf('Three Hours')>r.indexOf('Tiny')&&r.indexOf('Tiny')>r.indexOf('Fourteen Minutes')&&['Just Fifteen','No Length Known'].includes(r[r.length-1]);})());
+  await page.click('.tbl [data-sort="score"]');
+  await shot('scores7-list-390.png');
+  for(const w of [390,320]){await view(w);ok(`List at ${w} px with a 7: no sideways scroll (the table scrolls inside its box at 320); at 390 the Score cell is fully on screen`,await noSide()&&(w===320||await page.$$eval('.tbl td.c-score',c=>c.every(x=>x.getBoundingClientRect().right<=innerWidth-16))));}
+  await view(390);
+  await page.click('#segView [data-v="shelves"]');await group('shelf');
+  for(const w of [390,320]){await view(w);ok(`covers scored 5, 6 and 7 at ${w} px: marks inside the cover, no sideways scroll`,await noSide()&&await page.$$eval('#shelfBody .c-s',e=>e.every(x=>x.scrollWidth<=x.closest('.cover').clientWidth+.5&&x.getBoundingClientRect().right<=x.closest('.cover').getBoundingClientRect().right)));
+    await openDetails('tiny');
+    ok(`Book details picker at ${w} px: seven marks tappable (44 tall, 30 or wider), inside the dialog, Clear reachable`,await noSide()&&await page.evaluate(()=>{const d=document.querySelector('#detM .dlg').getBoundingClientRect();return [...document.querySelectorAll('#dScore .sc-star,#dScoreClear')].every(b=>{const r=b.getBoundingClientRect();return r.left>=d.left-.5&&r.right<=d.right+.5&&r.height>=44&&r.width>=30;});}));
+    if(w===320) await shot('scores7-details-picker-320.png');
+    await page.keyboard.press('Escape');await until(()=>document.querySelector('#detM').classList.contains('hidden'));}
+  await view(390);
+  await page.click('#segGroup [data-g="shelf"]');
+  // a shelf with covers scored 5, 6 and 7: History holds m14? use Travel (m14=5, tiny moved there for the shot)
+  await openDetails('tiny');await page.select('#dShelf','travel');await saveDetails();
+  await openDetails('m180');await page.select('#dShelf','travel');await saveDetails();
+  await group('score');await page.evaluate(()=>scrollTo(0,0));await sleep(3200);await page.evaluate(()=>document.querySelector('#shelfBody').scrollIntoView());await sleep(200); // the covers scored 7, 6 and 5, one group each
+  await shot('scores7-shelf-covers-390.png');await group('shelf');
+  // clearing a 7
+  await openDetails('m180');await page.click('#dScoreClear');await saveDetails();
+  ok('Clear removes a 7: no marks, nothing stored',JSON.stringify(await hearts('m180'))===JSON.stringify(null)||JSON.stringify(await stars('m180'))===JSON.stringify(NOSTARS));
+  await openDetails('m180');await page.click('#dScore [data-score="7"]');await saveDetails();
+
+  /* ---------- a shelf's own score ---------- */
+  const goShelfPage=async id=>{await sleep(150);await settle();await page.goto(t.base+'?shelf='+id,{waitUntil:'networkidle0'});await page.waitForSelector('#soScore');};
+  await goShelfPage('history');
+  ok('the shelf page has a Shelf score row: seven marks, "Not scored", no Clear',(await page.$$('#soScore .sc-star')).length===7&&(await t.text('.sc-mean'))==='Not scored'&&!(await page.$('#soScore .sc-clear')));
+  await page.click('#soScore [data-score="6"]');await sleep(200);
+  ok('a tap saves at once: six marks on, "All-time favourite", Clear shown, no Save needed',await page.$$eval('#soScore .sc-star.on',s=>s.length)===6&&(await t.text('.sc-mean'))==='All-time favourite'&&!!(await page.$('#soScore .sc-clear')));
+  ok('it is stored on the shelf entry in settings, next to id and name',await (async()=>{for(let i=0;i<20;i++){const a=await idb('settings:app');const h=a&&a.shelves&&a.shelves.find(x=>x.id==='history');if(h&&h.score===6) return h.name==='History';await sleep(100);}return false;})());
+  ok('the heading shows five stars and one heart beside the shelf name',await page.$eval('.shelf-row.so .shelf-label',h=>h.querySelectorAll('.c-s i:not(.h)').length===5&&h.querySelectorAll('.c-s i.h').length===1));
+  const sPicker=await page.$$eval('#soScore .sc-star',b=>b.map(x=>{const r=x.getBoundingClientRect();return [Math.round(r.width),Math.round(r.height)];}));
+  ok('the shelf picker marks are tap targets (36 wide, 44 tall) and the page does not scroll sideways',sPicker.every(([w,h])=>w>=36&&h>=44)&&await noSide());
+  await shot('scores7-shelf-page-picker-390.png');
+  await view(320);ok('shelf picker at 320 px: inside the page, 30 or wider, no sideways scroll',await noSide()&&await page.$$eval('#soScore .sc-star,#soScore .sc-clear',b=>b.every(x=>{const r=x.getBoundingClientRect();return r.right<=innerWidth&&r.height>=44&&r.width>=30;})));
+  await shot('scores7-shelf-page-picker-320.png');await view(390);
+  await reload();
+  ok('the shelf score survives a reload (Shelves board)',await page.$eval('.shelf-row[data-shelf="history"] .shelf-label',h=>h.querySelectorAll('.c-s i.h').length===1&&h.querySelectorAll('.c-s i:not(.h)').length===5)&&await page.$eval('.shelf-row[data-shelf="travel"] .shelf-label',h=>!h.querySelector('.c-s')));
+  await page.evaluate(()=>document.querySelector('.shelf-row[data-shelf="history"]').scrollIntoView());await sleep(150);
+  await shot('scores7-shelf-board-390.png');
+  ok('the board marks fit at 390 and 320 px',await (async()=>{let r=true;for(const w of [390,320]){await view(w);r=r&&await noSide()&&await page.$$eval('.shelf-label .c-s',e=>e.every(x=>x.getBoundingClientRect().right<=innerWidth));}await view(390);return r;})());
+  // rename keeps it
+  await page.click('.shelf-row[data-shelf="history"] .sl-name');await page.waitForSelector('#shelfM:not(.hidden)');
+  await page.$eval('#shName',i=>{i.value='';});await page.type('#shName','Old Times');await page.click('#shSave');await until(()=>document.querySelector('#shelfM').classList.contains('hidden'));
+  ok('renaming the shelf keeps its score',await page.$eval('.shelf-row[data-shelf="history"] .shelf-label',h=>h.querySelector('.sl-name').textContent==='Old Times'&&h.querySelectorAll('.c-s i.h').length===1));
+  // the Grid view's tile
+  await page.click('#segView [data-v="grid"]');await page.waitForSelector('.g-tiles');
+  ok('the Grid view\'s shelf tile shows it too',await page.$eval('.g-tile[data-shelf="history"]',t=>t.querySelectorAll('.c-s i.h').length===1&&/all-time favourite/.test(t.getAttribute('aria-label'))));
+  await page.click('#segView [data-v="shelves"]');
+  // moving a shelf and a backup carry it
+  await page.click('.shelf-row[data-shelf="history"] .sl-name');await page.waitForSelector('#shelfM:not(.hidden)');await page.click('#shDown').catch(()=>{});
+  await page.keyboard.press('Escape');await sleep(200);
+  ok('moving the shelf keeps its score',await (async()=>{const a=await idb('settings:app');const h=a.shelves.find(x=>x.id==='history');return h&&h.score===6&&h.name==='Old Times';})());
+  await page.click('#setBtn');await page.waitForSelector('#setM:not(.hidden)');rmSync(join(t.dl,bkf));await page.click('#backupBtn');
+  const bkf2=await waitForFile(t.dl,/^own-shelf-backup-.*\.json$/);
+  const bk2=bkf2&&JSON.parse(readFileSync(join(t.dl,bkf2),'utf8'));
+  ok('a backup carries the shelf score',bk2&&bk2.shelves.find(x=>x.id==='history').score===6);
+  await page.keyboard.press('Escape');await until(()=>document.querySelector('#setM').classList.contains('hidden'));
+  // deleting a shelf to the Trash and restoring keeps it
+  await goShelfPage('history');
+  await page.click('#soScore .sc-clear');await sleep(200);
+  ok('Clear on the shelf page: no marks, "Not scored", the field is gone from the entry',await page.$$eval('#soScore .sc-star.on',s=>s.length)===0&&(await t.text('.sc-mean'))==='Not scored'&&await (async()=>{for(let i=0;i<20;i++){const h=(await idb('settings:app')).shelves.find(x=>x.id==='history');if(h&&!('score' in h)) return true;await sleep(100);}return false;})());
+  await page.click('#soScore [data-score="7"]');await sleep(200);
+  ok('deleting the shelf keeps its score in the Trash entry',await (async()=>{
+    await page.click('.shelf-row.so .sl-name');await page.waitForSelector('#shelfM:not(.hidden)');await page.click('#shDel');await sleep(100);await page.click('#shDel');
+    await until(()=>document.querySelector('#shelfM').classList.contains('hidden'));
+    const tr=(await page.evaluate(()=>new Promise(res=>{const r=indexedDB.open('upwind',1);r.onsuccess=()=>{const g=r.result.transaction('kv').objectStore('kv').getAll();g.onsuccess=()=>{r.result.close();res(g.result.filter(x=>x&&x.kind==='shelf'&&x.shelf&&x.shelf.id==='history').map(x=>x.shelf.score));};};})));
+    return tr.length===1&&tr[0]===7;})());
 
   /* ---------- the star gold on every Look's paper ---------- */
   const looks=await page.evaluate(()=>[...document.querySelectorAll('#sLook .lk')].map(b=>b.dataset.look));

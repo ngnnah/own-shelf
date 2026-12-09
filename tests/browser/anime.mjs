@@ -143,7 +143,7 @@ await t.run(async()=>{
   await page.click('#anDrop');
   ok('switching it off restores Watching',(await text('#anStatus')).startsWith('Status: Watching'));
   await page.click('#anScore [data-score="4"]');
-  ok('My score: four stars on',(await page.$$eval('#anScore .sc-star.on',l=>l.length))===4&&(await page.$$eval('#anScore .sc-star',l=>l.length))===5);
+  ok('My score: four stars on',(await page.$$eval('#anScore .sc-star.on',l=>l.length))===4&&(await page.$$eval('#anScore .sc-star',l=>l.length))===7);
   // take
   ok('My take starts with none picked, Overall and Story offered',(await text('#anPicked')).includes('Tap phrases')&&(await page.$$eval('#anGroups .gl',l=>l.map(x=>x.textContent))).join()==='Overall,Story');
   await page.click('#anGroups [data-tag="An instant favourite"]');
@@ -618,8 +618,9 @@ await t.run(async()=>{
     ok(`${label}: show sheet fits`,!(await wide()));
     ok(`${label}: the date rows fit, the clear × included`,await page.$$eval('#anPage .an-date',rs=>rs.length===2&&rs.every(r=>{const b=r.getBoundingClientRect();return [...r.children].filter(c=>c.offsetParent).every(c=>{const x=c.getBoundingClientRect();return x.right<=b.right+1&&x.left>=b.left-1&&x.right<=innerWidth;});})));
     if(label==='1280') ok('1280: the show page is a centred column under its header',await page.$eval('#anPage .an-col',e=>{const r=e.getBoundingClientRect();return r.width<=641&&r.width>400&&Math.abs(r.left-(innerWidth-r.right))<3;}));
-    const sm=await small('#anPage button, #anPage input, #anPage .chip, #anPage a');
+    const sm=await small('#anPage button:not(.sc-star), #anPage input, #anPage .chip, #anPage a');   // the seven score marks share one row: 44 tall, 30 or wider (the picker check below)
     ok(`${label}: 44 px targets in the sheet (${sm.join(',')})`,label==='1280'||sm.length===0);
+    ok(`${label}: the score marks are 44 tall and 30 or wider`,await page.$$eval('#anPage .sc-star',l=>l.length===7&&l.every(b=>{const r=b.getBoundingClientRect();return r.height>=44&&r.width>=30;})));
     await t.shot(`sheet-${label}`);
     await page.$eval('#anStarted',e=>e.scrollIntoView({block:'center'}));await t.shot(`dates-${label}`);
     await page.click('#anStrip .an-mi');await page.waitForSelector('#anViewL .mv');
@@ -690,6 +691,42 @@ await t.run(async()=>{
   ok('1280: the list has no sideways scroll',!(await wide()));
   await page.click('#anLay [data-lay="m"]');
   await touch(390,844);
+
+  /* ---------- scores 1 to 7: five stars, then two hearts for the all-time favourites ---------- */
+  await page.goto(t.base+'?view=anime',{waitUntil:'networkidle0'});await t.landed();await until(()=>document.querySelectorAll('.an-card').length>3);
+  await openCard('Lantern Tide');
+  ok('My score: five stars and two hearts, seven radios, then Clear',(await page.$$eval('#anScore .sc-star',l=>l.length))===7&&(await page.$$eval('#anScore .sc-heart',l=>l.length))===2);
+  ok('My score 4 says nothing; 5 says Great',(await text('#anScoreNote'))===''&&await (async()=>{await page.click('#anScore [data-score="5"]');const g=(await text('#anScoreNote'))==='Great'&&(await page.$eval('#anScore [data-score="5"]',b=>b.getAttribute('aria-label')))==='5 stars, great';await page.click('#anScore [data-score="4"]');return g;})());
+  await page.click('#anScore [data-score="6"]');
+  ok('heart 1 is 6: six on, All-time favourite, labelled',(await page.$$eval('#anScore .sc-star.on',l=>l.length))===6&&(await text('#anScoreNote'))==='All-time favourite'&&(await page.$eval('#anScore [data-score="6"]',b=>b.getAttribute('aria-label')))==='6, all-time favourite');
+  await page.$eval('#anScore',e=>e.scrollIntoView({block:'center'}));await sleep(150);await t.shot('scores7-anime-my-score-6-390');
+  await page.click('#anScore [data-score="7"]');
+  ok('heart 2 is 7: all seven on',(await page.$$eval('#anScore .sc-star.on',l=>l.length))===7);
+  ok('the anime picker at 390: marks 36 or wider and 44 tall, no sideways scroll',await page.$$eval('#anScore .sc-star,#anScore .sc-clear',l=>l.every(b=>{const r=b.getBoundingClientRect();return r.height>=44&&r.width>=30&&r.right<=innerWidth;}))&&!(await wide()));
+  await saveSheet();
+  ok('Save: the record holds 7',(await byTitle('Lantern Tide')).score===7);
+  ok('its card shows five stars and two hearts, "7, all-time favourite"',await page.evaluate(()=>{const c=[...document.querySelectorAll('.an-card')].find(c=>c.querySelector('.an-name').textContent==='Lantern Tide').querySelector('.mst');return c.getAttribute('aria-label')==='7, all-time favourite'&&c.querySelectorAll('i:not(.h)').length===5&&c.querySelectorAll('i.h').length===2;}));
+  await page.reload({waitUntil:'networkidle0'});await t.landed();await until(()=>document.querySelectorAll('.an-card').length>3);
+  ok('a 7 survives a reload',(await byTitle('Lantern Tide')).score===7&&await page.$$eval('.an-card .mst i.h',l=>l.length)>=2);
+  for(const w of [390,320]){
+    await touch(w,w===390?844:700);
+    await page.click('#anLay [data-lay="s"]');await until(()=>!!document.querySelector('.an-grid.s'));
+    ok(`Grid S at ${w} px: the 7's card shows five stars and two hearts inside its card, no sideways scroll`,!(await wide())&&await page.evaluate(()=>{const c=[...document.querySelectorAll('.an-card')].find(c=>c.querySelector('.an-name').textContent.startsWith('Lantern Tide')),m=c.querySelector('.mst'),r=m.getBoundingClientRect(),cr=c.getBoundingClientRect();return m.querySelectorAll('i.h').length===2&&r.right<=cr.right+.5&&r.left>=cr.left-.5;}));
+    if(w===390){await page.evaluate(()=>[...document.querySelectorAll('.an-card')].find(c=>c.querySelector('.an-name').textContent.startsWith('Lantern Tide')).scrollIntoView({block:'center'}));await sleep(150);await t.shot('scores7-anime-grid-s-390');}
+    await page.click('#anLay [data-lay="list"]');await until(()=>!!document.querySelector('.an-list'));
+    ok(`List at ${w} px: the 7's row shows its marks, no sideways scroll`,!(await wide())&&await page.$$eval('.an-li .mst i.h',l=>l.length)>=2);
+    await page.click('#anLay [data-lay="m"]');
+    await openCard('Lantern Tide');
+    ok(`the picker at ${w} px: seven marks inside the page, 44 tall, 30 or wider, Clear reachable`,!(await wide())&&await page.$$eval('#anScore .sc-star,#anScore .sc-clear',l=>l.every(b=>{const r=b.getBoundingClientRect();return r.height>=44&&r.width>=30&&r.right<=innerWidth;})));
+    if(w===320){await page.$eval('#anScore',e=>e.scrollIntoView({block:'center'}));await sleep(150);await t.shot('scores7-anime-my-score-320');}
+    await page.click('#anPage [data-cancel]');await until(()=>!document.querySelector('#anPage'));
+  }
+  await touch(390,844);
+  await openCard('Lantern Tide');await page.click('#anScore [data-score="0"]');
+  ok('Clear: no marks on, no note, Clear hidden',(await page.$$eval('#anScore .sc-star.on',l=>l.length))===0&&(await text('#anScoreNote'))===''&&!(await vis('#anScore .sc-clear')));
+  await saveSheet();
+  ok('Save: the score is gone and the card has no marks',!(await byTitle('Lantern Tide')).score&&await page.evaluate(()=>!([...document.querySelectorAll('.an-card')].find(c=>c.querySelector('.an-name').textContent==='Lantern Tide').querySelector('.mst'))));
+  await openCard('Lantern Tide');await page.click('#anScore [data-score="4"]');await saveSheet();
 
   /* ---------- Looks: every Look, light and dark ---------- */
   await page.goto(t.base+'?view=anime',{waitUntil:'networkidle0'});await page.waitForSelector('#anime:not(.hidden)');

@@ -17,6 +17,8 @@
 import { mergeExtras, mergeLog } from './vocab.js';
 
 /* ---------------- this device only (IndexedDB) ---------------- */
+// A score is a whole number 1 to 7 (1 to 5 stars, 6 and 7 all-time favourites); anything else is "not scored".
+export const validScore = n => Number.isInteger(n) && n >= 1 && n <= 7;
 const PLAIN = ['pos', 'pg', 'maxP', 'readMs', 'done', 'finished', 'shelf', 'score', 'opened'];   // a state's fields besides its marks
 const MARKS = ['hl', 'bm'];
 export const MARKS_VERSION = 2;
@@ -437,7 +439,7 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
 // Format: { app: 'upwind', version: 1, exported, books: [{ meta, doc, state }], words, entries, shelves, studyLog }.
 // The artifact's "Back up shelf" button writes the same format, without words, entries, shelves and studyLog.
 // entries: the commonplace book's entries (entry:<id>); an older backup has none.
-// shelves: the shelf list ([{ id, name }] in order); each book's shelf id is in its state (state.shelf).
+// shelves: the shelf list ([{ id, name, score? }] in order; score is 1 to 7); each book's shelf id is in its state (state.shelf).
 // studyLog: settings:app's count of Study's reviews by day (see vocab.js).
 // bookplates: in a backup, [{ id, src, added }] (src a data URL), as before. In the store, settings:app's `bookplates` is
 // only the list and its order, [{ id, added }]; each picture is its own record "plate:<id>" = { id, src }, one under
@@ -508,7 +510,7 @@ export async function importShelf(db, data, existing, metaFor, shelves = [], opt
     const set = (await db.get('settings:app')) || {}, mine = Array.isArray(set.shelves);
     let plateList = null;
     if (Array.isArray(data.shelves)) {
-      const theirs = data.shelves.filter(s => s && s.id && s.name).map(({ id, name }) => ({ id, name }));
+      const theirs = data.shelves.filter(s => s && s.id && s.name).map(({ id, name, score }) => ({ id, name, ...(validScore(score) ? { score } : {}) }));
       const [a, b] = mine ? [set.shelves, theirs] : [theirs, shelves.filter(s => existing.some(m => m.shelf === s.id))];
       const add = b.filter(s => !a.some(x => x.id === s.id));
       if (!mine || add.length) res.shelves = [...a, ...add];

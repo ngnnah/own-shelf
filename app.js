@@ -320,7 +320,7 @@ const shelfIdx=m=>{const i=shelves().findIndex(s=>s.id===shelfOf(m));return i<0?
 const sortTitle=m=>nbFold(m.title).replace(/^(the|an?)\s+/,'');
 function groupKey(m){
   if(prefs.group==='title'){const c=sortTitle(m)[0]||'';return /[a-z]/.test(c)?{k:c,label:c.toUpperCase()}:{k:'~',label:'#'};}
-  if(prefs.group==='score'){const s=m.score||0;return {k:s,label:s?scoreText(s):'Not scored'};} // 5 stars first, Not scored last
+  if(prefs.group==='score'){const s=m.score||0;return {k:s,label:s?(s>5?`${s} · All-time favourite`:scoreText(s)):'Not scored'};} // 7 first, Not scored last
   if(prefs.group==='added') return {k:new Date(m.added).getFullYear()*100+new Date(m.added).getMonth(),label:fmtMonth(m.added)};
   if(prefs.group==='written') return m.writtenSort?{k:+m.writtenSort.slice(0,4),label:m.writtenSort.slice(0,4)}:{k:-1,label:'Undated'};
   return m.author?{k:m.author.toLowerCase(),label:m.author}:{k:'￿',label:'Unknown author'};
@@ -332,8 +332,15 @@ const fmtWords=w=>!(w>0)?'':w<1000?`${w} word${w===1?'':'s'}`:`${w<9950?(w/1000)
 // is worked out from the word count at 230 words a minute (minsOf, so it agrees with the "N min" shown): under 15 minutes
 // Short, 15 to 44 Medium, 45 minutes to 3 hours Long, over 3 hours Book; none when the length is unknown.
 const STAR='<svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26"/></svg>';
-const starsHTML=(n,cls)=>`<span class="${cls}" aria-hidden="true">`+[1,2,3,4,5].map(i=>`<i class="${i<=n?'on':'off'}">${STAR}</i>`).join('')+'</span>';
-const scoreText=n=>`${n} star${n===1?'':'s'}`;
+const HEART='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21.2C5.2 16.8 1.6 12.8 1.6 8.7 1.6 5.8 3.8 3.6 6.6 3.6c2.2 0 4.1 1.2 5.4 3.1 1.3-1.9 3.2-3.1 5.4-3.1 2.8 0 5 2.2 5 5.1 0 4.1-3.6 8.1-10.4 12.5z"/></svg>';
+// Scores run 1 to 7 (Nhat, 2026-12-10): 1 to 5 stars, 5 is great; 6 and 7 are all-time favourites, five stars plus one or
+// two hearts. The marks shown are the ones the score earns: a 5 has five stars and no empty hearts.
+const starsHTML=(n,cls)=>`<span class="${cls}" aria-hidden="true">`+[1,2,3,4,5].map(i=>`<i class="${i<=n?'on':'off'}">${STAR}</i>`).join('')+[6,7].filter(i=>i<=n).map(()=>`<i class="on h">${HEART}</i>`).join('')+'</span>';
+const scoreText=n=>n>5?`${n}, all-time favourite`:`${n} star${n===1?'':'s'}`;
+const scoreLabel=n=>n===5?'5 stars, great':scoreText(n);
+const scoreMeaning=n=>n===5?'Great':n>5?'All-time favourite':'';
+const scorePickHTML=n=>[1,2,3,4,5,6,7].map(i=>`<button type="button" class="sc-star${i>5?' sc-heart':''}${i===6?' gap':''}${i<=n?' on':''}" data-score="${i}" role="radio" aria-checked="${i===n}" aria-label="${scoreLabel(i)}">${i>5?HEART:STAR}</button>`).join('');
+const shScoreAria=s=>s.score?`, ${scoreText(s.score)}`:'';
 const sizeOf=w=>{if(!(w>0)) return null;const mins=minsOf(w);return {mins,name:mins<15?'Short':mins<45?'Medium':mins<=180?'Long':'Book'};};
 const fmtMins=m=>m<60?`${m} min`:`${Math.floor(m/60)}h${m%60?` ${m%60}m`:''}`;
 // The chips under the search box (Short, Medium, Long, Book, ★4+) filter what the shelf shows: sizes are alternatives,
@@ -416,15 +423,20 @@ function renderShelf(){
 // the shelf dialog (rename, Contents, Copy link).
 const SHELF_PAGES=[['contents','Contents'],['grid','Grid'],['covers','Covers']];
 const shelfPageMode=sh=>SHELF_PAGES.some(([k])=>k===prefs.shelfPage)?prefs.shelfPage:shelfParts(sh).some(p=>p.series)?'contents':'covers';
+// A shelf's own score (1 to 7, the same marks as a book's), set on its page and saved at once; `score` is an optional field
+// of the shelf's entry in settings:app, so a rename, a move, the Trash and a backup carry it with the entry.
+const shelfScoreHTML=s=>`<div class="so-score"><div class="d-lab"><span class="so-sl" id="soScoreLb">Shelf score</span><span class="sc-mean">${s.score?scoreMeaning(s.score):'Not scored'}</span></div><div class="sc-pick" id="soScore" role="radiogroup" aria-labelledby="soScoreLb" data-shelf="${esc(s.id)}"><span class="sc-stars">${scorePickHTML(s.score||0)}</span>${s.score?'<button type="button" class="sc-clear" data-score="0">Clear</button>':''}</div></div>`;
+function setShelfScore(id,n){saveShelves(shelves().map(x=>{if(x.id!==id) return x;const {score,...r}=x;return n?{...r,score:n}:r;}));}
 function shelfOnlyHTML(list){
   const s=shelves().find(x=>x.id===shelfOnly),q=$('#q').value.trim(),mode=shelfPageMode(s.id);
   const top=`<div class="so-top"><button class="btn ghost so-back" data-all-shelves>← All shelves</button><div class="seg so-seg" role="group" aria-label="Show this shelf as">`+
     SHELF_PAGES.map(([k,l])=>`<button data-so="${k}" aria-pressed="${k===mode}">${l}</button>`).join('')+`</div></div>`;
-  if(mode==='contents') return `<div class="ct-col">${top}${contentsHTML(s)}</div>`;
-  if(mode==='grid') return `<div class="ct-col">${top}${cgHTML(s)}</div>`;
+  const sc=shelfScoreHTML(s);
+  if(mode==='contents') return `<div class="ct-col">${top}${sc}${contentsHTML(s)}</div>`;
+  if(mode==='grid') return `<div class="ct-col">${top}${sc}${cgHTML(s)}</div>`;
   const l=shelfBooks(shelfOnly,list);
-  return top+`<section class="shelf-row so" data-shelf="${esc(s.id)}"><h3 class="shelf-label">`+
-    `<button class="sl-name" data-shelf-edit="${esc(s.id)}" aria-label="${esc(s.name)}: rename, copy link or delete">${esc(s.name)}</button>${l.length?`<small>${l.length}</small>`:''}</h3>`+
+  return top+sc+`<section class="shelf-row so" data-shelf="${esc(s.id)}"><h3 class="shelf-label">`+
+    `<button class="sl-name" data-shelf-edit="${esc(s.id)}" aria-label="${esc(s.name)}${shScoreAria(s)}: rename, copy link or delete">${esc(s.name)}</button>${s.score?starsHTML(s.score,'c-s sl-s'):''}${l.length?`<small>${l.length}</small>`:''}</h3>`+
     `<div class="books">${l.length?l.map(bookHTML).join(''):`<p class="sl-hint">${q?`Nothing on this shelf matches “${esc(q)}”.`:'No books on this shelf yet.'}</p>`}</div><div class="plank"></div></section>`;
 }
 // What a shelf's Contents and Grid share: its parts in reading order, the book last opened on it, Continue's book (the
@@ -507,7 +519,7 @@ function shelfRows(list){
     const fold=shut.has(s.id);
     return `<section class="shelf-row${fold?' shut':l.length?'':' bare'}" data-shelf="${esc(s.id)}"><h3 class="shelf-label">`+
       `<button class="sl-fold" data-fold="${esc(s.id)}" aria-label="${fold?'Expand':'Collapse'} ${esc(s.name)}" title="${fold?'Expand':'Collapse'}">${fold?'▸':'▾'}</button>`+
-      `${s.id?`<button class="sl-name" data-shelf-edit="${esc(s.id)}" aria-label="${esc(s.name)}: rename, move or delete">${esc(s.name)}</button>`:'<span>Unsorted</span>'}${l.length?`<small>${l.length}</small>`:''}${s.id&&parts.some(p=>p.series)?`<a class="sl-ct" href="${esc(appUrl('shelf',s.id))}" data-contents="${esc(s.id)}">${ICO_LIST}Contents</a>`:''}</h3>`+
+      `${s.id?`<button class="sl-name" data-shelf-edit="${esc(s.id)}" aria-label="${esc(s.name)}${shScoreAria(s)}: rename, move or delete">${esc(s.name)}</button>${s.score?starsHTML(s.score,'c-s sl-s'):''}`:'<span>Unsorted</span>'}${l.length?`<small>${l.length}</small>`:''}${s.id&&parts.some(p=>p.series)?`<a class="sl-ct" href="${esc(appUrl('shelf',s.id))}" data-contents="${esc(s.id)}">${ICO_LIST}Contents</a>`:''}</h3>`+
       (fold?'':`<div class="books">${l.length?l.map(bookHTML).join(''):'<p class="sl-hint">Drag books here</p>'}</div>`)+'<div class="plank"></div></section>';}).join('');
 }
 // The Grid view, by shelf whatever Arrange by says: a tray of Unsorted's books, newest first, over a tile per shelf with
@@ -521,7 +533,7 @@ function gridHTML(list){
   return `<section class="g-tray" data-pick="" aria-label="${esc(name)}"><h3 class="shelf-label"><span>${esc(name)}</span>${l.length?`<small>${l.length}</small>`:''}</h3>`+
     (l.length?`<div class="books">${l.map(bookHTML).join('')}</div>`:`<p class="sl-hint g-hint">Every book is on a shelf. Tap one to open it.</p>`)+
     `<div class="plank"></div></section><div class="g-tiles">${shelves().map(s=>{const b=by.get(s.id);
-      return `<div class="g-cell"><button class="g-tile" data-tile="${esc(s.id)}" data-shelf="${esc(s.id)}" aria-label="${esc(s.name)}, ${b.length?plural(b.length,'book'):'empty'}"><span class="g-name">${esc(s.name)}</span>${b.length?`<small>${b.length}</small>`:''}`+
+      return `<div class="g-cell"><button class="g-tile" data-tile="${esc(s.id)}" data-shelf="${esc(s.id)}" aria-label="${esc(s.name)}${shScoreAria(s)}, ${b.length?plural(b.length,'book'):'empty'}"><span class="g-name">${esc(s.name)}</span>${b.length?`<small>${b.length}</small>`:''}${s.score?starsHTML(s.score,'c-s sl-s'):''}`+
         `<span class="g-minis">${b.length?b.slice(0,4).map(mini).join(''):'<span class="sl-hint">Drag books here</span>'}</span></button>`+
         `<button class="g-more" data-shelf-edit="${esc(s.id)}" aria-label="${esc(s.name)}: rename, move or delete" title="Rename, move or delete">⋯</button></div>`;}).join('')}</div>`;
 }
@@ -552,6 +564,7 @@ $('#shelf').addEventListener('click',e=>{
   const o=e.target.closest('[data-open]'); if(o){openBook(o.dataset.open);return;}
   const ed=e.target.closest('[data-edit]'); if(ed){openDetails(ed.dataset.edit);return;}
   if(e.target.closest('[data-add]')){resumeImport();return;}
+  const ss=e.target.closest('#soScore [data-score]'); if(ss){setShelfScore(ss.closest('#soScore').dataset.shelf,+ss.dataset.score);return;}
   const cg=e.target.closest('[data-cg]'); if(cg){cgShow(cg.dataset.cg==='unread');return;}
   if(e.target.closest('[data-cg-last]')){cgToLast();return;}
   const so=e.target.closest('[data-so]'); if(so){prefs.shelfPage=so.dataset.so;savePrefs();renderShelf();const b=document.querySelector(`#shelfBody [data-so="${so.dataset.so}"]`);if(b) b.focus({preventScroll:true});return;}
@@ -1071,12 +1084,12 @@ addEventListener('drop',e=>{e.preventDefault();dragDepth=0;$('#dropAll').classLi
 let detId=null,detWas='';
 // what the fields and the cover pick hold, so a tap outside can tell whether there is anything to save
 const detNow=()=>{const p=$('#dCover [aria-pressed="true"]');return ['#dTitle','#dAuthor','#dWritten','#dSource'].map(s=>$(s).value.trim()).concat(p?p.dataset.c:'',$('#dShelf').value,detScore).join('\n');};
-// Score in Details: five stars and Clear, held here until Save (or a tap outside) like the other fields; Size is worked out
+// Score in Details: five stars, two hearts and Clear, held here until Save (or a tap outside) like the other fields; Size is worked out
 // from the length (sizeOf), nothing stored
 let detScore=0;
 function drawScore(){
-  $('#dScore .sc-stars').innerHTML=[1,2,3,4,5].map(i=>`<button type="button" class="sc-star${i<=detScore?' on':''}" data-score="${i}" role="radio" aria-checked="${i===detScore}" aria-label="${scoreText(i)}">${STAR}</button>`).join('');
-  $('#dScoreNote').textContent=detScore?`${detScore} of 5`:'Not scored';
+  $('#dScore .sc-stars').innerHTML=scorePickHTML(detScore);
+  $('#dScoreNote').textContent=detScore?scoreMeaning(detScore):'Not scored';
   $('#dScoreClear').classList.toggle('hidden',!detScore);
 }
 $('#dScore').onclick=e=>{
@@ -2428,7 +2441,7 @@ $('#expDl').onclick=()=>{
 };
 $('#nbBtn').onclick=()=>openNotebook();
 // The Anime page (anime.js): its own view, address ?view=anime, and a show's own page at ?view=anime&show=<id>. The shelf's TV button pushes it; Shelf (or Back) returns.
-AN.init({ls,db:()=>DB,toast,movedToTrash,toTrash,shrinkImage,STAR,show,goShelf,fetchPage:helperPage,back:()=>{if(history.state&&history.state.own==='anime') history.back(); else goShelf();}});
+AN.init({ls,db:()=>DB,toast,movedToTrash,toTrash,shrinkImage,STAR,HEART,scorePickHTML,scoreMeaning,show,goShelf,fetchPage:helperPage,back:()=>{if(history.state&&history.state.own==='anime') history.back(); else goShelf();}});
 $('#anBtn').onclick=()=>{AN.open();};
 $('#expBook').onclick=()=>openExport('book');
 

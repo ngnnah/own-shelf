@@ -204,7 +204,8 @@ function row(a, tod) {
   const parts = [`<span>${esc(status)}</span>`, placeName(a.source) ? `<span class="pl">${esc(placeName(a.source))}</span>` : ''].filter(Boolean).join('<span aria-hidden="true">·</span>');
   return `<button class="an-card an-li" type="button" data-id="${esc(a.id)}">${pos}<div class="an-lb"><p class="an-name">${esc(a.title)}${malBadge(a)}</p><div class="an-meta">${a.score ? stars(a.score) : ''}${parts}</div></div></button>`;
 }
-const stars = n => `<span class="mst" role="img" aria-label="${plural(n, 'star')}">` + [1, 2, 3, 4, 5].map(i => `<i class="${i <= n ? 'on' : ''}">${ctx.STAR}</i>`).join('') + '</span>';
+const scoreName = n => n > 5 ? `${n}, all-time favourite` : plural(n, 'star');
+const stars = n => `<span class="mst" role="img" aria-label="${scoreName(n)}">` + [1, 2, 3, 4, 5].map(i => `<i class="${i <= n ? 'on' : ''}">${ctx.STAR}</i>`).join('') + [6, 7].filter(i => i <= n).map(() => `<i class="on h">${ctx.HEART}</i>`).join('') + '</span>';
 const grid = (list, tod) => `<div class="${lay === 'list' ? 'an-list' : 'an-grid' + (lay === 's' || lay === 'l' ? ' ' + lay : '')}">${list.map(a => card(a, tod)).join('')}</div>`;
 function render() {
   if (!visible()) return;
@@ -375,7 +376,7 @@ function sheetBody(a) {
     <div class="an-date"><span class="dl">Finished</span><input type="date" id="anFinished" aria-label="Finished"><button class="tb" type="button" data-today="finished">Today</button><button class="tb clr" type="button" data-clear="finished" aria-label="Clear Finished">${XI(16)}</button></div></div>
     <p class="an-status" id="anStatus" role="status"></p>
     <div class="an-f"><div class="an-sw"><div><span class="lb" id="anDropLb">Dropped</span></div><button class="an-swb" type="button" role="switch" id="anDrop" aria-checked="false" aria-labelledby="anDropLb"></button></div></div>
-    <div class="an-f"><span class="lb">My score</span><div class="sc-pick" id="anScore" role="radiogroup" aria-label="My score"><span class="sc-stars"></span><button type="button" class="sc-clear" data-score="0">Clear</button></div></div>
+    <div class="an-f"><span class="lb">My score<span class="d-note" id="anScoreNote"></span></span><div class="sc-pick" id="anScore" role="radiogroup" aria-label="My score"><span class="sc-stars"></span><button type="button" class="sc-clear" data-score="0">Clear</button></div></div>
     <div class="an-f" id="take"><span class="lb">My take</span><div class="an-picked" id="anPicked"></div><div id="anGroups"></div><button class="an-more" type="button" id="anMoreBtn"></button></div>
     <label class="an-f"><span class="lb">In my own words</span><textarea id="anNote" placeholder="What stayed with you?" rows="3"></textarea></label>
   </div>
@@ -430,7 +431,8 @@ function drawStatus() {
 }
 function drawScore() {
   const n = S.open.rec.score || 0;
-  $('#anScore .sc-stars').innerHTML = [1, 2, 3, 4, 5].map(i => `<button type="button" class="sc-star${i <= n ? ' on' : ''}" data-score="${i}" role="radio" aria-checked="${i === n}" aria-label="${plural(i, 'star')}">${ctx.STAR}</button>`).join('');
+  $('#anScore .sc-stars').innerHTML = ctx.scorePickHTML(n);
+  $('#anScoreNote').textContent = ctx.scoreMeaning(n);
   $('#anScore .sc-clear').classList.toggle('hidden', !n);
 }
 function drawTake() {
