@@ -176,6 +176,9 @@
 // below and their output streams as it comes; with more, the longest files start first (by the last run's
 // times, kept in times.json, committed so GitHub balances its shards too) and each file's output prints whole when it ends. The summary gives each
 // file's time and the wall time.
+// TEST_CPU_SLOWDOWN=4 runs every page four times slower (lib.mjs), like a loaded GitHub runner: a step that
+// flakes there, such as a tap racing a redraw, usually fails on the Mac this way too. A failure names the lines it
+// passed through, "(at commonplace.mjs:40:3 ← commonplace.mjs:259:118)".
 // Fixtures are synthetic: tests/fixtures/rich-paste.html, tests/fixtures/artifact-backup.json, tests/fixtures/kindle-notebook.html,
 // tests/fixtures/article-header-summary.html, tests/fixtures/chunked-article-intro.html,
 // tests/fixtures/chunked-newsletter-links.html and Markdown written to a temp dir at run time.

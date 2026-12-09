@@ -61,8 +61,10 @@ export async function start(name,port){
     name,port,repo,tmp,dl,browser:context,base:`http://localhost:${port}/`,
     ok(label,cond){cond?passed++:failed++;console.log(cond?'PASS':'FAIL',label);},
     must(label,cond){if(!cond)throw new Error('setup step failed: '+label);},
+    // TEST_CPU_SLOWDOWN=4 runs each page's scripts four times slower, like a loaded CI runner, to bring out races.
     async newPage(){
       const p=await context.newPage();await p.setViewport({width:390,height:844,deviceScaleFactor:2});
+      if(process.env.TEST_CPU_SLOWDOWN) await p.emulateCPUThrottling(Number(process.env.TEST_CPU_SLOWDOWN));
       p.on('pageerror',e=>errors.push('pageerror: '+e.message));
       p.on('console',m=>{if(m.type()==='error')errors.push('console: '+m.text());});
       return p;
@@ -71,6 +73,14 @@ export async function start(name,port){
     text:(sel,p=t.page)=>p.$eval(sel,e=>e.textContent),
     // Wait up to 5 s for fn (run in the page) to be truthy. Never throws: the check that follows reports.
     until:(fn,...args)=>t.page.waitForFunction(fn,{timeout:5000},...args).then(()=>true,()=>false),
+    // Wait until the view the address names is on screen and, on the Commonplace tab, its entries are read. After a
+    // reload the app opens that view on its own time (the Notebook's address since v38): a tap on the shelf meanwhile
+    // met the shelf as it was hidden, "Node is either not clickable" (GitHub, 2026-12-09). Throws after 10 s.
+    landed:(p=t.page)=>p.waitForFunction(()=>{
+      const q=new URLSearchParams(location.search),v=q.get('book')?'#reader':q.get('view')==='notebook'?'#notebook':q.get('view')==='anime'?'#anime':'#shelf';
+      const cp=v==='#notebook'&&!document.querySelector('#nbPanelCp').classList.contains('hidden');
+      return !document.querySelector(v).classList.contains('hidden')&&!(cp&&document.querySelector('#cpList').textContent.includes('Gathering'));
+    },{timeout:10000}),
     // Run action, then wait until sel's content changes (e.g. a debounced or async re-render).
     async afterChange(sel,action){
       await t.page.$eval(sel,e=>{e.__changed=false;new MutationObserver((_,o)=>{e.__changed=true;o.disconnect();}).observe(e,{childList:true,characterData:true,subtree:true});});
@@ -98,7 +108,9 @@ export async function start(name,port){
     shot:(label,opts={})=>t.page.screenshot({path:join(out,`${name}-${label}.png`),...opts}),
     // Run the test body, then report page errors, clean up and set the exit code.
     async run(body){
-      try{await body();}catch(e){failed++;console.log('FAIL exception',e.message);}
+      // the exception names the test file's lines it passed through, so a failure on GitHub says which step threw
+      try{await body();}catch(e){failed++;const at=(e.stack||'').split('\n').filter(l=>/tests\/browser\/(?!lib\.mjs)[\w-]+\.mjs/.test(l)).map(l=>l.replace(/^.*\/tests\/browser\/([^)]*)\)?$/,'$1')).slice(0,3);
+        console.log('FAIL exception',e.message+(at.length?` (at ${at.join(' ← ')})`:''));}
       const real=errors.filter(e=>!/ERR_INTERNET_DISCONNECTED|Failed to load resource|net::ERR/.test(e));
       t.ok('no page errors',real.length===0);if(real.length)console.log(real.join('\n'));
       await context.close();if(shared) await browser.disconnect();else await quit(browser);
