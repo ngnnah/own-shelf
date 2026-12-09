@@ -1,4 +1,4 @@
-import {clearDeviceCopy,makeLocal,makeCloud,exportShelf,importShelf,BOOKPLATE_MAX,PLATE_BYTES,validPlates,plateRefs,plateRecords,movePlates} from './store.js';
+import {clearDeviceCopy,makeLocal,makeCloud,exportShelf,importShelf,BOOKPLATE_MAX,PLATE_BYTES,validPlates,plateRefs,plateRecords,movePlates,validMomentThumb,THUMB_BYTES} from './store.js';
 import {ok,done} from './test-util.mjs';
 
 // In-memory stand-in for the firebase-firestore module. It rejects what real Firestore rejects:
@@ -542,6 +542,37 @@ const errs=[];
   const D=makeLocal({marks:2});await D.open();const r4=await importShelf(D,bad,[],metaFor);
   ok('restore: skips malformed shows and moments (no slash id, no title, not an image, over 1 MiB)',r4.anime===1&&r4.moments===1&&(await D.all('anime:')).length===1&&(await D.all('moment:')).length===1);
   const r5=await importShelf(D,{app:'upwind',version:1,books:[]},[],metaFor);ok('restore: an older backup without anime still restores',r5.anime===0&&r5.moments===0);
+}
+
+// a moment's small copy: momentthumbs/{id}, its own record, so listing the wall never reads a 1280 px picture
+{
+  const F=fakeFirestore();const C=makeCloud(F.fs,{},'u1',{onError:e=>errs.push(e),delay:10000,marks:2});
+  const big='data:image/jpeg;base64,'+'A'.repeat(300000),small='data:image/jpeg;base64,BBBB';
+  await C.put('moment:m1',{id:'m1',animeId:'a1',src:big,at:1});await C.put('moment:m2',{id:'m2',animeId:'a1',src:big,at:2});
+  await C.put('momentthumb:m1',{id:'m1',animeId:'a1',src:small});
+  ok('thumb cloud: written straight away under momentthumbs/, not in moments/',F.docs.get('users/u1/momentthumbs/m1').src===small&&F.docs.get('users/u1/moments/m1').src===big);
+  const th=await C.all('momentthumb:');
+  ok('thumb cloud: all("momentthumb:") lists only small records (the moments collection is not read)',th.length===1&&th[0].src===small&&JSON.stringify(th).length<1000&&(await C.all('moment:')).length===2);
+  ok('thumb cloud: get reads one',(await C.get('momentthumb:m1')).src===small&&(await C.get('momentthumb:m2'))===undefined);
+  const seen=[];const off=C.watch('momentthumb:',l=>seen.push(l.length));await C.put('momentthumb:m2',{id:'m2',animeId:'a1',src:small});
+  ok('thumb cloud: watch reports changes',seen.at(-1)===2);off();
+  await C.del('momentthumb:m1');ok('thumb cloud: del removes only the small copy',!F.docs.has('users/u1/momentthumbs/m1')&&F.docs.has('users/u1/moments/m1'));
+  // local mode: the prefix "moment:" never matches "momentthumb:"
+  const L=makeLocal({marks:2});await L.open();
+  await L.put('moment:m1',{id:'m1',animeId:'a1',src:big,at:1});await L.put('momentthumb:m1',{id:'m1',animeId:'a1',src:small});
+  ok('thumb local: kept apart from the pictures by prefix',(await L.all('moment:')).length===1&&(await L.all('momentthumb:')).length===1&&(await L.get('momentthumb:m1')).src===small);
+  await L.del('momentthumb:m1');ok('thumb local: del',!(await L.get('momentthumb:m1'))&&(await L.all('momentthumb:')).length===0&&!!(await L.get('moment:m1')));
+  // validity
+  ok('thumb valid: an image data URL under 100 KB, a slash-free id',validMomentThumb({id:'a',src:small})&&!validMomentThumb({id:'a/b',src:small})&&!validMomentThumb({id:'a',src:'http://x'})&&!validMomentThumb({id:'a',src:'data:image/jpeg;base64,'+'A'.repeat(THUMB_BYTES)})&&!validMomentThumb(null));
+  // backup round trip: small copies are not carried, an older backup (no thumbs) restores, an unknown thumbs key is ignored
+  await L.put('anime:a1',{id:'a1',title:'Lantern Tide',up:1});await L.put('momentthumb:m1',{id:'m1',animeId:'a1',src:small});
+  const metaFor=(d,s)=>({id:d.id,title:d.title,hl:0});
+  const bk=JSON.parse(JSON.stringify(await exportShelf(L)));
+  ok('thumb backup: moments are carried, their small copies are not',bk.moments.length===1&&bk.moments[0].id==='m1'&&!JSON.stringify(bk).includes(small)&&!('momentthumbs' in bk));
+  const R=makeLocal({marks:2});await R.open();const r=await importShelf(R,{...bk,momentthumbs:[{id:'m1',animeId:'a1',src:small}]},[],metaFor);
+  ok('thumb backup: restore brings the picture back with no small copy (made when first shown)',r.moments===1&&(await R.all('momentthumb:')).length===0&&!!(await R.get('moment:m1')));
+  const r2=await importShelf(R,{app:'upwind',version:1,books:[],anime:bk.anime,moments:bk.moments},[],metaFor);
+  ok('thumb backup: an older backup (the same shape as before) still restores',r2.moments===0&&r2.anime===0);
 }
 
 // clearing the device copy: never with an unsynced change

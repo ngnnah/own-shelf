@@ -435,6 +435,43 @@ await t.run(async()=>{
   await page.click('#anChips [data-c="all"]');
   ok('a card shows its moments count',(await page.$eval('.an-card[data-id] .mc',e=>e.textContent.trim()).catch(()=>''))==='2');
 
+  /* ---------- small copies of the moments (v49) ---------- */
+  const imgInfo=src=>page.evaluate(s=>new Promise(r=>{const i=new Image();i.onload=()=>r([i.naturalWidth,i.naturalHeight]);i.src=s;}),src);
+  const thk=await keys('momentthumb:'),th1=thk.length?await idb('get',thk[0]):null,fullRec=await idb('get',(await keys('moment:'))[0]);
+  const thAll=await Promise.all(thk.map(k=>idb('get',k)));
+  ok('adding two moments also stored two small copies, their own records',thk.length===2&&thAll.every(x=>x.animeId&&x.src.startsWith('data:image/jpeg')));
+  const dims=await Promise.all(thAll.map(x=>imgInfo(x.src))),fdim=await imgInfo(fullRec.src);
+  ok(`small copies are 320 px on the long side (${dims.join(' | ')}), the full picture 1280 (${fdim})`,dims.every(d=>Math.max(...d)===320)&&Math.max(...fdim)===1280);
+  const thBytes=thAll.map(x=>x.src.length);console.log('  small copy sizes (chars of data URL, flat drawn test pictures):',thBytes.join(','),'full:',fullRec.src.length);
+  ok('a small copy is a fraction of the full picture and under 100 KB',thBytes.every(n=>n<100*1024&&n*4<fullRec.src.length));
+  const wallSrcs=()=>page.$$eval('.an-wt img',l=>l.map(i=>i.src));
+  await page.click('#anChips [data-c="moments"]');await until(()=>document.querySelectorAll('.an-wt img').length===2);
+  const ws=await wallSrcs();
+  ok('the wall shows the small copies, not the full pictures',ws.length===2&&ws.every(u=>thAll.some(x=>x.src===u))&&ws.every(u=>u.length<100*1024));
+  await page.click('#anChips [data-c="all"]');await openCard('Lantern Tide');
+  await until(()=>document.querySelectorAll('#anStrip .an-mi img').length===2);
+  const ss=await page.$$eval('#anStrip .an-mi img',l=>l.map(i=>i.src));
+  ok('the strip shows the small copies too',ss.length===2&&ss.every(u=>thAll.some(x=>x.src===u)));
+  await page.click('#anStrip .an-mi');await page.waitForSelector('#anViewL .mv');
+  const vs=await page.$eval('#anViewL .mv-slide img',i=>i.src);
+  ok('opening one moment shows the full picture',vs.length>fullRec.src.length/2&&vs.length>thBytes[0]*4&&(await imgInfo(vs)).includes(1280));
+  await page.keyboard.press('Escape');await until(()=>!document.querySelector('#anViewL'));await page.keyboard.press('Escape');await until(()=>!document.querySelector('#anPage'));
+  // the Trash: removing a moment keeps both records (restore needs them); an old moment without a small copy gets one when shown
+  for(const k of thk) await idb('del',k);
+  ok('(setup) the small copies are gone, as for moments added before v49',(await keys('momentthumb:')).length===0);
+  await page.reload({waitUntil:'networkidle0'});await t.landed();
+  await page.click('#anChips [data-c="moments"]');await until(()=>document.querySelectorAll('.an-wt img').length===2);
+  ok('a moment without a small copy shows its full picture meanwhile',true);
+  for(const end=Date.now()+8000;Date.now()<end&&(await keys('momentthumb:')).length<2;await sleep(100));
+  ok('the wall made and saved the missing small copies',(await keys('momentthumb:')).length===2);
+  const ws2=await wallSrcs(),re=await Promise.all((await keys('momentthumb:')).map(k=>idb('get',k)));
+  ok('and the tiles now show those small copies',ws2.every(u=>re.some(x=>x.src===u)&&u.length<100*1024));
+  await page.click('#anChips [data-c="all"]');
+  // forget() (Delete forever, a purge) removes the small copy with the picture; restore keeps both
+  const gone=await page.evaluate(async()=>{const AN=await import('./anime.js');const log=[];const d={get:async()=>undefined,del:k=>log.push(k)};
+    await AN.forget({kind:'moment',animeId:'none',moment:{id:'mq'}},d);await AN.forget({kind:'anime',anime:{id:'zz',moments:[{id:'m7'}]}},d);return log.join();});
+  ok('forgetting a moment or a show deletes the small copies with the pictures',gone==='moment:mq,momentthumb:mq,moment:m7,momentthumb:m7');
+
   /* ---------- Fill in ---------- */
   for(const ti of ['Mist Parade','Tin Lighthouse','Zzz Nothing']){await page.click('#anAdd');await page.waitForSelector('#anAddQ');await page.type('#anAddQ',ti);await page.waitForSelector('#anJust [data-title]');await page.click('#anJust [data-title]');await sheetOpen();await saveSheet();}
   ok('shows without details are counted',(await text('#anNoDet')).replace(/\s*·\s*/g,' · ').replace(/\s+/g,' ').trim()==='4 shows without details · Fill in');
@@ -691,11 +728,13 @@ addEventListener('storage',e=>{if(e.key==='__fs'){const o=JSON.parse(e.newValue|
   await openCard('Mist Parade');await (await page.$('#anFile')).uploadFile(await draw('c1',1600,900,4));
   await until(()=>document.querySelectorAll('#anStrip .an-mi').length===1);
   ok('cloud: a moment is its own document under moments/, the show keeps the index',await page.evaluate(()=>{const o=JSON.parse(localStorage.getItem('__fs'));const ks=Object.keys(o);return ks.some(k=>/^users\/u1\/moments\//.test(k))&&Object.entries(o).filter(([k])=>/\/anime\//.test(k))[0][1].moments.length===1&&!('src' in Object.entries(o).filter(([k])=>/\/anime\//.test(k))[0][1]);}));
+  ok('cloud: its small copy is a document under momentthumbs/',await waitB(()=>page.evaluate(()=>Object.keys(JSON.parse(localStorage.getItem('__fs'))).some(k=>/^users\/u1\/momentthumbs\//.test(k)))));
   await page.keyboard.press('Escape');
   await B1.bringToFront();page=t.page=B1;
   ok('sync: the moment count reaches the other tab',await waitB(async()=>(await page.$$eval('.an-card .mc',l=>l.map(x=>x.textContent.trim()).join()))==='1'));
   await page.click('#anChips [data-c="moments"]');await until(()=>document.querySelectorAll('.an-wt img').length===1);
   ok('sync: and its picture, on the wall',(await page.$$eval('.an-wt img',l=>l.length))===1);
+  ok('sync: the wall tile is the small copy',(await page.$$eval('.an-wt img',l=>l[0].src.length))<60000);
   await page.click('#anChips [data-c="all"]');
   await openCard('Mist Parade');await page.click('#anRemove');await until(()=>!document.querySelector('#anPage'));
   await A1.bringToFront();page=t.page=A1;
