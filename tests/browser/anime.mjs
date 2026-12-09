@@ -56,13 +56,13 @@ const recs=async()=>Promise.all((await keys('anime:')).map(k=>idb('get',k)));
 const byTitle=async ti=>(await recs()).find(a=>a.title===ti);
 const ymdNow=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;};
 const draw=async(name,w=1600,h=900,k=1)=>{const f=join(t.tmp,name+'.jpg');writeFileSync(f,await jpg(w,h,k));return f;};
-const sheetOpen=()=>page.waitForSelector('#anSheet',{timeout:8000});
+const sheetOpen=()=>page.waitForSelector('#anPage',{timeout:8000});
 const toastText=()=>text('#toast');
 const sections=()=>page.$$eval('#anBody .an-sec',s=>s.map(x=>({h:x.querySelector('h2').firstChild.textContent.trim(),cards:[...x.querySelectorAll('.an-card .an-name')].map(n=>n.textContent)})));
 const cardOf=ti=>page.evaluateHandle(ti=>[...document.querySelectorAll('.an-card')].find(c=>c.querySelector('.an-name').textContent===ti),ti);
 const cardLines=ti=>page.evaluate(ti=>{const c=[...document.querySelectorAll('.an-card')].find(c=>c.querySelector('.an-name').textContent===ti);return c?[...c.querySelectorAll('.an-meta')].map(m=>m.textContent.replace(/\s*·\s*/g,' · ').replace(/\s+/g,' ').trim()):null;},ti);
 const openCard=async ti=>{await page.evaluate(ti=>[...document.querySelectorAll('.an-card')].find(c=>c.querySelector('.an-name').textContent===ti).click(),ti);await sheetOpen();};   // a DOM click: the list redraws when a poster copy lands, and a handle goes stale
-const saveSheet=async()=>{await page.click('#anSave');await until(()=>!document.querySelector('#anSheet'));};
+const saveSheet=async()=>{await page.click('#anSave');await until(()=>!document.querySelector('#anPage'));};
 const openView=async()=>{await page.click('#anBtn');await page.waitForSelector('#anime:not(.hidden)');await until(()=>!document.querySelector('#anBody').textContent.includes('Gathering'));};
 const poll=async(fn,ms=6000)=>{for(const end=Date.now()+ms;Date.now()<end;await sleep(60)){try{if(await fn())return true;}catch(e){}}return false;};
 const wide=()=>page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1||document.body.scrollWidth>innerWidth+1);
@@ -109,11 +109,14 @@ await t.run(async()=>{
   ok('lookup asked once for the typed text (debounced)',(await page.evaluate(()=>__LK.calls.filter(c=>c[0]==='search').length))===1);
   await t.shot('add');
   await (await page.$$('#anRes li'))[0].click();await sheetOpen();
-  ok('a result opens the show\'s sheet filled in',(await text('#anSheet .an-show h3'))==='Lantern Tide'&&(await text('#anSheet .an-jp')).includes('灯潮')&&(await text('#anSheet .an-facts'))==='First aired 29 Sep 2023 · TV · 28 eps'&&(await text('#anSheet .an-head h2'))==='Anime details');
-  ok('synopsis (More) and a MyAnimeList link',await vis('#anSyn')&&(await page.$eval('#anSheet .an-linkrow a',a=>a.textContent+a.getAttribute('href')))==='MyAnimeList ↗https://myanimelist.net/anime/101');
-  await page.click('#anSheet [data-more]');
+  ok('a result opens the show\'s page filled in, a new show with no address of its own',page.url().endsWith('?view=anime')&&(await text('#anPage .an-pback')).trim()==='Anime'&&(await text('#anPage .an-show h3'))==='Lantern Tide'&&(await text('#anPage .an-jp')).includes('灯潮')&&(await text('#anPage .an-facts'))==='First aired 29 Sep 2023 · TV · 28 eps'&&(await text('#anPage .an-head h2'))==='Lantern Tide');
+  ok('synopsis (More) and a MyAnimeList link',await vis('#anSyn')&&(await page.$eval('#anPage .an-linkrow a',a=>a.textContent+a.getAttribute('href')))==='MyAnimeList ↗https://myanimelist.net/anime/101');
+  await page.click('#anPage [data-more]');
   ok('More shows the whole synopsis',(await page.$eval('#anSyn',e=>e.scrollHeight<=e.clientHeight+1)));
   ok('no Remove button on a new show',!(await page.$('#anRemove')));
+  await page.goBack();await until(()=>!document.querySelector('#anPage'));
+  ok('Back closes a new show and drops it, staying on the list',!(await byTitle('Lantern Tide'))&&await vis('#anime')&&page.url().endsWith('?view=anime')&&(await text('#anBody')).includes('No anime yet'));
+  await addViaSearch('lantern');
   await t.shot('sheet-top');
 
   // yours: place, dates, status, dropped, score, take
@@ -121,8 +124,11 @@ await t.run(async()=>{
   ok('Where I watch is one choice',(await page.$$eval('#anPlaces [aria-checked="true"]',l=>l.map(x=>x.textContent))).join()==='Crunchyroll');
   await page.click('[data-place="Netflix"]');
   ok('picking another place moves the choice',(await page.$$eval('#anPlaces [aria-checked="true"]',l=>l.map(x=>x.textContent))).join()==='Netflix');
-  await page.click('#anPlaces [data-other]');await page.type('#anOtherIn','Library loan');await page.click('#anOtherGo');
-  ok('Other… takes typed text, which becomes a chip',(await page.$$eval('#anPlaces [aria-checked="true"]',l=>l.map(x=>x.textContent))).join()==='Library loan');
+  await page.click('#anPlaces [data-other]');await page.type('#anOtherIn','Library loan');
+  ok('Other… has no Add button; the typed text is the place at once, and no chip yet',!(await page.$('#anOtherGo'))&&await vis('#anOtherIn')&&!(await page.$$eval('#anPlaces .chip',l=>l.map(x=>x.textContent))).some(x=>x.includes('Library'))&&!(await vis('#anOtherOpen')));
+  await page.keyboard.press('Enter');
+  ok('Enter makes a typed place a chip, picked, and closes the box (no newline)',(await page.$$eval('#anPlaces [aria-checked="true"]',l=>l.map(x=>x.textContent))).join()==='Library loan'&&!(await vis('#anOther')));
+  await sleep(150);   // the box has just closed and the page settles
   await page.click('[data-place="Crunchyroll"]');
   ok('status: To watch with no dates',(await text('#anStatus'))==='Status: To watch');
   await page.click('[data-today="started"]');
@@ -151,7 +157,7 @@ await t.run(async()=>{
   await page.click('#anMoreBtn');
   ok('Fewer phrases folds them again, picks stay',(await page.$$eval('#anGroups .gl',l=>l.length))===2&&(await page.$$eval('#anPicked [data-tag]',l=>l.length))===3);
   await page.type('#anNote','Harbour scene in episode 7.');
-  ok('Remove is absent, Cancel and Save are in the sticky foot',(await page.$$eval('#anSheet .an-foot .btn',l=>l.map(x=>x.textContent))).join()==='Cancel,Save');
+  ok('Remove is absent, Cancel and Save are in the sticky foot',(await page.$$eval('#anPage .an-foot .btn',l=>l.map(x=>x.textContent))).join()==='Cancel,Save');
   await saveSheet();
   let a=await byTitle('Lantern Tide');
   ok('Save writes one record with every field',a&&a.mal===101&&a.type==='TV'&&a.eps===28&&a.aired==='2023-09-29'&&a.source==='Crunchyroll'&&a.started===ymdNow()&&!a.finished&&!a.dropped&&a.score===4&&a.tags.join('|')==='Slow start, great payoff|Gorgeous animation|Want a season 2'&&a.note==='Harbour scene in episode 7.'&&Array.isArray(a.moments)&&a.added>0&&a.up>0);
@@ -171,7 +177,7 @@ await t.run(async()=>{
   await openCard('Lantern Tide');
   ok('reopening: place, date, score, picks and words are there',(await page.$eval('#anPlaces [aria-checked="true"]',e=>e.textContent))==='Crunchyroll'&&(await page.$eval('#anStarted',e=>e.value))===ymdNow()&&(await page.$$eval('#anScore .sc-star.on',l=>l.length))===4&&(await page.$$eval('#anPicked [data-tag]',l=>l.length))===3&&(await page.$eval('#anNote',e=>e.value))==='Harbour scene in episode 7.');
   ok('Remove is there for a saved show',!!(await page.$('#anRemove')));
-  await page.click('#anSheet .an-foot [data-close]');await until(()=>!document.querySelector('#anSheet'));
+  await page.click('#anPage .an-foot [data-cancel]');await until(()=>!document.querySelector('#anPage'));
   await addViaSearch('lantern kite');
   await saveSheet();
   await sleep(600);
@@ -180,13 +186,68 @@ await t.run(async()=>{
   ok('movies read "Movie" on the card',(await cardLines('Lantern Kite')).some(l=>l==='Movie'));
   ok('it is in To watch',(await sections()).find(s=>s.h.startsWith('To watch')).cards.includes('Lantern Kite'));
 
+  /* ---------- Where I watch → Other: open text that holds a long address ---------- */
+  const LONG=('https://www.crunchyroll.com/watch/G6/'+'abcdefghij'.repeat(30)).slice(0,300);
+  const OTHER=()=>page.$eval('#anOtherIn',e=>({v:e.value,fits:e.scrollHeight<=e.clientHeight,h:e.clientHeight,tag:e.tagName,max:e.getAttribute('maxlength')}));
+  const openHref=()=>page.$eval('#anOtherOpen',a=>({href:a.getAttribute('href'),target:a.target,rel:a.rel,hidden:a.classList.contains('hidden'),w:a.getBoundingClientRect().width,h:a.getBoundingClientRect().height}));
+  const longRound=async(w,how)=>{
+    await touch(w,844);
+    await openCard('Lantern Tide');
+    await page.click('#anPlaces [data-other]');
+    ok(`${w}: Other opens an empty box, a textarea with no length limit`,(await OTHER()).tag==='TEXTAREA'&&(await OTHER()).max===null&&(await OTHER()).v==='');
+    const h1=(await OTHER()).h;
+    if(how==='type') await page.type('#anOtherIn',LONG); else {await page.focus('#anOtherIn');await page.evaluate(v=>document.execCommand('insertText',false,v),LONG);}
+    const o=await OTHER(),oh=await openHref();
+      ok(`${w}: the ${how}d address is in the box in full, and the box grew to show it`,o.v===LONG&&o.fits&&o.h>h1*2);
+    ok(`${w}: no sideways scroll`,!(await wide()));
+    ok(`${w}: Open ↗ links to it in a new tab, safely, as a 44 px target`,!oh.hidden&&oh.href===LONG&&oh.target==='_blank'&&/noopener/.test(oh.rel)&&oh.h>=43.5&&oh.w>=43.5);
+    ok(`${w}: a link doesn't become a chip`,!(await page.$$eval('#anPlaces .chip',l=>l.some(c=>c.textContent.includes('crunchyroll.com/watch')))));
+    await page.keyboard.press('Enter');
+    ok(`${w}: Enter adds no newline and a link stays in its box`,(await OTHER()).v===LONG&&await vis('#anOtherIn'));
+    if(w===390&&how==='type') await t.shot('other-link-390');
+    await saveSheet();
+    const a=await byTitle('Lantern Tide');
+    ok(`${w}: Save keeps the address exactly (${a.source.length} characters)`,a.source===LONG);
+    ok(`${w}: the card shows the host`,(await cardLines('Lantern Tide')).some(l=>l==='crunchyroll.com · 28 eps')&&!(await wide()));
+    ok(`${w}: the place chip is the host`,(await page.$$eval('#anChips [data-c^="place:"]',l=>l.map(x=>x.dataset.c))).includes('place:crunchyroll.com'));
+    if(w===390&&how==='type') await t.shot('card-host-390');
+    await openCard('Lantern Tide');
+    ok(`${w}: coming back shows the box open with the whole address`,await vis('#anOtherIn')&&(await OTHER()).v===LONG&&(await OTHER()).fits&&(await openHref()).href===LONG&&(await page.$eval('#anPlaces [data-other]',e=>e.getAttribute('aria-pressed')))==='true');
+    ok(`${w}: the page still doesn't scroll sideways`,!(await wide()));
+    await page.click('#anPage [data-cancel]');await until(()=>!document.querySelector('#anPage'));
+  };
+  await longRound(390,'type');
+  // a second show with the same host in another form: the chip groups by host
+  await openCard('Lantern Kite');await page.click('#anPlaces [data-other]');await page.type('#anOtherIn','https://crunchyroll.com/other-show');await saveSheet();
+  ok('the filter chip groups shows by host (two)',(await page.$eval('#anChips [data-c="place:crunchyroll.com"] .n',e=>e.textContent))==='2');
+  await page.click('#anChips [data-c="place:crunchyroll.com"]');
+  ok('and filters by host',(await page.$$eval('.an-card .an-name',l=>l.map(x=>x.textContent).sort())).join()==='Lantern Kite,Lantern Tide');
+  await page.click('#anChips [data-c="all"]');
+  await openCard('Lantern Kite');await page.click('#anPlaces [data-other]');
+  ok('tapping a pressed Other closes the box and clears a place that came from it',!(await vis('#anOther'))&&!(await page.$('#anPlaces [aria-checked="true"]')));
+  await saveSheet();
+  ok('so the show has no place',!('source' in (await byTitle('Lantern Kite'))));
+  await openCard('Lantern Tide');   // it still shows the 390 round's address; a second round at 320, pasted
+  await page.click('#anPlaces [data-other]');await page.click('#anPlaces [data-other]');await saveSheet();
+  await longRound(320,'paste');
+  await openCard('Lantern Tide');await page.click('#anPlaces [data-other]');
+  await page.click('#anPlaces [data-place="Crunchyroll"]');
+  ok('a place chip closes Other and replaces what was typed',!(await vis('#anOther'))&&(await page.$eval('#anPlaces [aria-checked="true"]',e=>e.textContent))==='Crunchyroll');
+  await page.click('#anPlaces [data-other]');await page.type('#anOtherIn','www.hulu.com/watch/1');
+  ok('www. is a link too, opened over https',(await openHref()).href==='https://www.hulu.com/watch/1');
+  await page.$eval('#anOtherIn',e=>{e.value='';e.dispatchEvent(new Event('input',{bubbles:true}));});await page.type('#anOtherIn','javascript:alert(1)');
+  ok('javascript: is no link: no Open ↗',(await openHref()).hidden&&(await page.$eval('#anOtherOpen',a=>a.hasAttribute('href')))===false);
+  await page.click('#anPlaces [data-other]');await page.click('#anPlaces [data-place="Crunchyroll"]');await saveSheet();
+  ok('Lantern Tide is back on Crunchyroll',(await byTitle('Lantern Tide')).source==='Crunchyroll');
+  await touch(390,844);
+
   /* ---------- add by title only ---------- */
   await page.click('#anAdd');await page.waitForSelector('#anAddQ');
   await page.type('#anAddQ','Evening Ledger');
   await until(()=>document.querySelector('#anAddNote').textContent.includes('Nothing found'));
   ok('no result: says so and still offers the title',(await text('#anJust')).includes('Add “Evening Ledger” with just its title'));
   await page.click('#anJust [data-title]');await sheetOpen();
-  ok('the title-only sheet says no details yet',(await text('#anSheet .an-facts'))==='No details yet'&&!(await page.$('#anSyn')));
+  ok('the title-only sheet says no details yet',(await text('#anPage .an-facts'))==='No details yet'&&!(await page.$('#anSyn')));
   await saveSheet();
   ok('a title-only show has a drawn plain poster and "No details yet"',(await page.$eval('.an-card[data-id] .an-pos.plain b',e=>true).catch(()=>false))&&(await cardLines('Evening Ledger')).includes('No details yet'));
   ok('"1 show without details · Fill in"',(await text('#anNoDet')).replace(/\s*·\s*/g,' · ').replace(/\s+/g,' ').trim()==='1 show without details · Fill in');
@@ -231,6 +292,41 @@ await t.run(async()=>{
   ok('search: phrases',(await page.$$eval('.an-card .an-name',l=>l.map(x=>x.textContent))).join()==='Lantern Tide');
   await page.$eval('#anQ',e=>{e.value='';e.dispatchEvent(new Event('input',{bubbles:true}));});await sleep(250);
 
+  /* ---------- a show's own page: address, Back, reload, an unknown id ---------- */
+  await page.setViewport({width:390,height:480,deviceScaleFactor:2,hasTouch:true,isMobile:true});
+  await page.evaluate(()=>scrollTo(0,0));
+  ok('(the list is taller than the screen)',await page.evaluate(()=>document.documentElement.scrollHeight>innerHeight+250));
+  await page.evaluate(()=>scrollTo(0,230));const y0=await page.evaluate(()=>scrollY);
+  const tideId=(await byTitle('Lantern Tide')).id;
+  await openCard('Lantern Tide');
+  ok('a card opens the show\'s page at ?view=anime&show=<id>, header: back to Anime, the title',page.url().endsWith('?view=anime&show='+tideId)&&(await text('#anPage .an-ptop h2'))==='Lantern Tide'&&(await text('#anPage .an-pback')).trim()==='Anime'&&!(await page.$('#anPage .an-scrim')));
+  ok('the page is full screen on a phone',await page.$eval('#anPage',e=>{const r=e.getBoundingClientRect();return r.left===0&&r.top===0&&r.width===innerWidth&&r.height===innerHeight;}));
+  ok('it holds the poster, facts, synopsis, MyAnimeList link, Moments and Yours, with Cancel and Save in a bar',!!(await page.$('#anPage .an-show .an-pos'))&&!!(await page.$('#anPage .an-facts'))&&!!(await page.$('#anSyn'))&&!!(await page.$('#anPage .an-linkrow a'))&&!!(await page.$('#anStrip'))&&!!(await page.$('#anPage .an-yours'))&&(await page.$$eval('#anPage .an-foot .btn',l=>l.map(x=>x.textContent))).join()==='Cancel,Save');
+  await t.shot('show-page-top');
+  await page.click('#anScore [data-score="2"]');
+  await page.goBack();await until(()=>!document.querySelector('#anPage'));
+  ok('Back returns to the list at its scroll position, keeping a saved show\'s changes',page.url().endsWith('?view=anime')&&await vis('#anBody')&&Math.abs((await page.evaluate(()=>scrollY))-y0)<2&&(await byTitle('Lantern Tide')).score===2);
+  await openCard('Lantern Tide');await page.click('#anScore [data-score="4"]');
+  await page.click('#anPage [data-back]');await until(()=>!document.querySelector('#anPage'));
+  ok('the header goes back too, keeping changes',(await byTitle('Lantern Tide')).score===4&&await poll(()=>page.url().endsWith('?view=anime')));
+  await openCard('Lantern Tide');await page.click('#anScore [data-score="1"]');await page.click('#anPage [data-cancel]');await until(()=>!document.querySelector('#anPage'));
+  ok('Cancel drops changes and returns',(await byTitle('Lantern Tide')).score===4&&await poll(()=>page.url().endsWith('?view=anime')));
+  await openCard('Lantern Tide');await page.keyboard.press('Escape');await until(()=>!document.querySelector('#anPage'));
+  ok('Escape closes the page',await poll(()=>page.url().endsWith('?view=anime')));
+  await openCard('Lantern Tide');
+  await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('#anPage',{timeout:8000});
+  ok('a reload on the show\'s address opens its page',(await text('#anPage .an-ptop h2'))==='Lantern Tide'&&page.url().endsWith('&show='+tideId)&&await vis('#anime'));
+  await page.click('#anPage [data-back]');await until(()=>!document.querySelector('#anPage'));
+  ok('and its header goes to the Anime list',await poll(()=>page.url().endsWith('?view=anime'))&&await vis('#anBody'));
+  await page.goto(t.base+'?view=anime&show='+tideId,{waitUntil:'networkidle0'});await page.waitForSelector('#anPage',{timeout:8000});
+  ok('a pasted link opens the page',(await text('#anPage .an-ptop h2'))==='Lantern Tide');
+  await page.click('#anPage [data-back]');await until(()=>!document.querySelector('#anPage'));
+  ok('Back from a pasted link\'s page lands on the list (address rewritten)',page.url().endsWith('?view=anime')&&await vis('#anBody'));
+  await page.goto(t.base+'?view=anime&show=nope',{waitUntil:'networkidle0'});await page.waitForSelector('#anime:not(.hidden)');
+  ok('an unknown id falls back to the list with a toast',await poll(async()=>(await toastText()).includes('isn’t on your list'))&&!(await page.$('#anPage'))&&page.url().endsWith('?view=anime'));
+  await touch(390,844);
+  await openView().catch(()=>{});
+
   /* ---------- moments ---------- */
   await openCard('Lantern Tide');
   ok('the strip starts with just the Add moments tile',(await page.$$eval('#anStrip .an-mi',l=>l.length))===0&&!!(await page.$('#anStrip [data-addm]')));
@@ -245,6 +341,9 @@ await t.run(async()=>{
   await t.shot('strip');
   await page.click('#anStrip .an-mi');await page.waitForSelector('#anViewL .mv');
   ok('a moment opens full screen: show, "Moment 1 of 2"',(await text('#mvT')).includes('Lantern Tide')&&(await text('#mvT')).includes('Moment 1 of 2'));
+  await page.goBack();await until(()=>!document.querySelector('#anViewL'));
+  ok('Back closes the viewer first: the show\'s page stays, at its address',!!(await page.$('#anPage'))&&page.url().includes('&show='));
+  await page.click('#anStrip .an-mi');await page.waitForSelector('#anViewL .mv');
   await page.click('[data-vedit]');await page.type('#mvCap','The harbour at dusk');await page.$eval('#mvEp',e=>{e.value='';});await page.type('#mvEp','7');
   await t.shot('viewer-edit');
   await page.click('#mvEdit [data-es]');
@@ -347,23 +446,23 @@ await t.run(async()=>{
   await until(()=>document.querySelectorAll('#anRes li').length===1);
   ok('the real module: Jikan answers first, result mapped (year, episodes, type)',/Real Lantern.*2020 · 9 eps.*TV/.test((await text('#anRes')).replace(/\s+/g,' '))&&REAL.calls.length===1&&REAL.calls[0].includes('api.jikan.moe'));
   await (await page.$('#anRes li')).click();await sheetOpen();
-  ok('its show opens in the sheet with the MyAnimeList link',(await text('#anSheet .an-show h3'))==='Real Lantern'&&(await page.$eval('#anSheet .an-linkrow a',a=>a.href))==='https://myanimelist.net/anime/777');
+  ok('its show opens in the sheet with the MyAnimeList link',(await text('#anPage .an-show h3'))==='Real Lantern'&&(await page.$eval('#anPage .an-linkrow a',a=>a.href))==='https://myanimelist.net/anime/777');
   await saveSheet();
   ok('and the poster is kept',await poll(async()=>((await byTitle('Real Lantern')).poster||'').startsWith('data:image/jpeg')));
   REAL.on=false;
   await page.goto(t.base+'?view=anime',{waitUntil:'networkidle0'});await page.waitForSelector('#anime:not(.hidden)');
-  await openCard('Real Lantern');await page.click('#anRemove');await until(()=>!document.querySelector('#anSheet'));
+  await openCard('Real Lantern');await page.click('#anRemove');await until(()=>!document.querySelector('#anPage'));
 
   /* ---------- remove a show: Trash and Undo ---------- */
   await openCard('Moss Cathedral');
   await page.click('#anRemove');
-  await until(()=>!document.querySelector('#anSheet'));
+  await until(()=>!document.querySelector('#anPage'));
   ok('Remove: Moved to Trash · Undo, the card is gone, the record too',(await text('#toast')).includes('Moved to Trash')&&!(await byTitle('Moss Cathedral'))&&!(await sections()).some(s=>s.cards.includes('Moss Cathedral')));
   await page.click('#toast button');
   await poll(async()=>!!(await byTitle('Moss Cathedral')));
   await until(()=>[...document.querySelectorAll('.an-card .an-name')].some(n=>n.textContent==='Moss Cathedral'));
   ok('Undo brings the show back',true);
-  await openCard('Lantern Tide');await page.click('#anRemove');await until(()=>!document.querySelector('#anSheet'));
+  await openCard('Lantern Tide');await page.click('#anRemove');await until(()=>!document.querySelector('#anPage'));
   const lantern=(await keys('moment:')).length;
   await page.click('#anBack');await page.waitForSelector('#shelf:not(.hidden)');
   await page.click('#setBtn');await page.waitForSelector('#setM:not(.hidden)');await page.click('#trashBtn');await page.waitForSelector('#trashM:not(.hidden)');
@@ -413,7 +512,8 @@ await t.run(async()=>{
     await t.shot(`add-${label}`);await page.keyboard.press('Escape');
     await openCard('Lantern Tide');
     ok(`${label}: show sheet fits`,!(await wide()));
-    const sm=await small('#anSheet button, #anSheet input, #anSheet .chip, #anSheet a');
+    if(label==='1280') ok('1280: the show page is a centred column under its header',await page.$eval('#anPage .an-col',e=>{const r=e.getBoundingClientRect();return r.width<=641&&r.width>400&&Math.abs(r.left-(innerWidth-r.right))<3;}));
+    const sm=await small('#anPage button, #anPage input, #anPage .chip, #anPage a');
     ok(`${label}: 44 px targets in the sheet (${sm.join(',')})`,label==='1280'||sm.length===0);
     await t.shot(`sheet-${label}`);
     await page.click('#anStrip .an-mi');await page.waitForSelector('#anViewL .mv');
@@ -475,7 +575,7 @@ addEventListener('storage',e=>{if(e.key==='__fs'){const o=JSON.parse(e.newValue|
   await page.click('#anChips [data-c="moments"]');await until(()=>document.querySelectorAll('.an-wt img').length===1);
   ok('sync: and its picture, on the wall',(await page.$$eval('.an-wt img',l=>l.length))===1);
   await page.click('#anChips [data-c="all"]');
-  await openCard('Mist Parade');await page.click('#anRemove');await until(()=>!document.querySelector('#anSheet'));
+  await openCard('Mist Parade');await page.click('#anRemove');await until(()=>!document.querySelector('#anPage'));
   await A1.bringToFront();page=t.page=A1;
   ok('sync: a show removed in one tab leaves the other',await waitB(async()=>(await names(A1))===''));
   await A1.close();await B1.close();

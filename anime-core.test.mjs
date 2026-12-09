@@ -1,5 +1,5 @@
 import {ok,done} from './test-util.mjs';
-import {statusOf,dayCount,dateShort,dateLong,sinceLabel,epsText,metaLine,statsLine,groupFinished,matches,chipCounts,passes,wallOf,fromShow,withDetails,hasDetails,isYmd,ymd} from './anime-core.js';
+import {statusOf,dayCount,dateShort,dateLong,sinceLabel,epsText,metaLine,statsLine,groupFinished,matches,chipCounts,passes,wallOf,fromShow,withDetails,hasDetails,isYmd,ymd,isLink,linkHref,placeName} from './anime-core.js';
 import {PHRASE_GROUPS,PHRASES} from './anime-phrases.js';
 
 ok('status: nothing → To watch; Started → Watching; Finished → Finished; Dropped overrides',statusOf({})==='towatch'&&statusOf({started:'2026-11-02'})==='watching'&&statusOf({started:'2026-11-02',finished:'2026-12-01'})==='finished'&&statusOf({finished:'2026-12-01'})==='finished'&&statusOf({started:'2026-11-02',dropped:true})==='dropped'&&statusOf({finished:'2026-12-01',dropped:true})==='dropped');
@@ -28,4 +28,10 @@ const w=withDetails({id:'a1',title:'mist',started:'2026-11-02',note:'mine',sourc
 ok('details applied: lookup fields in, the user\'s title, dates, place and words stay',w.title==='mist'&&w.eps===12&&w.mal===3&&w.synopsis==='s'&&w.started==='2026-11-02'&&w.note==='mine'&&w.source==='Netflix'&&w.up===50);
 ok('ymd: local date as YYYY-MM-DD',ymd(new Date(2026,0,5))==='2026-01-05'&&isYmd('2026-01-05')&&!isYmd('2026-1-5'));
 ok('phrases: nine groups, no duplicates, the groups in the design\'s order',PHRASE_GROUPS.map(g=>g[0]).join()==='Overall,Story,Characters,Look,Music and voices,How it felt,Pace and length,Who and when,Next'&&new Set(PHRASES).size===PHRASES.length&&PHRASES.length===PHRASE_GROUPS.reduce((n,[,l])=>n+l.length,0));
+ok('isLink: http, https and www. only',isLink('https://a.com/x')&&isLink(' HTTP://a.com')&&isLink('www.a.com')&&!isLink('Netflix')&&!isLink('javascript:alert(1)')&&!isLink('ftp://a.com')&&!isLink('https://')&&!isLink('')&&!isLink(null));
+ok('linkHref: http(s) addresses only, www. gets https',linkHref('www.a.com/x')==='https://www.a.com/x'&&linkHref('http://a.com')==='http://a.com'&&linkHref('javascript:alert(1)')===''&&linkHref('Netflix')==='');
+ok('placeName: a link is its host without www., other text stays',placeName('https://www.crunchyroll.com/series/G6/some-show?x=1')==='crunchyroll.com'&&placeName('www.netflix.com/title/1')==='netflix.com'&&placeName('http://Anime.Example.test:8080/a')==='anime.example.test'&&placeName('Library loan')==='Library loan'&&placeName('')==='');
+const L2=[{source:'https://www.crunchyroll.com/a'},{source:'https://crunchyroll.com/b'},{source:'Crunchyroll'},{source:'www.hulu.com/x'}];
+ok('chips group links by host; a chip filters by host',chipCounts(L2).places.map(p=>p.join(':')).join()==='crunchyroll.com:2,Crunchyroll:1,hulu.com:1'&&passes(L2[0],'place:crunchyroll.com')&&passes(L2[1],'place:crunchyroll.com')&&!passes(L2[2],'place:crunchyroll.com')&&passes(L2[2],'place:Crunchyroll'));
+ok('metaLine shows a link as its host',metaLine({source:'https://www.crunchyroll.com/a/b',type:'TV',eps:12})==='crunchyroll.com · 12 eps');
 done();

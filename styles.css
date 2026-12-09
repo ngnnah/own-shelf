@@ -1892,3 +1892,19 @@ html.an-lock,html.an-lock body{overflow:hidden}
   #shelf .sh-grp{gap:.4rem}
   #shelf .sh-grp .btn:not(.icon){padding-inline:.65rem}
 }
+/* a show's own page (?view=anime&show=<id>): full screen on a phone, a centred column from 700 px */
+.an-sheet.an-page{top:0;bottom:0;left:0;right:0;max-width:none;max-height:none;border:0;border-radius:0;margin:0;box-shadow:none;z-index:40;background:var(--paper);overflow:hidden}
+.an-page .an-ptop{padding-top:calc(env(safe-area-inset-top,0px) + .3rem);padding-bottom:.3rem;border-bottom:1px solid var(--rule);background:var(--sheet);gap:.3rem}
+.an-page .an-ptop h2{font:600 1.15rem/1.2 var(--display);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.an-pback{min-height:44px;min-width:44px;border:0;background:transparent;color:var(--ink);display:inline-flex;align-items:center;gap:.15rem;padding:0 .6rem 0 .3rem;border-radius:12px;font:600 .95rem var(--ui);flex:none;margin-left:-.5rem}
+.an-page .an-body{padding-top:1rem}
+.an-page .an-col{max-width:640px;margin:0 auto;min-width:0}
+@media (min-width:700px){
+  .an-page .an-ptop,.an-page .an-foot{padding-left:max(1rem,calc((100% - 640px)/2));padding-right:max(1rem,calc((100% - 640px)/2))}
+  .an-page .an-foot{justify-content:flex-end}
+}
+/* Other: open text that wraps and grows, with an Open link when it holds an address */
+.an-other{align-items:flex-start}
+.an-yours .an-other textarea{min-height:44px;height:44px;overflow:hidden;overflow-wrap:anywhere;line-height:1.35;resize:none;padding:.6rem .8rem;flex:1;min-width:0;width:auto;box-sizing:border-box}
+.an-open{min-height:44px;flex:none;justify-content:center;text-decoration:none;font:600 .9rem var(--ui);padding:.5rem .9rem}
+.an-meta .pl{overflow-wrap:anywhere}

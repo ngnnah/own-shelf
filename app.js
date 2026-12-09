@@ -2399,7 +2399,7 @@ $('#expDl').onclick=()=>{
   download(`${slug}.${EX.fmt}`,EX.text,{md:'text/markdown',html:'text/html',txt:'text/plain'}[EX.fmt]+';charset=utf-8');toast('Downloaded');
 };
 $('#nbBtn').onclick=()=>openNotebook();
-// The Anime page (anime.js): its own view, address ?view=anime. The shelf's TV button pushes it; Shelf (or Back) returns.
+// The Anime page (anime.js): its own view, address ?view=anime, and a show's own page at ?view=anime&show=<id>. The shelf's TV button pushes it; Shelf (or Back) returns.
 AN.init({db:()=>DB,toast,movedToTrash,toTrash,shrinkImage,STAR,show,goShelf,back:()=>{if(history.state&&history.state.own==='anime') history.back(); else goShelf();}});
 $('#anBtn').onclick=()=>{AN.open();};
 $('#expBook').onclick=()=>openExport('book');
@@ -4435,7 +4435,7 @@ async function applyRoute(){
   const q=new URLSearchParams(location.search),b=q.get('book');let s=q.get('shelf');
   if(q.get('view')==='anime'&&!b){ // ?view=anime: the Anime page (a link, or Forward to it)
     if(DOC){keepPos();await saveState(true);closeStateWatch();DOC=null;ST=null;HL=[];}
-    await AN.open({nav:'none'});return;
+    await AN.route(q.get('show'));return; // the list, or one show's page (?show=<id>); on the list already, Back from a page leaves it as it is
   }
   if(q.get('view')==='notebook'&&!b){ // ?view=notebook: the Notebook (a link, or Back to it from a book)
     if(DOC){keepPos();await saveState(true);closeStateWatch();DOC=null;ST=null;HL=[];}
