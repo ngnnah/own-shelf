@@ -174,7 +174,10 @@ export function chunkBlocks(blocks, limit = CHUNK_BYTES) {
 }
 
 // fs: the firebase-firestore module namespace (injected so this can be tested without Firebase)
-export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks } = {}) {
+// pages (optional): the app's own copy of the books of pages, kept out of Firebase's offline store (downloads.js):
+//   { get(id) → {doc}|null, save(id, doc), refresh(id, doc), drop(id), fetch(id) → the chunks' data from the server, read
+//     without the persistent cache, is(doc) → a book of pages, online() }
+export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks, pages } = {}) {
   const stale = marks !== MARKS_VERSION;
   let told = false;
   const refuse = () => { if (!told) { told = true; onError(staleError()); } return Promise.resolve(); };
@@ -203,6 +206,25 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
   async function cacheFirst(r) {
     try { const s = await fs.getDocFromCache(r); if (s.exists()) return s; } catch (e) {}
     return fresh(r, 8000);
+  }
+  // A book with no words may be a book of pages (a manga chapter): its pictures are read around Firebase's persistent store and
+  // kept in the app's own (pages), where one chapter can be removed alone. → the book, or null to read it as any other book:
+  // not a book of pages, or the read failed. Offline with no copy it is null too, and get('doc:') answers undefined.
+  async function pagesDoc(id, head) {
+    const { nChunks, ...rest } = head, want = nChunks || 1;
+    const build = parts => ({ ...rest, blocks: parts.slice(0, nChunks || parts.length).flatMap(p => p.blocks || []) });
+    const byI = list => list.sort((a, b) => a.i - b.i);
+    let snap = null;
+    try { snap = await fs.getDocsFromCache(col('books', id, 'chunks')); } catch (e) {}
+    if (snap && !snap.empty && snap.docs.length >= want) return build(byI(snap.docs.map(d => d.data())));   // already in Firebase's store: opened before downloads, or added here
+    if (!pages.online()) return null;
+    let parts;
+    try { parts = await pages.fetch(id); } catch (e) { return null; }
+    if (!parts || parts.length < want) return null;
+    const doc = build(byI(parts));
+    if (!pages.is(doc)) return null;
+    pages.save(id, doc);   // not waited for
+    return doc;
   }
   async function chunkDocs(id) {
     let snap = null;
@@ -295,9 +317,16 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
       }
       if (pending.has(k)) return plain(pending.get(k).v);
       if (kind === 'doc') {
+        const own = pages ? await pages.get(id) : null;
+        if (own) return own.doc;
         const h = await cacheFirst(ref('books', id));
         if (!h || !h.exists()) return undefined;
         const head = h.data();
+        if (pages && !head.words) {
+          const got = await pagesDoc(id, head);
+          if (got) return got;
+          if (!pages.online()) return undefined;
+        }
         const snap = await chunkDocs(id);
         const parts = snap.docs.map(d => d.data()).sort((a, b) => a.i - b.i);
         if (parts.length < (head.nChunks || 0)) {
@@ -323,6 +352,7 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
       }
       if (kind === 'doc') {
         const { blocks = [], ...head } = plain(v);
+        if (pages) pages.refresh(id, plain(v));
         const parts = chunkBlocks(blocks);
         // chunks first, header last: a header always points at chunks that exist
         parts.forEach((b, i) => fs.setDoc(ref('books', id, 'chunks', String(i)), { i, blocks: b }).catch(onError));
@@ -401,6 +431,7 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
       pending.delete(k);
       if (kind === 'state') { fs.deleteDoc(ref('marks', id)).catch(onError); folded.delete(id); baseOf.delete(id); return; }   // the older state/{id} is never written
       if (kind === 'doc') {
+        if (pages) pages.drop(id);
         try { const s = await fs.getDocs(col('books', id, 'chunks')); s.docs.forEach(d => fs.deleteDoc(d.ref).catch(onError)); } catch (e) {}
         fs.deleteDoc(ref('books', id)).catch(onError);
         return;

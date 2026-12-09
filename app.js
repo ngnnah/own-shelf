@@ -1,6 +1,7 @@
 // own-shelf app (formerly Upwind). Started as a Claude artifact (Upwind); all data goes through the store.js adapters.
 import {MARKS_VERSION,makeLocal,makeCloud,clearDeviceCopy,exportShelf,importShelf,BOOKPLATE_MAX,PLATE_BYTES,validPlates,plateRefs,movePlates} from './store.js';
 import {firebaseConfig,WORKER_URL} from './config.js';
+import {makeDownloads,clearDownloads,expiredIds,sweepDue,agoLabel,totalBytes,dlDaysOf,DL_CHOICES} from './downloads.js';
 import * as AN from './anime.js';
 import {wordId,normTerm,termKey,sentenceAround,isDue,schedule,nextLabel,dayStart,progress,dueByDay,LOG_DAYS,logReview,newOn,pruneLog,reviewsByDay,streak,cloze,datamuseUrl,parseDatamuse,wiktionaryUrl,parseWiktionary,baseForms,isFact,factId,factCloze,wordsIn,snapWords,
   datamuseRelUrl,parseDatamuseWords,wikitextUrl,parseWikitext,cleanText,parseList,parseExamples,mergeExtras} from './vocab.js';
@@ -61,7 +62,7 @@ const fmtDay=ms=>new Date(ms).toLocaleDateString(undefined,{month:'short',day:'n
 const ls={get(k,d){try{const v=localStorage.getItem('upwind:'+k);return v?JSON.parse(v):d;}catch(e){return d;}},set(k,v){try{localStorage.setItem('upwind:'+k,JSON.stringify(v));}catch(e){}}};
 
 /* ================= storage (a store.js adapter, chosen at sign-in) ================= */
-let DB=null;
+let DB=null,DL=null; // DL: this account's downloads (downloads.js), signed in only
 let SETTINGS={}; // settings:app, e.g. {workerUrl}
 let META=[];           // shelf entries
 let DOC=null, ST=null; // open document + its reading state
@@ -1198,7 +1199,15 @@ async function openBook(id,opts){
   if(fromShelf&&shelfOnly) shelfBack={id:shelfOnly,y:scrollY};
   $('#busy').classList.remove('hidden');
   const d=await DB.get('doc:'+id);
-  if(!d){$('#busy').classList.add('hidden');toast("Couldn't find that text");return;}
+  if(!d){
+    $('#busy').classList.add('hidden');
+    // a chapter taken off this device to save space (Settings, Downloads on this device), opened with no connection
+    const gone=DB.kind==='cloud'&&navigator.onLine===false&&(META.find(x=>x.id===id)||{}).words===0;
+    toast(gone?'This chapter was removed from this device to save space. Connect to the internet to download it again.':"Couldn't find that text");if(gone) toastWait(9000);
+    if(!DOC&&$('#reader').classList.contains('hidden')&&!onShelf()){show('shelf');renderShelf();} // opened at start (the last book): never a blank screen
+    return;
+  }
+  if(DB.kind==='cloud'&&DL) DL.touch(id); // this device opened it now (its copy, if it keeps one)
   resetFind(id);
   closeStateWatch();const tok=++openTok;
   // read first: the save timers expect DOC and ST together. The read is the state's first snapshot; the ones after it
@@ -3830,7 +3839,7 @@ function openSettings(){
   $('#sMeanings').innerHTML=BY_MEANING.map(c=>`<label class="cm"><i style="background:var(--${c}S)" title="${COLORNAME(c)}"></i><input class="f" data-c="${c}" value="${esc(meaning(c))}" placeholder="${esc(MEANINGS[c])}" maxlength="40" autocomplete="off" aria-label="What ${COLORNAME(c)} highlights mean"></label>`).join('');
   renderBookplates();
   $('#sDevice').classList.toggle('hidden',!cloud); // in local mode this device's IndexedDB is the library: never offered
-  if(cloud) deviceInfo();
+  if(cloud){deviceInfo();dlRender();}
   $('#trashN').textContent='Trash';DB.all('trash:').then(l=>{$('#trashN').textContent=trashLabel(l.length);},()=>{});
   $('#setErr').classList.add('hidden');openModal('#setM');
 }
@@ -3841,6 +3850,40 @@ async function deviceInfo(){
   const el=$('#sDevInfo');el.textContent='';
   try{const e=navigator.storage&&navigator.storage.estimate&&await navigator.storage.estimate();if(e&&e.usage!=null) el.textContent=`This device holds about ${mb(e.usage)} (downloaded books, search and the app’s own files).`;}catch(err){}
 }
+/* ----- Downloads on this device: the books of pages this device keeps (downloads.js); signed in only ----- */
+// Taken off this device: chapters the account says are finished and this device has not opened for the chosen days. Only the
+// app's own store is touched, never the account. At most once an hour (`force`: the choice just changed).
+let dlBusy=false;
+const mbOne=n=>(n/1048576).toFixed(1)+' MB';
+async function dlSweep(force){
+  if(dlBusy||!DL||!DB||DB.kind!=='cloud'||!META.length) return;
+  const now=Date.now();
+  if(!force&&!sweepDue(ls.get('dlSweep',0),now)) return;
+  dlBusy=true;
+  try{
+    ls.set('dlSweep',now);
+    const ids=expiredIds(await DL.list(),META,dlDaysOf(prefs),now);
+    for(const id of ids) await DL.del(id);
+    if(ids.length&&!$('#setM').classList.contains('hidden')) dlRender();
+  }catch(e){console.warn('Downloads cleanup',e);}
+  finally{dlBusy=false;}
+}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible') dlSweep();});
+async function dlRender(){
+  const days=dlDaysOf(prefs);
+  $('#dlDays').innerHTML=DL_CHOICES.map(c=>`<button type="button" data-d="${c.days}" aria-pressed="${c.days===days}">${c.label}</button>`).join('');
+  const list=DL?await DL.list():[];
+  if(!DL||$('#setM').classList.contains('hidden')) return;
+  const now=Date.now();list.sort((a,b)=>(b.opened||0)-(a.opened||0));
+  $('#dlList').innerHTML=list.map(r=>{const m=META.find(x=>x.id===r.id),t=(m&&m.title)||r.title||'Untitled';
+    return `<li class="dl-row" data-id="${esc(r.id)}"><div class="dl-t"><b>${esc(t)}</b><small>${mbOne(r.bytes||0)} · last read ${esc(agoLabel(r.opened,now))}</small></div><button type="button" class="btn ghost dl-rm" aria-label="Remove ${esc(t)} from this device">Remove</button></li>`;}).join('');
+  $('#dlTotal').textContent=list.length?`${plural(list.length,'chapter')} on this device · ${mbOne(totalBytes(list))}`:'No chapters are saved on this device.';
+}
+$('#dlDays').onclick=e=>{const b=e.target.closest('button');if(!b) return;prefs.dlDays=+b.dataset.d;savePrefs();dlRender();dlSweep(true);};
+$('#dlList').onclick=async e=>{
+  const b=e.target.closest('.dl-rm');if(!b||!DL) return;
+  b.disabled=true;await DL.del(b.closest('.dl-row').dataset.id);dlRender();toast('Removed from this device');
+};
 const DEV_WHY={
   offline:'You’re offline. Connect first: changes not yet synced must reach your account before this device is cleared.',
   pending:'Some changes haven’t synced to your account yet, so nothing was removed. Check your connection and try again.',
@@ -3859,7 +3902,7 @@ $('#devClear').onclick=async e=>{
     if(DOC){keepPos();await saveState(true);}
     syFlush();
     const r=await clearDeviceCopy({db:fb.db,F:fb.F,flush:()=>DB.flush(),online:()=>navigator.onLine!==false,
-      after:async()=>{const d=await lixDb();if(d) d.close();LIX.p=null;await new Promise(res=>{const q=indexedDB.deleteDatabase('own-shelf-libix');q.onsuccess=q.onerror=q.onblocked=()=>res();});}});
+      after:async()=>{await clearDownloads();const d=await lixDb();if(d) d.close();LIX.p=null;await new Promise(res=>{const q=indexedDB.deleteDatabase('own-shelf-libix');q.onsuccess=q.onerror=q.onblocked=()=>res();});}});
     if(r.ok){location.reload();return;}
     setErr(DEV_WHY[r.why]||DEV_WHY.error);
     if(r.dead){b.textContent='Reload';b.dataset.reload='1';} // Firestore was shut down for the attempt: this page can't write until it reloads
@@ -4371,7 +4414,18 @@ async function loadFirebase(){
   const [app,A,F]=await Promise.all(['app','auth','firestore'].map(m=>import(FB+m+'.js')));
   const fa=app.initializeApp(firebaseConfig);
   let db;try{db=F.initializeFirestore(fa,{localCache:F.persistentLocalCache({tabManager:F.persistentMultipleTabManager(),cacheSizeBytes:F.CACHE_SIZE_UNLIMITED})});}catch(e){db=F.getFirestore(fa);}
-  return {A,F,auth:A.getAuth(fa),db};
+  return {app,A,F,auth:A.getAuth(fa),db};
+}
+// A book of pages is read around Firebase's persistent store: a second Firebase app of the same project whose Firestore keeps
+// nothing (memoryLocalCache), signed in as the same user. The SDK writes every server read into its persistent store, which can
+// only be emptied whole; the pictures are kept in the app's own store instead (downloads.js, store.js `pages`).
+let pagesApp=null,pagesUser=null;
+async function pagesFetch(uid,id){
+  const u=fb&&fb.auth.currentUser;if(!u||u.uid!==uid) throw new Error('not signed in');
+  if(!pagesApp){const a=fb.app.initializeApp(firebaseConfig,'pages');pagesApp={auth:fb.A.getAuth(a),db:fb.F.initializeFirestore(a,{localCache:fb.F.memoryLocalCache()})};}
+  if(pagesUser!==uid){await fb.A.updateCurrentUser(pagesApp.auth,u);pagesUser=uid;}
+  const s=await fb.F.getDocs(fb.F.collection(pagesApp.db,'users',uid,'books',id,'chunks'));
+  return s.docs.map(d=>d.data());
 }
 async function start(store){
   unwatch();syFlush();if(DB) await DB.flush();
@@ -4391,12 +4445,16 @@ async function start(store){
   if(!incoming&&/[?&](book|shelf|view)=/.test(location.search)) history.replaceState(null,'',location.pathname);
   if(incoming){show('shelf');renderShelf();runIncoming();}
   else if(last&&META.find(m=>m.id===last)) openBook(last,{nav:'replace'}); else {show('shelf');renderShelf();}
+  dlSweep();
 }
 const startLocal=()=>start(makeLocal({marks:MARKS_VERSION,onError:e=>toast(e&&e.stale?'Reload: a newer version is out':'Storage is full — some changes may not be saved')}));
 function startCloud(user){
   if(DB&&DB.kind==='cloud'&&DB.uid===user.uid) return;
   ls.set('mode',null);siNote='';
-  start(makeCloud(fb.F,fb.db,user.uid,{onError:syncError,marks:MARKS_VERSION}));
+  DL=makeDownloads(user.uid);
+  start(makeCloud(fb.F,fb.db,user.uid,{onError:syncError,marks:MARKS_VERSION,pages:{
+    get:id=>DL.get(id),save:(id,d)=>DL.save(id,d),refresh:(id,d)=>DL.refresh(id,d),drop:id=>DL.del(id),
+    fetch:id=>pagesFetch(user.uid,id),is:isPages,online:()=>navigator.onLine!==false}}));
 }
 const siErr=m=>{$('#siErr').textContent=m||'';$('#siErr').classList.toggle('hidden',!m);};
 function showSignin(msg){
@@ -4449,6 +4507,7 @@ async function signOut(){
   if(DB) await DB.flush();
   closeModal('#setM');
   await fb.A.signOut(fb.auth); // onAuthStateChanged shows the sign-in screen
+  if(pagesApp){pagesUser=null;fb.A.updateCurrentUser(pagesApp.auth,null).catch(()=>{});}
 }
 $('#siGoogle').onclick=signIn;
 $('#siLocal').onclick=()=>{ls.set('mode','local');startLocal();};

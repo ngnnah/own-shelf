@@ -18,9 +18,10 @@ const applySet=(old,v,o)=>{
   const n={};deepMerge(n,v);return n;
 };`;
 export const FAKE={
-  app:'export const initializeApp=c=>({options:c});',
+  app:'export const initializeApp=(c,name)=>({options:c,name:name||"[DEFAULT]"});',
   auth:`const user={uid:'u1',email:'reader@example.com',getIdToken:async()=>'test-token'};
-export const getAuth=()=>({currentUser:user});export class GoogleAuthProvider{setCustomParameters(){}}
+const auths=new Map();export const getAuth=a=>{const k=a&&a.name||'[DEFAULT]';if(!auths.has(k)) auths.set(k,{currentUser:k==='[DEFAULT]'?user:null,name:k});return auths.get(k);};
+export const updateCurrentUser=async(a,u)=>{a.currentUser=u;localStorage.setItem('__pagesauth',u?u.uid:'');};export class GoogleAuthProvider{setCustomParameters(){}}
 export const getRedirectResult=()=>Promise.resolve(null);
 export const onAuthStateChanged=(a,cb)=>{setTimeout(()=>cb(user));return()=>{};};
 export const signInWithPopup=()=>new Promise(()=>{});export const signInWithRedirect=signInWithPopup;export const signOut=()=>Promise.resolve();`,
@@ -53,7 +54,11 @@ const snap=p=>({id:p.split('/').pop(),ref:{path:p},metadata:{fromCache:false},ex
 const under=p=>[...docs.keys()].filter(k=>k.startsWith(p+'/')&&!k.slice(p.length+1).includes('/'));
 const query=keys=>{const d=keys.map(snap);return {empty:!d.length,docs:d,metadata:{fromCache:false}};};
 const notify=()=>setTimeout(()=>subs.forEach(s=>s.cb(isDocPath(s.path)?snap(s.path):query(under(s.path)))));
-export const initializeFirestore=()=>({}),getFirestore=()=>({}),persistentLocalCache=o=>{window.__cacheOpts=o;return {};},persistentMultipleTabManager=()=>({});
+// A second Firestore (app.js reads books of pages around the persistent cache, downloads.mjs) is made with memoryLocalCache:
+// its reads are counted in window.__memReads and never enter the cache; it needs the user copied across (updateCurrentUser),
+// and, offline (navigator.onLine false), a read fails as the SDK's does.
+export const memoryLocalCache=()=>({mem:1});
+export const initializeFirestore=(a,o)=>({mem:!!(o&&o.localCache&&o.localCache.mem),app:a}),getFirestore=()=>({}),persistentLocalCache=o=>{window.__cacheOpts=o;return {};},persistentMultipleTabManager=()=>({});
 // What the app's "Remove downloaded books" needs (pages.mjs): the options it started the cache with (window.__cacheOpts),
 // writes that never confirm while localStorage.__pending is set, a cache another tab holds (failed-precondition) while
 // localStorage.__othertab is set, and localStorage.__fslog listing the calls in order.
@@ -65,13 +70,17 @@ export async function clearIndexedDbPersistence(){
   if(localStorage.getItem('__othertab')) throw Object.assign(new Error('Failed to clear persistence: another tab has it open'),{code:'failed-precondition'});
   note('clear');cache.clear();save();
 }
-export const doc=(db,...p)=>({path:p.join('/')}),collection=(db,...p)=>({path:p.join('/')});
+export const doc=(db,...p)=>({path:p.join('/')}),collection=(db,...p)=>({path:p.join('/'),mem:!!(db&&db.mem)});
 ${SEMANTICS}
 export async function setDoc(r,v,o){docs.set(r.path,applySet(docs.get(r.path),v,o));cache.add(r.path);save();notify();}
 export async function deleteDoc(r){docs.delete(r.path);cache.delete(r.path);save();notify();}
 export async function getDoc(r){window.__reads++;await wait(LAT);if(docs.has(r.path)){cache.add(r.path);save();}return snap(r.path);}
 export async function getDocFromCache(r){await wait(CLAT);if(!cache.has(r.path)) throw Object.assign(new Error('Failed to get document from cache.'),{code:'unavailable'});return snap(r.path);}
-export async function getDocs(c){await wait(LAT);const k=under(c.path);window.__reads+=Math.max(1,k.length);k.forEach(p=>cache.add(p));save();return query(k);}
+export async function getDocs(c){
+  if(c.mem){if(!navigator.onLine) throw Object.assign(new Error('Failed to get documents from server. Client is offline.'),{code:'unavailable'});
+    if(!localStorage.getItem('__pagesauth')||localStorage.getItem('__memfail')) throw Object.assign(new Error('boom'),{code:'permission-denied'});
+    await wait(LAT);const k=under(c.path);window.__memReads=(window.__memReads||0)+Math.max(1,k.length);return query(k);}   // server only: nothing enters the cache
+  await wait(LAT);const k=under(c.path);window.__reads+=Math.max(1,k.length);k.forEach(p=>cache.add(p));save();return query(k);}
 export async function getDocsFromCache(c){await wait(CLAT);return query(under(c.path).filter(p=>cache.has(p)));}
 const isDocPath=p=>p.split('/').length%2===0;
 const notify2=s=>isDocPath(s.path)?snap(s.path):query(under(s.path));

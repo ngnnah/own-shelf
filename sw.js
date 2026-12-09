@@ -7,9 +7,9 @@
 //   other same-origin files (icons, textures, art, fonts):  network first (4 s), cache fallback
 //   CDN scripts, fonts: stale-while-revalidate
 //   everything else (Firestore, Google sign-in and its helper pages under __/, the link Worker): not touched
-const VERSION = 'v52-scores-7';
+const VERSION = 'v53-downloads';
 const CACHE = 'own-shelf-' + VERSION;
-const SHELL = ['./', 'index.html', 'styles.css', 'parse.js', 'store.js', 'vocab.js', 'config.js', 'app.js', 'anime.js', 'anime-core.js', 'anime-lookup.js', 'anime-phrases.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/mark.svg', 'icons/mark-small.svg'];
+const SHELL = ['./', 'index.html', 'styles.css', 'parse.js', 'store.js', 'downloads.js', 'vocab.js', 'config.js', 'app.js', 'anime.js', 'anime-core.js', 'anime-lookup.js', 'anime-phrases.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/mark.svg', 'icons/mark-small.svg'];
 const shellUrls = new Set(SHELL.map(p => new URL(p, self.registration.scope).href));
 const CDN = /^https:\/\/(cdnjs\.cloudflare\.com|cdn\.jsdelivr\.net|www\.gstatic\.com|fonts\.googleapis\.com|fonts\.gstatic\.com)\//;
 

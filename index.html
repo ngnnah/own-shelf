@@ -313,10 +313,14 @@
       <p class="set-hint hidden" id="rsLine" role="status" aria-live="polite"><span id="rsTxt"></span><span class="cg-bar" id="rsBar"><i></i></span></p>
       <p class="set-hint">A JSON file with every book, highlight and note. Restoring skips books already on the shelf and adds any highlights they're missing. Pick several files to restore them one after another.</p>
     </div>
-    <div class="opt hidden" id="sDevice"><span>On this device</span>
+    <div class="opt hidden" id="sDevice"><span>Downloads on this device</span>
       <p class="sub" id="sDevInfo"></p>
+      <div class="dl-set"><span id="dlDaysH">Remove read chapters after</span><div class="seg dl-seg" id="dlDays" role="group" aria-labelledby="dlDaysH"></div></div>
+      <p class="set-hint">A manga chapter you read to its last page goes off this device once you haven’t opened it for that long. A chapter you haven’t finished stays. It stays in your account, with its highlights, notes and place, and downloads again when you open it. This choice is for this device only.</p>
+      <ul class="dl-list" id="dlList" aria-label="Chapters saved on this device"></ul>
+      <p class="sub dl-total" id="dlTotal"></p>
       <div class="set-row"><button class="btn ghost" id="devClear">Remove downloaded books</button></div>
-      <p class="set-hint">Frees space on this device. Your books stay in your account and download again when you open them. Needs a connection, so anything not yet synced is sent first.</p>
+      <p class="set-hint">Frees space on this device: every downloaded book and chapter. Your books stay in your account and download again when you open them. Needs a connection, so anything not yet synced is sent first.</p>
     </div>
     <div class="opt">
       <button class="tr-open" id="trashBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M5.5 7l1 12a2 2 0 002 2h7a2 2 0 002-2l1-12M9 7V4h6v3"/></svg><span id="trashN">Trash</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
