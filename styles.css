@@ -1758,8 +1758,7 @@ body.picking #shelfBody .cg-t.picked{outline:3px solid var(--sea);outline-offset
 .an-show h3{font:600 1.45rem/1.12 var(--display);margin:.1rem 0 .15rem;overflow-wrap:anywhere}
 .an-jp{font:italic 400 .95rem/1.25 var(--display);color:var(--muted);margin:0 0 .5rem}
 .an-facts{font:500 .8rem/1.4 var(--ui);color:var(--muted);margin:0}
-.an-syn{font:400 1rem/1.5 var(--body);margin:.8rem 0 0;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
-.an-syn.open{display:block;-webkit-line-clamp:unset}
+.an-syn{font:400 1rem/1.5 var(--body);margin:.8rem 0 0;white-space:pre-line;overflow-wrap:anywhere}
 .an-linkrow{display:flex;justify-content:space-between;align-items:center;margin-top:.1rem}
 .an-link{border:0;background:none;min-height:44px;padding:0 .1rem;font:600 .84rem var(--ui);color:var(--sea);text-decoration:underline;text-underline-offset:2px}
 .an-yours{margin-top:.5rem;padding-top:.9rem;border-top:1.5px dashed var(--wave)}

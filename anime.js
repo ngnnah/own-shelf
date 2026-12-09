@@ -258,20 +258,19 @@ export function openShow(a, isNew, o = {}) {
   if (S.open) finish({ save: !S.open.isNew && dirty(), nav: false });
   const rec = JSON.parse(JSON.stringify(a)); rec.tags = rec.tags || []; rec.moments = rec.moments || [];
   const link = isLink(rec.source);
-  S.open = { rec, orig: snapshot(rec), isNew: !!isNew, more: false, otherPlace: link, fromOther: link, syn: false };
+  S.open = { rec, orig: snapshot(rec), isNew: !!isNew, more: false, otherPlace: link, fromOther: link };
   if (o.nav !== 'none') { const h = here(); history.pushState(h.state, '', h.url); }
   const d = layer('anSheetL', `<div class="an-sheet an-page" role="dialog" aria-modal="true" aria-label="${esc(rec.title)}" id="anPage"><div class="an-head an-ptop"><button class="an-pback" type="button" data-back aria-label="Back to Anime">${ARROW}<span>Anime</span></button><h2>${esc(rec.title)}</h2></div><div class="an-body"><div class="an-col">${sheetBody(rec)}</div></div><div class="an-foot"><button class="btn ghost" type="button" data-cancel>Cancel</button><button class="btn sea" type="button" id="anSave">Save</button></div></div>`);
   d.onclick = sheetClick; d.oninput = sheetInput; d.onchange = sheetInput;
   d.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'anOtherIn') { e.preventDefault(); otherDone(); } });
   drawAll(); fillStrip(); dock();
-  const syn = d.querySelector('.an-syn'); if (syn && syn.scrollHeight <= syn.clientHeight + 1) d.querySelector('[data-more]').classList.add('hidden');
 }
 function sheetBody(a) {
   const facts = [a.aired ? 'First aired ' + dateLong(a.aired) : '', a.type, epsText(a) && a.type !== 'Movie' ? epsText(a) : ''].filter(Boolean).join(' · ');
   const alt = [a.titleEn && a.titleEn !== a.title ? a.titleEn : '', a.titleJa].filter(Boolean).join(' · ');
   return `<div class="an-show">${a.poster ? `<div class="an-pos"><img src="${esc(a.poster)}" alt=""></div>` : plainPoster(a)}<div style="min-width:0"><h3>${esc(a.title)}</h3>${alt ? `<p class="an-jp">${esc(alt)}</p>` : ''}<p class="an-facts">${esc(facts || 'No details yet')}</p></div></div>
   ${a.synopsis ? `<p class="an-syn" id="anSyn">${esc(a.synopsis)}</p>` : ''}
-  ${a.synopsis || a.url ? `<div class="an-linkrow"><button class="an-link" type="button" data-more>More</button>${a.url ? `<a class="an-link" href="${esc(a.url)}" target="_blank" rel="noopener">${/anilist/.test(a.url) ? 'AniList' : 'MyAnimeList'} ↗</a>` : ''}</div>` : ''}
+  ${a.url ? `<div class="an-linkrow"><a class="an-link" href="${esc(a.url)}" target="_blank" rel="noopener">${/anilist/.test(a.url) ? 'AniList' : 'MyAnimeList'} ↗</a></div>` : ''}
   <div class="an-mh"><h4>Moments</h4><span id="anMomN"></span></div><div class="an-strip" id="anStrip"></div>
   <input type="file" id="anFile" accept="image/*" multiple hidden>
   <div class="an-yours"><h4>Yours</h4>
@@ -371,7 +370,6 @@ function sheetClick(e) {
   else if ((b = t.closest('[data-score]'))) { r.score = +b.dataset.score; drawScore(); if (!r.score) $('#anScore .sc-star').focus(); }
   else if ((b = t.closest('[data-tag]'))) { const x = b.dataset.tag; r.tags = r.tags.includes(x) ? r.tags.filter(y => y !== x) : [...r.tags, x]; drawTake(); }
   else if (t.closest('#anMoreBtn')) { o.more = !o.more; drawTake(); }
-  else if (t.closest('[data-more]')) { o.syn = !o.syn; $('#anSyn').classList.toggle('open', o.syn); t.closest('[data-more]').textContent = o.syn ? 'Less' : 'More'; }
   else if (t.closest('#anSave')) saveSheet();
   else if (t.closest('#anRemove')) removeShow();
   else if (t.closest('[data-addm]')) addMomentsTap();
