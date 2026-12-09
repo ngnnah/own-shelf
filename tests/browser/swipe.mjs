@@ -30,6 +30,7 @@ const stored=()=>page.evaluate(()=>new Promise((res,rej)=>{
 }));
 const E=(id,text,n)=>({id,text,date:dayKey(),added:Date.now()-1e6+n,up:Date.now()-1e6+n});
 async function openTab(n){
+  await t.landed(); // after a reload the app may still be opening the Notebook from its address
   await page.keyboard.press('Escape');
   if(await vis('#notebook')){await page.click('#nbBack');await page.waitForSelector('#shelf:not(.hidden)');}
   await page.click('#nbBtn');await page.waitForSelector('#notebook:not(.hidden)');
