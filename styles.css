@@ -458,7 +458,7 @@ figure.fig.sel .zoom{display:grid}
 @media (min-width:1180px){.col.paged{transform:none}}
 
 /* Pages mode (app.js, "Pages mode"): one horizontal scroll-snap strip over the reader, a page per slide, fitted whole on the theme's paper */
-#pager{display:none;position:fixed;inset:0;z-index:20;background:var(--paper);overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;overscroll-behavior:none;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+#pager{touch-action:manipulation;display:none;position:fixed;inset:0;z-index:20;background:var(--paper);overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;overscroll-behavior:none;scrollbar-width:none;-webkit-overflow-scrolling:touch}
 #pager::-webkit-scrollbar{display:none}
 body.pgon #pager{display:flex}
 html:has(body.pgon),body.pgon{overscroll-behavior:none} /* no pull-to-refresh or swipe-back from the edge while a page is read */
@@ -1942,3 +1942,8 @@ html.an-lock,html.an-lock body{overflow:hidden}
 .an-yours .an-other textarea{min-height:44px;height:44px;overflow:hidden;overflow-wrap:anywhere;line-height:1.35;resize:none;padding:.6rem .8rem;flex:1;min-width:0;width:auto;box-sizing:border-box}
 .an-open{min-height:44px;flex:none;justify-content:center;text-decoration:none;font:600 .9rem var(--ui);padding:.5rem .9rem}
 .an-meta .pl{overflow-wrap:anywhere}
+/* Page view's box (a double tap, or the bar's button): on a phone the docked toolbar takes two rows, the swatches over Note, Remove and Bookmark, so every button is a 44 px target at 320 px */
+#tool.docked.pgbox{flex-wrap:wrap;justify-content:center;border-radius:26px;padding:4px 6px;gap:2px}
+#tool.docked.pgbox .sep{display:block;flex:0 0 100%;width:auto;height:0;margin:0;background:none}
+#tool.docked.pgbox .tb,#tool.docked.pgbox .bmt{flex:1 1 0;min-width:44px;height:44px;padding:0 .3rem}
+body:has(#tool.docked.pgbox:not(.hidden)) #toast{bottom:calc(env(safe-area-inset-bottom,0px) + 150px)} /* above the taller two-row box */

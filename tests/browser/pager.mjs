@@ -41,7 +41,7 @@ const where=()=>text('#barTitle small'); // "3 / 4", or "2 pages" on an end page
 const at=async s=>until(s=>document.querySelector('#barTitle small').textContent===s,s);
 // a finger drag across the page by dx, 10 steps, so the strip's snap sees a real swipe
 const swipe=async dx=>{const y=400,x0=dx>0?80:340;await page.touchscreen.touchStart(x0,y);for(let i=1;i<=10;i++){await page.touchscreen.touchMove(x0+dx*i/10,y);await sleep(8);}await page.touchscreen.touchEnd();};
-const tapAt=async fx=>{await page.touchscreen.tap(Math.round(fx*414),420);await sleep(200);};
+const tapAt=async fx=>{await page.touchscreen.tap(Math.round(fx*414),420);await sleep(350);};
 const barsOn=()=>page.evaluate(()=>getComputedStyle(document.querySelector('#bar')).visibility==='visible'&&document.body.classList.contains('pgbars'));
 const home=async()=>{if(!(await barsOn())){await tapAt(.5);}await page.click('#bHome');await page.waitForSelector('#shelf:not(.hidden)');};
 // the place is saved about a second after the last move: wait for it to land
@@ -225,11 +225,11 @@ await t.run(async()=>{
   ok('a wide window: it opens at its saved place (page 2) and the page is fitted whole inside the window',(await where())==='2 / 4'&&await page.$eval('#pager .pgs[data-i="1"] img',i=>{const b=i.getBoundingClientRect();return b.width<=innerWidth&&b.height<=innerHeight&&(b.width===innerWidth||b.height===innerHeight);}));
   await page.keyboard.press('ArrowLeft');
   ok('a Mac: ArrowLeft turns the page',await at('3 / 4'));
-  await page.mouse.click(1280*.9,400);
+  await sleep(350);await page.mouse.click(1280*.9,400);
   ok('a mouse click on the right third goes back',await at('2 / 4'));
-  await page.mouse.click(1280*.1,400);
+  await sleep(350);await page.mouse.click(1280*.1,400);
   ok('a click on the left third goes forward',await at('3 / 4'));
-  await page.mouse.click(640,400);
+  await sleep(350);await page.mouse.click(640,400);
   ok('a click in the middle shows the bars',await barsOn());
   await shot('desktop-1280-light');
   await saved('c2',s=>s.pg===2); // the viewport change below reloads the page (isMobile): the place must have landed
@@ -328,8 +328,9 @@ await t.run(async()=>{
   // ---- the bar's bookmark button in Page view: hidden in Scroll, a ribbon that follows the page on screen, at 390 and 320 px
   const trashBm=()=>page.evaluate(()=>new Promise((res,rej)=>{const r=indexedDB.open('upwind',1);r.onerror=()=>rej(r.error);
     r.onsuccess=()=>{const q=r.result.transaction('kv').objectStore('kv').getAll();q.onsuccess=()=>{r.result.close();res(q.result.filter(x=>x&&x.kind==='bookmark'&&x.bookId==='c3').length);};};}));
-  const bmBtn=()=>page.$eval('#bPgBm',b=>({hidden:getComputedStyle(b).display==='none',on:b.getAttribute('aria-pressed')==='true',fill:b.querySelector('path').getAttribute('fill'),label:b.getAttribute('aria-label'),title:b.title,dis:b.disabled}));
-  const mid=async()=>{await page.touchscreen.tap(Math.round(page.viewport().width/2),420);await sleep(250);};
+  const bmBtn=()=>page.$eval('#bPgBm',b=>({hidden:getComputedStyle(b).display==='none',on:b.dataset.bm==='true',fill:b.querySelector('path').getAttribute('fill'),label:b.getAttribute('aria-label'),title:b.title,dis:b.disabled}));
+  const boxBm=async()=>{await bars();await tapEl('#bPgBm');await until(()=>!document.querySelector('#tool').classList.contains('hidden'));await page.click('#tool [data-a="bm"]');await sleep(150);}; // the one bar button opens the box; its Bookmark toggle does the rest
+  const mid=async()=>{await page.touchscreen.tap(Math.round(page.viewport().width/2),420);await sleep(350);};
   const bars=async()=>{if(!(await barsOn())) await mid();};
   const bmCount=async()=>((await stateOf(page,'c3'))||{}).bm?.length||0;
   const toastBtn=()=>page.click('#toast button');
@@ -342,7 +343,7 @@ await t.run(async()=>{
     await bars();
     const pg=`${w}px`;
     let b=await bmBtn();
-    ok(`${pg}: page view shows the bar's bookmark button, outline, "Bookmark this page"`,!b.hidden&&!b.on&&b.fill==='none'&&b.label==='Bookmark this page'&&b.title===b.label);
+    ok(`${pg}: page view shows the bar's one page button (a ribbon, outline), "Highlight, note or bookmark this page"; the highlighter button is gone`,!b.hidden&&!b.on&&b.fill==='none'&&b.label==='Highlight, note or bookmark this page'&&b.title===b.label&&!(await page.$('#bPgHl')));
     ok(`${pg}: the bar fits on one row (nothing wider than the screen) and the new button is as big as its neighbour, Reading order`,await page.evaluate(()=>{
       const bs=[...document.querySelectorAll('#bar .bar-in > button')].filter(e=>getComputedStyle(e).display!=='none'),W=innerWidth,
         r=id=>document.getElementById(id).getBoundingClientRect(),n=r('bPgBm'),d=r('bPgDir');
@@ -350,24 +351,24 @@ await t.run(async()=>{
         &&new Set(bs.map(e=>Math.round(e.getBoundingClientRect().top))).size===1&&Math.abs(n.width-d.width)<1&&Math.abs(n.height-d.height)<1&&n.height>=33;}));
     const tr0=await trashBm();
     if(w===390) await shot('pgbm-off-390-light');
-    await tapEl('#bPgBm');
-    await until(()=>document.querySelector('#bPgBm').getAttribute('aria-pressed')==='true');
+    await boxBm();
+    await until(()=>document.querySelector('#bPgBm').dataset.bm==='true');
     b=await bmBtn();
     const bm=await stateOf(page,'c3');
-    ok(`${pg}: a tap bookmarks the page on screen; the button is filled, pressed, "Remove bookmark"`,b.on&&b.fill==='currentColor'&&b.label==='Remove bookmark'&&b.title===b.label&&bm.bm&&bm.bm.length===1&&bm.bm[0].pid==='b0');
+    ok(`${pg}: the box's Bookmark toggle bookmarks the page on screen; the bar's ribbon is filled, "(bookmarked)"`,b.on&&b.fill==='currentColor'&&/bookmarked\)$/.test(b.label)&&b.title===b.label&&bm.bm&&bm.bm.length===1&&bm.bm[0].pid==='b0');
     ok(`${pg}: the toast says Bookmarked with Undo and the page shows its ribbon`,/^Bookmarked/.test(await text('#toast'))&&await page.$eval('#pager .pgs[data-i="0"]',e=>e.classList.contains('bmk')));
     if(w===390){await sleep(300);await shot('pgbm-on-390-light');}
     await mid();await bars(); // the toast stays; make sure the bar is up for the next tap
-    await tapEl('#bPgBm'); // …and now removes it
-    await until(()=>document.querySelector('#bPgBm').getAttribute('aria-pressed')==='false');
-    ok(`${pg}: a second tap removes it: unpressed, outline, one Trash entry, none in the state`,(await bmBtn()).fill==='none'&&(await bmCount())===0&&(await trashBm())===tr0+1);
+    await boxBm(); // …and now removes it
+    await until(()=>document.querySelector('#bPgBm').dataset.bm==='false');
+    ok(`${pg}: a second toggle removes it: unpressed, outline, one Trash entry, none in the state`,(await bmBtn()).fill==='none'&&(await bmCount())===0&&(await trashBm())===tr0+1);
     await toastBtn(); // the toast is "Moved to Trash · Undo"
-    await until(()=>document.querySelector('#bPgBm').getAttribute('aria-pressed')==='true');
+    await until(()=>document.querySelector('#bPgBm').dataset.bm==='true');
     ok(`${pg}: Undo on the removal brings the bookmark and the pressed button back`,(await bmCount())===1&&(await bmBtn()).on);
     // another page: unpressed; back: pressed
     await page.keyboard.press('ArrowLeft');await at('2 / 2');await sleep(200);
     b=await bmBtn();
-    ok(`${pg}: on page 2 the button is unpressed (outline, "Bookmark this page") and the ribbon is not on page 2`,!b.on&&b.fill==='none'&&b.label==='Bookmark this page'&&await page.$eval('#pager .pgs[data-i="1"]',e=>!e.classList.contains('bmk')));
+    ok(`${pg}: on page 2 the button is outline, "Highlight, note or bookmark this page", and the ribbon is not on page 2`,!b.on&&b.fill==='none'&&b.label==='Highlight, note or bookmark this page'&&await page.$eval('#pager .pgs[data-i="1"]',e=>!e.classList.contains('bmk')));
     await page.keyboard.press('ArrowRight');await at('1 / 2');await sleep(200);
     ok(`${pg}: back on page 1 it is pressed again`,(await bmBtn()).on);
     // the end page has no page to mark: disabled
@@ -386,48 +387,48 @@ await t.run(async()=>{
     await page.click('#bPgMode');await until(()=>!!document.querySelector('#pager .pgs'));
     ok(`${pg}: back in page view it shows again`,!(await bmBtn()).hidden);
     // leave chapter 3 clean for the next width: remove the bookmark on page 1
-    await page.keyboard.press('ArrowRight');await at('1 / 2');await bars();await tapEl('#bPgBm');
-    await until(()=>document.querySelector('#bPgBm').getAttribute('aria-pressed')==='false');
+    await page.keyboard.press('ArrowRight');await at('1 / 2');await boxBm();
+    await until(()=>document.querySelector('#bPgBm').dataset.bm==='false');
     ok(`${pg}: removed again, none left in the state`,(await bmCount())===0);
     // ---- the bar's highlighter button in Page view: the picture toolbar for the page on screen (colours, Note, Remove)
     {
-      const hlBtn=()=>page.$eval('#bPgHl',b=>({hidden:getComputedStyle(b).display==='none',on:b.getAttribute('aria-pressed')==='true',label:b.getAttribute('aria-label'),dis:b.disabled,h:b.getBoundingClientRect().height,w:b.getBoundingClientRect().width,bg:b.style.background}));
+      const hlBtn=()=>page.$eval('#bPgBm',b=>({hidden:getComputedStyle(b).display==='none',on:b.dataset.hl!=='',label:b.getAttribute('aria-label'),dis:b.disabled,h:b.getBoundingClientRect().height,w:b.getBoundingClientRect().width,bg:b.style.background}));
       const toolOpen=()=>page.$eval('#tool',e=>!e.classList.contains('hidden'));
       const hls=async()=>((await stateOf(page,'c3'))||{}).hl||[];
       const markOf=()=>page.$eval('#pager .pgs[data-i="0"] .pghl',e=>e.className).catch(()=>null);
       let hb=await hlBtn();
-      ok(`${pg}: the highlighter button shows in page view, unpressed, as big as the bar's other buttons, "Highlight this page"`,!hb.hidden&&!hb.on&&hb.label==='Highlight this page'&&hb.h>=33&&hb.w>=28&&!hb.dis&&await page.evaluate(()=>{const a=document.getElementById('bPgHl').getBoundingClientRect(),b=document.getElementById('bPgBm').getBoundingClientRect();return Math.abs(a.width-b.width)<1&&Math.abs(a.height-b.height)<1;}));
-      await bars();await tapEl('#bPgHl');
+      ok(`${pg}: the page button shows in page view, no highlight tint, as big as the bar's other buttons`,!hb.hidden&&!hb.on&&hb.label==='Highlight, note or bookmark this page'&&hb.h>=33&&hb.w>=28&&!hb.dis&&await page.evaluate(()=>{const a=document.getElementById('bPgBm').getBoundingClientRect(),b=document.getElementById('bPgDir').getBoundingClientRect();return Math.abs(a.width-b.width)<1&&Math.abs(a.height-b.height)<1;}));
+      await bars();await tapEl('#bPgBm');
       await until(()=>!document.querySelector('#tool').classList.contains('hidden'));
       ok(`${pg}: a tap opens the picture toolbar: colours, Note, the ribbon; no Remove, no Word`,await page.$eval('#tool',e=>e.querySelectorAll('.sw').length>=4&&!!e.querySelector('[data-a="note"]')&&!!e.querySelector('[data-a="bm"]')&&!e.querySelector('[data-a="del"]')&&!e.querySelector('[data-a="word"]')));
       ok(`${pg}: the toolbar sits inside the screen`,await page.$eval('#tool',e=>{const r=e.getBoundingClientRect();return r.left>=-.5&&r.right<=innerWidth+.5&&r.top>=0&&r.bottom<=innerHeight+.5;}));
       if(w===390) await shot('pghl-tool-390-light');
-      await tapEl('#bPgHl');
+      await tapEl('#bPgBm');
       await until(()=>document.querySelector('#tool').classList.contains('hidden'));
       ok(`${pg}: a second tap on the button closes it`,!(await toolOpen())&&(await hls()).length===0);
-      await tapEl('#bPgHl');await until(()=>!document.querySelector('#tool').classList.contains('hidden'));
+      await tapEl('#bPgBm');await until(()=>!document.querySelector('#tool').classList.contains('hidden'));
       await page.click('#tool .sw[data-c="sky"]');
-      await until(()=>document.querySelector('#bPgHl').getAttribute('aria-pressed')==='true'&&!!document.querySelector('#pager .pgs[data-i="0"] .pghl'));
+      await until(()=>document.querySelector('#bPgBm').dataset.hl!==''&&!!document.querySelector('#pager .pgs[data-i="0"] .pghl'));
       let hl=await hls();
-      ok(`${pg}: a colour makes a picture highlight on page 1 (img, one seg, no note), the toolbar closes, the mark and the button show it at once`,hl.length===1&&hl[0].img===true&&hl[0].color==='sky'&&hl[0].segs.length===1&&hl[0].segs[0].pid==='b0'&&!hl[0].note&&!(await toolOpen())&&(await markOf()).includes('c-sky')&&(await hlBtn()).bg!==''&&(await hlBtn()).label==='Edit highlight');
+      ok(`${pg}: a colour makes a picture highlight on page 1 (img, one seg, no note), the toolbar closes, the mark and the button show it at once`,hl.length===1&&hl[0].img===true&&hl[0].color==='sky'&&hl[0].segs.length===1&&hl[0].segs[0].pid==='b0'&&!hl[0].note&&!(await toolOpen())&&(await markOf()).includes('c-sky')&&(await hlBtn()).bg!==''&&/highlighted/.test((await hlBtn()).label));
       if(w===390){await sleep(300);await shot('pghl-bar-on-390-light');}
-      await bars();await tapEl('#bPgHl');await until(()=>!document.querySelector('#tool').classList.contains('hidden'));
+      await bars();await tapEl('#bPgBm');await until(()=>!document.querySelector('#tool').classList.contains('hidden'));
       ok(`${pg}: on a highlighted page the toolbar marks its colour and offers Remove`,await page.$eval('#tool',e=>!!e.querySelector('.sw.on[data-c="sky"]')&&!!e.querySelector('[data-a="del"]')));
       await page.click('#tool .sw[data-c="coral"]');
       await until(()=>document.querySelector('#pager .pgs[data-i="0"] .pghl.c-coral'));
       hl=await hls();
       ok(`${pg}: another colour recolours it (still one highlight) and the mark follows`,hl.length===1&&hl[0].color==='coral');
-      await bars();await tapEl('#bPgHl');await until(()=>!document.querySelector('#tool').classList.contains('hidden'));
+      await bars();await tapEl('#bPgBm');await until(()=>!document.querySelector('#tool').classList.contains('hidden'));
       await page.click('#tool [data-a="note"]');await page.waitForSelector('#noteBox:not(.hidden)');
       await page.type('#noteTa','Seen from the bar.');await page.click('#noteSave');
       await until(()=>document.querySelector('#pager .pgs[data-i="0"] .pghl.noted'));
       hl=await hls();
-      ok(`${pg}: Note writes the page highlight's note, and the mark shows the note badge`,hl.length===1&&hl[0].note==='Seen from the bar.'&&(await hlBtn()).label==='Edit highlight and note');
-      await t.openDrawer('#bHl','#drawer');
+      ok(`${pg}: Note writes the page highlight's note, and the mark shows the note badge`,hl.length===1&&hl[0].note==='Seen from the bar.'&&/highlighted, with a note/.test((await hlBtn()).label));
+      await sleep(450);await bars();await t.openDrawer('#bHl','#drawer');
       ok(`${pg}: the Highlights drawer lists it with its note`,await page.$$eval('#drList .hcard',c=>c.some(x=>x.textContent.includes('Seen from the bar.'))));
       await t.closeDrawer();
       // a turn of the page closes an open toolbar, and a side tap still turns pages
-      await bars();await tapEl('#bPgHl');await until(()=>!document.querySelector('#tool').classList.contains('hidden'));
+      await bars();await tapEl('#bPgBm');await until(()=>!document.querySelector('#tool').classList.contains('hidden'));
       await page.keyboard.press('ArrowLeft');await at('2 / 2');
       await until(()=>document.querySelector('#tool').classList.contains('hidden'));
       ok(`${pg}: turning the page closes the toolbar; page 2 has no highlight, its button is unpressed`,!(await hlBtn()).on&&(await hls()).length===1);
@@ -437,17 +438,84 @@ await t.run(async()=>{
       await page.keyboard.press('ArrowRight');await at('1 / 2');
       // the end page has no page to mark
       await page.keyboard.press('ArrowLeft');await at('2 / 2');await page.keyboard.press('ArrowLeft');await until(()=>document.querySelector('#barTitle small').textContent==='2 pages');
-      ok(`${pg}: on the end page the highlighter button is disabled`,(await hlBtn()).dis);
+      ok(`${pg}: on the end page the page button is disabled`,(await hlBtn()).dis);
       await page.keyboard.press('ArrowRight');await at('2 / 2');await page.keyboard.press('ArrowRight');await at('1 / 2');
       // Remove from the toolbar takes the mark off at once
-      await bars();await tapEl('#bPgHl');await until(()=>!document.querySelector('#tool').classList.contains('hidden'));
+      await bars();await tapEl('#bPgBm');await until(()=>!document.querySelector('#tool').classList.contains('hidden'));
       await page.click('#tool [data-a="del"]');
       await until(()=>!document.querySelector('#pager .pgs[data-i="0"] .pghl'));
       ok(`${pg}: Remove deletes the highlight, the mark goes at once and the button is unpressed`,(await hls()).length===0&&!(await hlBtn()).on);
       await toastBtn();await until(()=>!!document.querySelector('#pager .pgs[data-i="0"] .pghl'));
-      await bars();await tapEl('#bPgHl');await until(()=>!document.querySelector('#tool').classList.contains('hidden'));
+      await bars();await tapEl('#bPgBm');await until(()=>!document.querySelector('#tool').classList.contains('hidden'));
       await page.click('#tool [data-a="del"]');await until(()=>!document.querySelector('#pager .pgs[data-i="0"] .pghl'));
       ok(`${pg}: Undo brings it back, and it can be removed again (left clean for the next width)`,(await hls()).length===0);
+    }
+    // ---- a double tap in the middle of the page opens the same box; edge taps stay instant
+    {
+      const toolOpen=()=>page.$eval('#tool',e=>!e.classList.contains('hidden'));
+      const hlTint=()=>page.$eval('#bPgBm',b=>b.style.background);
+      const hls=async()=>((await stateOf(page,'c3'))||{}).hl||[];
+      const tapX=async fx=>page.touchscreen.tap(Math.round(fx*w),420);
+      const dbl=async fx=>{await tapX(fx);await tapX(fx);}; // two taps back to back, well inside 300 ms
+      const calm=async()=>{if(await toolOpen()) await page.keyboard.press('Escape');await sleep(450);}; // let the double-tap window pass
+      const boxUp=()=>until(()=>!document.querySelector('#tool').classList.contains('hidden'));
+      const boxOk=()=>page.$eval('#tool',e=>{const r=e.getBoundingClientRect();return r.left>=-.5&&r.right<=innerWidth+.5&&r.top>=0&&r.bottom<=innerHeight+.5&&[...e.querySelectorAll('button')].every(b=>{const q=b.getBoundingClientRect();return q.width>=43.5&&q.height>=43.5;});});
+      await calm();await until(()=>!document.querySelector('#toast').classList.contains('on')); // the earlier removal's toast would sit in the screenshots
+      if(await barsOn()){await mid();}
+      const barsBefore=await barsOn();
+      await dbl(.5);await boxUp();
+      ok(`${pg}: a double tap in the middle opens the box (colours, Note, Bookmark; no Remove, no Word), stays on page 1 and leaves the bars as they were`,await page.$eval('#tool',e=>e.querySelectorAll('.sw').length>=4&&!!e.querySelector('[data-a="note"]')&&!!e.querySelector('[data-a="bm"]')&&!e.querySelector('[data-a="del"]')&&!e.querySelector('[data-a="word"]'))&&(await where())==='1 / 2'&&(await barsOn())===barsBefore);
+      ok(`${pg}: every button in the box is a 44 px target and the box fits the screen`,await boxOk());
+      if(w===390) await shot('dbltap-box-390-light');
+      if(w===320) await shot('dbltap-box-320-light');
+      await page.click('#tool .sw[data-c="sun"]');
+      await until(()=>!!document.querySelector('#pager .pgs[data-i="0"] .pghl'));
+      let hl=await hls();
+      ok(`${pg}: a colour in the box highlights the page; the box closes; the bar's button takes the tint`,hl.length===1&&hl[0].img===true&&hl[0].segs[0].pid==='b0'&&!(await toolOpen())&&(await hlTint())!=='');
+      await sleep(450);await bars();await t.openDrawer('#bHl','#drawer');
+      ok(`${pg}: the Highlights drawer lists it`,await page.$$eval('#drList .hcard',c=>c.length>=1));
+      await t.closeDrawer();await calm();
+      await dbl(.5);await boxUp();
+      ok(`${pg}: on a highlighted page the box marks its colour and offers Remove and Edit note`,await page.$eval('#tool',e=>!!e.querySelector('.sw.on')&&!!e.querySelector('[data-a="del"]')&&/Note/.test(e.querySelector('[data-a="note"]').textContent)));
+      ok(`${pg}: the box with Remove still fits, every button 44 px`,await boxOk());
+      await page.click('#tool [data-a="note"]');await page.waitForSelector('#noteBox:not(.hidden)');
+      await page.type('#noteTa','Double tap note.');await page.click('#noteSave');
+      await until(()=>document.querySelector('#pager .pgs[data-i="0"] .pghl.noted'));
+      hl=await hls();
+      ok(`${pg}: Note from the box writes the page's note`,hl.length===1&&hl[0].note==='Double tap note.');
+      await calm();
+      await dbl(.5);await boxUp();
+      await page.click('#tool [data-a="bm"]');
+      await until(()=>document.querySelector('#bPgBm').dataset.bm==='true');
+      ok(`${pg}: the box's Bookmark toggle bookmarks the page (state, ribbon, bar button), keeping the highlight`,(await bmCount())===1&&await page.$eval('#pager .pgs[data-i="0"]',e=>e.classList.contains('bmk'))&&(await hls()).length===1);
+      await sleep(450);await bars();await t.openDrawer('#bToc','#toc');
+      ok(`${pg}: Contents lists "Page 1"`,(await text('#tocList .bmg')).includes('Page 1'));
+      await t.closeDrawer();await calm();
+      await dbl(.5);await boxUp();
+      ok(`${pg}: the Bookmark toggle in the box is on for a bookmarked page`,await page.$eval('#tool [data-a="bm"]',b=>b.getAttribute('aria-pressed')==='true'));
+      await page.click('#tool [data-a="bm"]');
+      await until(()=>document.querySelector('#bPgBm').dataset.bm==='false');
+      ok(`${pg}: toggling it again removes the bookmark`,(await bmCount())===0);
+      await calm();
+      await dbl(.5);await boxUp();
+      await page.click('#tool [data-a="del"]');await until(()=>!document.querySelector('#pager .pgs[data-i="0"] .pghl'));
+      ok(`${pg}: Remove in the box deletes the highlight (left clean for the next width)`,(await hls()).length===0&&!(await toolOpen()));
+      await calm();
+      // edge taps: a single tap turns at once (no wait for a second tap); a double tap there turns once and opens nothing
+      await tapX(.1);
+      ok(`${pg}: a tap on the left third turns the page at once`,await until(()=>document.querySelector('#barTitle small').textContent==='2 / 2'));
+      await calm();await page.keyboard.press('ArrowRight');await at('1 / 2');await sleep(450);
+      await dbl(.1);await sleep(600);
+      ok(`${pg}: a double tap on the left edge turns one page, not two, and opens no box`,(await where())==='2 / 2'&&!(await toolOpen()));
+      await page.keyboard.press('ArrowRight');await at('1 / 2');await page.keyboard.press('ArrowLeft');await at('2 / 2');await sleep(450);
+      await dbl(.9);await sleep(600);
+      ok(`${pg}: a double tap on the right edge turns back one page, not into the chapter before, and opens no box`,(await where())==='1 / 2'&&!(await toolOpen()));
+      ok(`${pg}: the pager lets the browser pan and pinch but not double-tap zoom (touch-action manipulation)`,await page.$eval('#pager',e=>getComputedStyle(e).touchAction==='manipulation'));
+      if(w===390){ // the top bar with the one button, on a highlighted page, for the screenshot
+        await sleep(450);await dbl(.5);await boxUp();await page.click('#tool .sw[data-c="sky"]');
+        await sleep(450);await until(()=>!document.querySelector('#toast').classList.contains('on'));await bars();await sleep(300);await shot('dbltap-bar-390-light');
+        await calm();await dbl(.5);await boxUp();await page.click('#tool [data-a="del"]');await until(()=>!document.querySelector('#pager .pgs[data-i="0"] .pghl'));
+      }
     }
   }
   ok('a text book never shows it',await (async()=>{await bars();await page.click('#bHome');await page.waitForSelector('#shelf:not(.hidden)');await openBook('Pictures at Sea');return (await page.$eval('#bPgBm',b=>getComputedStyle(b).display))==='none';})());
@@ -455,7 +523,7 @@ await t.run(async()=>{
   // ---- a page bookmark shows its page's picture, small, in Contents, the Highlights drawer and the Notebook; a text bookmark shows none
   {
     const srcs=sel=>page.$$eval(sel,els=>els.map(e=>e.getAttribute('src')));
-    const up=async()=>{if(!(await barsOn())){if(page.viewport().isMobile) await mid(); else{await page.mouse.click(640,400);await sleep(250);}}};
+    const up=async()=>{if(!(await barsOn())){if(page.viewport().isMobile) await mid(); else{await page.mouse.click(640,400);await sleep(350);}}};
     const toShelf=async()=>{if(!(await vis('#shelf'))){if(await vis('#pager')) await up();await page.click('#bHome');await page.waitForSelector('#shelf:not(.hidden)');}};
     await toShelf();
     await openBook('Pictures at Sea');
@@ -465,7 +533,7 @@ await t.run(async()=>{
       await page.setViewport(w===390?{width:390,height:844,deviceScaleFactor:2,isMobile:true,hasTouch:true}:{width:1280,height:800,deviceScaleFactor:1});await sleep(900);
       await toShelf();
       await openBook('Pictures at Sea');
-      await t.openDrawer('#bToc','#toc');
+      await sleep(450);await bars();await t.openDrawer('#bToc','#toc');
       ok(`${w}px: a text bookmark in Contents has no picture`,(await page.$$('#tocList .bmgo')).length===1&&(await page.$$('#tocList .bmgo img')).length===0);
       await t.closeDrawer();await t.openDrawer('#bHl','#drawer');
       ok(`${w}px: nor in the Highlights drawer`,(await page.$$('#drList .bmcard')).length===1&&(await page.$$('#drList .bmcard img')).length===0);
@@ -501,7 +569,7 @@ await t.run(async()=>{
   const trashN=()=>page.evaluate(()=>new Promise((res,rej)=>{const r=indexedDB.open('upwind',1);r.onerror=()=>rej(r.error);
     r.onsuccess=()=>{const q=r.result.transaction('kv').objectStore('kv').getAll();q.onsuccess=()=>{r.result.close();res(q.result.filter(x=>x&&x.kind==='bookmark'&&x.bookId==='hl1').length);};};}));
   const cur=()=>page.evaluate(()=>{const i=document.querySelector('#barTitle small').textContent;return {i,bmk:document.querySelectorAll('#pager .pgs.bmk').length,
-    pressed:document.querySelector('#bPgBm').getAttribute('aria-pressed')==='true',toast:document.querySelector('#toast').textContent};});
+    pressed:document.querySelector('#bPgBm').dataset.bm==='true',toast:document.querySelector('#toast').textContent};});
   for(const [w,h,mode] of [[390,844,'touch'],[320,844,'touch'],[1280,800,'mouse']]){
     const tag=`${w}px ${mode}`,touch=mode==='touch';
     // Each width starts with the browser's touch input switched off and on again. CI (run 48109024176) showed a touch left down by one pass's sideways swipe
@@ -509,7 +577,7 @@ await t.run(async()=>{
     // so every drag there began as a second finger and the page turned. Dropping touch emulation (a reload) forgets it; a mouse pass already goes through that.
     if(touch){await page.setViewport({width:w,height:h,deviceScaleFactor:2,isMobile:false,hasTouch:false});await sleep(900);}
     await page.setViewport({width:w,height:h,deviceScaleFactor:2,isMobile:touch,hasTouch:touch});await sleep(900);
-    if(!(await vis('#shelf'))){if(!(await barsOn())) await page.touchscreen.tap(Math.round(w/2),420).catch(()=>page.mouse.click(w/2,420));await sleep(250);await page.click('#bHome');await page.waitForSelector('#shelf:not(.hidden)');}
+    if(!(await vis('#shelf'))){if(!(await barsOn())) await page.touchscreen.tap(Math.round(w/2),420).catch(()=>page.mouse.click(w/2,420));await sleep(350);await page.click('#bHome');await page.waitForSelector('#shelf:not(.hidden)');}
     await openBook('Marked Pages');
     await sleep(1200);await goPage(1); // the book may still be moving to its saved page
     const zone=await page.$eval('#pgCorner',z=>{const r=z.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height,iw:innerWidth,pe:getComputedStyle(z).touchAction};});
@@ -521,7 +589,7 @@ await t.run(async()=>{
       else{await page.mouse.move(x,y);await page.mouse.down();for(let i=1;i<=steps;i++){await page.mouse.move(x+dx*i/steps,y+dy*i/steps);await sleep(10);}if(lift) await page.mouse.up();}
       await sleep(300);};
     const none=async()=>{const c=await cur(),n=(await bmsOf('hl1')).length;return {c,n};};
-    for(let k=0;k<4;k++){const l=await bmsOf('hl1');if(!l.length) break;await goPage(+l[0].pid.slice(1)+1);await sleep(300);await page.evaluate(()=>document.querySelector('#bPgBm').click());await sleep(400);await until(()=>!document.querySelector('#toast').classList.contains('on')).catch(()=>{});} // bookmarks left by an earlier size: off, each on its own page
+    for(let k=0;k<4;k++){const l=await bmsOf('hl1');if(!l.length) break;await goPage(+l[0].pid.slice(1)+1);await sleep(300);await page.evaluate(()=>document.querySelector('#bPgBm').click());await sleep(300);await page.evaluate(()=>document.querySelector('#tool [data-a="bm"]').click());await sleep(400);await until(()=>!document.querySelector('#toast').classList.contains('on')).catch(()=>{});} // bookmarks left by an earlier size: off, each on its own page
     await goPage(1);
     let before=await none();
     ok(`${tag}: page 1 starts unbookmarked [${before.c.i}, bookmarks ${JSON.stringify((await bmsOf('hl1')).map(b=>b.pid))}, ${before.c.bmk} ribbons]`,before.n===0&&before.c.bmk===0&&!before.c.pressed&&before.c.i==='1 / 4');
@@ -532,7 +600,7 @@ await t.run(async()=>{
     a=await none();ok(`${tag}: a mostly sideways diagonal (dy under twice dx) does nothing`,a.n===0&&a.c.bmk===0);
     await drag(Math.round(w*.5),Y,0,120);
     a=await none();ok(`${tag}: a drag down from the middle of the page does nothing`,a.n===0&&a.c.i==='1 / 4');
-    if(await barsOn()){await page.mouse.click(w/2,400);await sleep(250);} // a mouse drag ends in the click that shows the bars; put them away
+    if(await barsOn()){await page.mouse.click(w/2,400);await sleep(350);} // a mouse drag ends in the click that shows the bars; put them away
     await drag(X,Math.round(zone.y+zone.h+25),0,120);
     a=await none();ok(`${tag}: a drag down from just below the zone does nothing`,a.n===0&&a.c.i==='1 / 4');
     await drag(X,Y+60,0,-80);

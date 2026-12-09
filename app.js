@@ -1465,12 +1465,12 @@ function bmButton(pid){
 function pgBmSync(){
   const b=$('#bPgBm');if(!b) return;
   b.classList.toggle('hidden',!PGON);if(!PGON||!DOC) return;
-  const n=DOC.blocks.length,pid=PGI<n?pgPid(PGI):null,on=!!pid&&bmList().some(x=>x.pid===pid);
-  b.disabled=!pid;b.setAttribute('aria-pressed',on);
+  const n=DOC.blocks.length,pid=PGI<n?pgPid(PGI):null,on=!!pid&&bmList().some(x=>x.pid===pid),h=pid&&picHl(pid);
+  b.disabled=!pid;b.dataset.bm=on;b.dataset.hl=h?h.color:'';
   const cz=$('#pgCorner');if(cz) cz.hidden=!pid; // the corner swipe works on a page, not the end page
   b.querySelector('path').setAttribute('fill',on?'currentColor':'none');
-  const t=on?'Remove bookmark':'Bookmark this page';b.title=t;b.setAttribute('aria-label',t);
-  pgHlBtn();
+  b.style.background=h?`var(--${h.color}S)`:''; // a highlighted page tints the button with its colour
+  const t='Highlight, note or bookmark this page'+(on||h?` (${[on&&'bookmarked',h&&(h.note?'highlighted, with a note':'highlighted')].filter(Boolean).join(', ')})`:'');b.title=t;b.setAttribute('aria-label',t);
 }
 function bmRefresh(){layoutBm();if($('#toc').classList.contains('open')) renderToc();if($('#drawer').classList.contains('open')) renderDrawer();}
 function bmAdd(at){
@@ -1500,7 +1500,6 @@ function pgBmToggle(){ // Page view: bookmarks the page on screen, or removes it
   const pid=pgPid(PGI),had=bmList().find(x=>x.pid===pid);
   if(had) bmRemove(had.id); else bmAdd(pid);
 }
-$('#bPgBm').onclick=pgBmToggle;
 $('#tocList').addEventListener('click',e=>{
   const g=e.target.closest('[data-bmgo]'),x=e.target.closest('[data-bmx]');
   if(g) bmGo(g.dataset.bmgo); else if(x) bmRemove(x.dataset.bmx);
@@ -1780,7 +1779,7 @@ function pgRibbons(){
 // in the highlight's colour, a pencil badge when it has a note. Only a sign (pointer-events none in styles.css)
 const ICO_HLM='<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l-5 5v3h3l5-5M14 6l4 4M12.5 7.5l5-5 4 4-5 5z"/></svg>';
 function pgHlMarks(){
-  pgHlBtn();
+  pgBmSync();
   if(!PGON||!DOC) return;
   const by=new Map(HL.filter(h=>h.img).map(h=>[h.segs[0].pid,h]));
   $('#pager').querySelectorAll('.pgs[data-pid]').forEach(s=>{
@@ -1791,23 +1790,16 @@ function pgHlMarks(){
     else s.insertAdjacentHTML('beforeend',`<span class="${cls}" role="img" aria-label="${lbl}">${ICO_HLM}</span>`);
   });
 }
-// Page view's highlighter button in the bar, beside the ribbon: opens the picture toolbar (colours, Note or Edit note, Remove) for the
-// page on screen, the one a tap on a picture opens in Scroll. Tinted with the highlight's colour when the page has one; off on the end page
-function pgHlBtn(){
-  const b=$('#bPgHl');if(!b) return;
-  b.classList.toggle('hidden',!PGON);if(!PGON||!DOC) return;
-  const pid=PGI<DOC.blocks.length?pgPid(PGI):null,h=pid&&picHl(pid);
-  b.disabled=!pid;b.setAttribute('aria-pressed',!!h);b.style.background=h?`var(--${h.color}S)`:'';
-  const t=h?(h.note?'Edit highlight and note':'Edit highlight'):'Highlight this page';b.title=t;b.setAttribute('aria-label',t);
-}
+// Page view's one bar button (#bPgBm, a ribbon, tinted with the highlight's colour) and a double tap on the page (the click handler below)
+// open the picture toolbar for the page on screen: colours, Note or Edit note, Remove, the Bookmark toggle; the one a tap on a picture opens in Scroll
 let pgHlWas=false; // the toolbar was open for this page when the press began: the tap then closes it
-$('#bPgHl').addEventListener('mousedown',()=>{const pid=PGI<DOC.blocks.length?pgPid(PGI):null;pgHlWas=!tool.classList.contains('hidden')&&!!pid&&picPid===pid;});
-$('#bPgHl').onclick=()=>{
+function pgBox(rect){
   if(!PGON||!DOC||PGI>=DOC.blocks.length) return;
-  if(pgHlWas){pgHlWas=false;return;}
   const pid=pgPid(PGI);if(!picIndex[pid]) return;
-  getSelection().removeAllRanges();showTool($('#bPgHl').getBoundingClientRect(),picHl(pid)||null,pid);
-};
+  getSelection().removeAllRanges();showTool(rect,picHl(pid)||null,pid);
+}
+$('#bPgBm').addEventListener('mousedown',()=>{const pid=PGI<DOC.blocks.length?pgPid(PGI):null;pgHlWas=!tool.classList.contains('hidden')&&!!pid&&picPid===pid;});
+$('#bPgBm').onclick=()=>{if(pgHlWas){pgHlWas=false;return;}pgBox($('#bPgBm').getBoundingClientRect());};
 // Swipe down from the top right corner of a page: its bookmark toggles (Nhat: "similar to kindle app"). The zone is #pgCorner
 // (30% of the width, 110 px tall, under the safe-area inset, where an iPhone's own swipe opens Control Center). touch-action
 // pan-x lets a sideways drag there still turn the page while a vertical one reaches these handlers. The ribbon follows the finger
@@ -1894,11 +1886,18 @@ for(const ev of ['touchend','touchcancel']) $('#pager').addEventListener(ev,e=>{
 if('ResizeObserver' in window) new ResizeObserver(()=>{if(PGON&&DOC&&$('#pager').clientWidth!==pgW) pgAlign();}).observe($('#pager'));
 if(window.visualViewport) visualViewport.addEventListener('resize',()=>{if(PGON) $('#pager').classList.toggle('zoomed',visualViewport.scale>1.02);});
 // a tap: the left third and right third turn (to the next page on the side the book reads toward), the middle shows or hides the bars
+// Taps stay instant at the edges. A double tap is read in the middle third only: the first tap shows or hides the bars as ever, a second within
+// PG_DBL ms puts the bars back as they were and opens the page's box. An edge tap swallows taps for PG_DBL ms, so a double tap there turns once.
+const PG_DBL=300;let pgLast={t:0,mid:false,bars:false};
 $('#pager').addEventListener('click',e=>{
   if(!PGON||e.target.closest('a,button,#pgMini,#pmSlide')||$('#pager').classList.contains('zoomed')) return;
   const sl=$('#pmSlide');if(sl&&!sl.hidden){pgSlider(false);return;} // a tap away hides the slider and does nothing else
-  const r=$('#pager').getBoundingClientRect(),x=(e.clientX-r.left)/r.width;
-  if(x>1/3&&x<2/3){pgBars(!document.body.classList.contains('pgbars'));return;}
+  const r=$('#pager').getBoundingClientRect(),x=(e.clientX-r.left)/r.width,t=performance.now(),dt=t-pgLast.t,prev=pgLast;
+  if(x>1/3&&x<2/3){
+    if(prev.mid&&dt<PG_DBL){pgLast={t:0,mid:false,bars:false};pgBars(prev.bars);pgBox(new DOMRect(e.clientX,e.clientY,0,0));return;}
+    const was=document.body.classList.contains('pgbars');pgLast={t,mid:true,bars:was};pgBars(!was);return;}
+  if(!prev.mid&&dt<PG_DBL){pgLast.t=t;return;} // the second tap of a double tap on an edge: the first already turned
+  pgLast={t,mid:false,bars:false};
   const left=x<=1/3;pgGo(PGI+(left===pgRtl()?1:-1));
 });
 function pgKey(e){
@@ -2023,6 +2022,7 @@ function showTool(rect,h,pic){
   tool.innerHTML=PICKS.map((c,i)=>{const m=`${esc(meaning(c[0]))} (${i+1})`;return `<button class="sw${h&&h.color===c[0]?' on':''}" style="background-color:var(--${c[0]}S)" data-c="${c[0]}" aria-label="${m}" title="${m}"></button>`;}).join('')+
     `<span class="sep"></span><button class="tb" data-a="note">${h&&h.note?'Edit note':'Note'}</button>`+(h?`<button class="tb" data-a="del">Remove</button>`:pic?'':`<button class="tb" data-a="word">Word</button>`+bmButton(pendingSegs&&pendingSegs[0]&&pendingSegs[0].pid))+(pic&&PAGES?bmButton(pic):''); // a page also takes the ribbon; a picture in a text book does not
   tool.classList.remove('hidden');
+  tool.classList.toggle('pgbox',PGON&&!!pic);
   if(coarse){tool.classList.add('docked');return;}
   tool.classList.remove('docked');const w=tool.offsetWidth,hh=tool.offsetHeight;
   let top=rect.top-hh-10;if(top<70)top=rect.bottom+10;
