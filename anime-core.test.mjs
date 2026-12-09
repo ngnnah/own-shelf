@@ -1,5 +1,5 @@
 import {ok,done} from './test-util.mjs';
-import {statusOf,dayCount,dateShort,dateLong,sinceLabel,epsText,metaLine,statsLine,groupFinished,matches,chipCounts,passes,wallOf,fromShow,withDetails,hasDetails,isYmd,ymd,isLink,linkHref,placeName,malText,scoreDue,SCORE_AGE_MS} from './anime-core.js';
+import {statusOf,dayCount,dateShort,dateLong,sinceLabel,epsText,metaLine,statsLine,groupFinished,matches,search,snippet,yearsOf,searchKey,chipCounts,passes,wallOf,fromShow,withDetails,hasDetails,isYmd,ymd,isLink,linkHref,placeName,malText,scoreDue,SCORE_AGE_MS} from './anime-core.js';
 import {PHRASE_GROUPS,PHRASES} from './anime-phrases.js';
 
 ok('status: nothing → To watch; Started → Watching; Finished → Finished; Dropped overrides',statusOf({})==='towatch'&&statusOf({started:'2026-11-02'})==='watching'&&statusOf({started:'2026-11-02',finished:'2026-12-01'})==='finished'&&statusOf({finished:'2026-12-01'})==='finished'&&statusOf({started:'2026-11-02',dropped:true})==='dropped'&&statusOf({finished:'2026-12-01',dropped:true})==='dropped');
@@ -48,5 +48,44 @@ ok('metaLine shows a link as its host',metaLine({source:'https://www.crunchyroll
   ok('scoreDue: not within a week, yes after',!scoreDue({mal:1,malScoreAt:now-1000},now)&&scoreDue({mal:1,malScoreAt:now-SCORE_AGE_MS-1},now));
   ok('scoreDue: a checked show with no MAL score yet waits a week too',!scoreDue({mal:1,malScore:null,malScoreAt:now-5},now));
   ok('scoreDue: none without a MAL id',!scoreDue({anilist:3},now)&&!scoreDue({},now));
+}
+// ---- search: fields, accents, words, years, ranking, speed ----
+{
+  const S=(list,q,today='2026-12-10')=>search(list,q,today).map(r=>r.a.id).join();
+  const show=(id,o)=>({id,title:'Show '+id,...o});
+  const one=(o,q)=>matches({id:'x',title:'Plain',...o},q);
+  ok('search fields: every title',one({titleEn:'Moss Cathedral'},'cathedral')&&one({titleJa:'灯潮'},'灯潮')&&one({},'plain'));
+  ok('search fields: synopsis, note, phrases, place, moment captions',one({synopsis:'A keeper and a robot'},'robot')&&one({note:'the harbour scene'},'harbour')&&one({tags:['Made me cry']},'cry')&&one({source:'Crunchyroll'},'crunchy')&&one({moments:[{cap:'Dusk on the pier'}]},'pier')&&!one({moments:[{cap:'x'}]},'pier'));
+  ok('search: accents and case fold both ways',one({titleJa:'Tōmei no Shio'},'TOMEI')&&one({title:'Tomei'},'tōmei')&&one({note:'Café'},'cafe'));
+  ok('search: every word must match, anywhere in the show',one({note:'harbour',synopsis:'robot'},'robot harbour')&&!one({note:'harbour'},'robot harbour')&&one({title:'Lantern'},'  lantern  ')&&!one({},'zzz'));
+  ok('search: a blank query lists everything unranked',S([show('a'),show('b')],'   ')==='a,b');
+  const Y=[show('aired',{aired:'2026-01-10'}),show('airedYear',{year:2026}),show('span',{started:'2025-11-01',finished:'2027-02-01'}),show('startedIn',{started:'2026-03-01',finished:'2026-05-01'}),show('before',{started:'2025-01-01',finished:'2025-12-31'}),
+    show('watching',{started:'2025-06-01'}),show('droppedEnd',{started:'2025-06-01',dropped:true}),show('droppedFin',{started:'2025-06-01',finished:'2026-02-01',dropped:true}),show('finOnly',{finished:'2026-08-01'}),show('queue',{}),show('notYet',{started:'2027-01-01'})];
+  const ids=q=>new Set(search(Y,q,'2026-12-10').map(r=>r.a.id));
+  const y26=ids('2026');
+  ok('year: first aired that year, by date or by `year`',y26.has('aired')&&y26.has('airedYear'));
+  ok('year: Started in or before it and Finished in or after it',y26.has('span')&&y26.has('startedIn')&&!y26.has('before')&&ids('2025').has('span')&&ids('2027').has('span')&&!ids('2024').has('span'));
+  ok('year: still watching runs through every year up to the current one, not beyond',y26.has('watching')&&ids('2025').has('watching')&&!ids('2024').has('watching')&&!ids('2027').has('watching'));
+  ok('year: dropped with no Finished date counts for its Started year only; with a Finished date, through it',!y26.has('droppedEnd')&&ids('2025').has('droppedEnd')&&y26.has('droppedFin')&&ids('2025').has('droppedFin'));
+  ok('year: Finished with no Started counts for its Finished year; unstarted shows only by aired year',y26.has('finOnly')&&!ids('2025').has('finOnly')&&!y26.has('queue')&&!y26.has('notYet'));
+  ok('year: only four digits from 1900 to 2100 are years, else plain text',ids('1899').size===0&&ids('202').size===0&&S([show('t',{title:'Year 1899'})],'1899')==='t'&&search([show('o',{started:'2100-01-01',finished:'2100-02-01'})],'2100').length===1);
+  ok('year: yearsOf',JSON.stringify(yearsOf({started:'2025-06-01',finished:'2026-01-01',aired:'2024'}))==='{"aired":2024,"from":2025,"to":2026}'&&yearsOf({}).from===null);
+  ok('year + words: "2026 frieren" narrows, either order',S([show('f',{title:'Frieren',aired:'2026'}),show('g',{title:'Frieren',aired:'2023'}),show('h',{title:'Other',aired:'2026'})],'2026 frieren')==='f'&&S([show('f',{title:'Frieren',started:'2026-01-01',finished:'2026-02-01'})],'frieren 2026')==='f');
+  ok('year hit says where: aired or watched; none when the title holds it',search([show('a',{aired:'2026-01'})],'2026')[0].hit.label==='aired in 2026'&&search([show('a',{started:'2026-01-01'})],'2026')[0].hit.label==='watched in 2026'&&search([show('a',{title:'Year 2026'})],'2026')[0].hit===null);
+  const R=[show('syn',{title:'Aaa',synopsis:'a quiet harbour'}),show('cap',{title:'Bbb',moments:[{cap:'harbour lights'}]}),show('title',{title:'Harbour Days'}),show('mid',{title:'Ccc',tags:['harbour']}),show('inword',{title:'Seaharbour'})];
+  ok('ranking: title (word start first), then phrase, then caption, then synopsis',S(R,'harbour')==='title,inword,mid,cap,syn');
+  ok('ranking: a hit outside the title is named; a title hit has none',search(R,'harbour').map(r=>r.hit&&r.hit.label).join('|')==='||in your phrases|in a moment|in the synopsis');
+  const sn=snippet({note:'We walked the long way round to the harbour scene at dusk, every single time.'},{field:'note',word:'harbour'});
+  ok('snippet: a short piece around the word, with ellipses; accents mapped; none for a year hit',sn.includes('harbour')&&sn.startsWith('…')&&sn.endsWith('…')&&sn.length<=50&&snippet({note:'Tōmei harbour'},{field:'note',word:'tomei'})==='Tōmei harbour'&&snippet({},{label:'aired in 2026'})==='');
+  ok('index: built once per record, rebuilt when `up` changes',(()=>{const a={id:'k',title:'One',up:1};const k1=searchKey(a);const same=searchKey(a)===k1;a.title='Two';a.up=2;return same&&matches(a,'two')&&!matches(a,'one');})());
+  // speed: 500 shows with long synopses, notes and captions
+  const words='harbour lantern moss kite fog tide tin lighthouse robot keeper islands lights weather flames debts quiet slow turning adventure stranger water counting sea'.split(' ');
+  let seed=7;const pick=()=>words[(seed=(seed*1103515245+12345)%2147483648)%words.length],sent=n=>Array.from({length:n},pick).join(' ');
+  const big=Array.from({length:500},(_,i)=>({id:'b'+i,title:sent(3)+' '+i,titleEn:sent(2),titleJa:'灯'+i,synopsis:sent(90),note:i%3?sent(25):'',tags:['Made me cry','Slow burn'],source:'Crunchyroll',aired:String(1990+i%37),started:i%2?`20${10+i%16}-03-01`:undefined,finished:i%4===1?`20${12+i%14}-05-01`:undefined,moments:[{id:'m'+i,cap:sent(6),at:i}],up:i}));
+  let t0=performance.now();big.forEach(searchKey);const build=performance.now()-t0;
+  const qs=['h','ha','har','harb','harbour','harbour 2026','2026 lantern','moss kite fog'];
+  t0=performance.now();let n=0;for(let r=0;r<20;r++)for(const q of qs)n+=search(big,q,'2026-12-10').length;const per=(performance.now()-t0)/(20*qs.length);
+  console.log(`search timing, 500 shows: index built once in ${build.toFixed(1)} ms; one keystroke's filter and ranking ${per.toFixed(2)} ms (${n} results over the runs)`);
+  ok('speed: 500 shows, one keystroke well under a frame',per<8&&n>0);
 }
 done();
