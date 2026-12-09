@@ -163,6 +163,43 @@ await t.run(async()=>{
   }
   await scheme('light');await view(390,844);
 
+  /* the shelf's card is narrow on a laptop (the design's card is about 70% of the screen, the picture showing on both
+     sides), only with a scene on; Scene None and a phone are unchanged; every view still fits it */
+  await setLook('classic');await setScene('');
+  const plain={};
+  for(const w of [390,1280]){await view(w,800);await reload();const g=await geo('#shelf');plain[w]=[g.x,g.w];}
+  await setScene('library');
+  await view(390,844);await reload();
+  const ph=await geo('#shelf');
+  ok('390 px with a scene: the shelf is as wide as with Scene None (phones unchanged)',ph.x===plain[390][0]&&ph.w===plain[390][1]);
+  for(const w of [900,1280,1440]){
+    await view(w,800);await reload();
+    const g=await geo('#shelf');
+    ok(`${w} px with a scene: the card leaves painting on both sides, at least the design's margin (12% of the width)`,g.x>=w*.12&&w-(g.x+g.w)>=w*.12);
+    for(const v of ['shelves','list','grid']){
+      await page.click(`#segView [data-v="${v}"]`);await settle();
+      ok(`${w} px, ${v} view: fits the narrower card, nothing scrolls sideways`,await page.evaluate(()=>{const s=document.querySelector('#shelf');return document.documentElement.scrollWidth<=innerWidth&&s.scrollWidth<=s.clientWidth+1;}));
+    }
+    await page.click('#segView [data-v="shelves"]');await settle();
+    if(w===1280){
+      await page.click('[data-shelf-new]');await page.waitForSelector('#shelfM:not(.hidden)');await page.type('#shName','Tales');await page.click('#shSave');await page.waitForSelector('#shelfM',{hidden:true});
+      await page.click('#segView [data-v="grid"]');await settle();await page.click('[data-tile]');await settle();
+      ok('1280 px: a shelf\'s own page (?shelf=) fits the card too',!!new URL(page.url()).searchParams.get('shelf')&&await page.evaluate(()=>{const s=document.querySelector('#shelf');return document.documentElement.scrollWidth<=innerWidth&&s.scrollWidth<=s.clientWidth+1;}));
+      await page.goBack();await settle();
+    }
+  }
+  await setScene('');await view(1280,800);await reload();
+  const back1280=await geo('#shelf');
+  ok('1280 px with Scene None: the shelf is as wide as before any scene',back1280.x===plain[1280][0]&&back1280.w===plain[1280][1]);
+
+  /* Dark fantasy has a lighter night dim than the other scenes; by day every scene has none */
+  const dimOf=async(id,mode)=>{await scheme(mode);await setScene(id);await reload();return page.evaluate(()=>parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--dim')));};
+  const dDark=await dimOf('dark','dark'),dOther=await dimOf('library','dark');
+  ok(`Dark fantasy's night dim (${dDark}) is lower than Library's (${dOther}), and still dims`,dDark>0&&dDark<dOther);
+  ok('…the other scenes keep the same night dim',(await dimOf('forest','dark'))===dOther&&(await dimOf('water','dark'))===dOther);
+  ok('…and by day Dark fantasy has no dim',(await dimOf('dark','light'))===0);
+  await scheme('light');await view(390,844);
+
   await setLook('leather');await setScene('cabin');await reload();
   ok('with a scene chosen the app still opens and shows its shelf',await t.vis('#shelf')&&await scene()==='cabin');
   /* the sign-in screen draws no picture */

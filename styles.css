@@ -1664,6 +1664,9 @@ body.picking #shelfBody .cg-t.picked{outline:3px solid var(--sea);outline-offset
 :root{--dim:0}
 :root[data-theme="dark"]{--dim:.4}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--dim:.4}}
+/* Dark fantasy is already dark: a lighter night dim lets the painting read (Nhat, 2026-12-10) */
+:root[data-scene="dark"][data-theme="dark"]{--dim:.15}
+@media (prefers-color-scheme:dark){:root[data-scene="dark"]:not([data-theme="light"]){--dim:.15}}
 #scene{display:none}
 :root[data-scene] #scene{display:block;position:fixed;inset:0;z-index:-1;pointer-events:none;background:var(--scene-img) var(--pos)/cover no-repeat}
 :root[data-scene] #scene::after{content:"";position:absolute;inset:0;background:rgba(12,9,6,var(--dim))}
@@ -1690,7 +1693,7 @@ body.picking #shelfBody .cg-t.picked{outline:3px solid var(--sea);outline-offset
 }
 /* wide screens: a paper card holding the shelf floats over the picture; the reader's page is a card in the margins' picture */
 @media (min-width:900px){
-  :root[data-scene] #shelf{max-width:1240px;min-height:calc(100vh - 3rem);margin:1.5rem auto;padding:calc(env(safe-area-inset-top,0px) + 1.2rem) clamp(1.5rem,3vw,2.5rem) 3rem;background:var(--paper-tex,none),var(--paper);border-radius:22px;box-shadow:0 18px 60px rgba(0,0,0,.4);overflow:clip}
+  :root[data-scene] #shelf{max-width:min(1240px,72vw);min-height:calc(100vh - 3rem);margin:1.5rem auto;padding:calc(env(safe-area-inset-top,0px) + 1.2rem) clamp(1.5rem,3vw,2.5rem) 3rem;background:var(--paper-tex,none),var(--paper);border-radius:22px;box-shadow:0 18px 60px rgba(0,0,0,.4);overflow:clip}
   :root[data-scene] #reader{padding-bottom:3rem}
   :root[data-scene] .col{max-width:42rem;padding:2rem 3rem 3rem;border-radius:20px;background:var(--paper-tex,none),var(--paper);box-shadow:0 18px 60px rgba(0,0,0,.4)}
   :root[data-scene] .col.paged{max-width:min(100%,44rem);padding:0}
