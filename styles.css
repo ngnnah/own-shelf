@@ -1822,6 +1822,7 @@ body.picking #shelfBody .cg-t.picked{outline:3px solid var(--sea);outline-offset
 .an-wt .st span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .an-wt .st .ep{margin-left:auto}
 .sh-top .btn.icon{padding:0;width:44px;height:44px;justify-content:center}
+.sh-top .btn{min-height:44px}   /* every header button a 44 px target (Notebook, Anime, Add to shelf, Paste) */
 .sh-grp{display:flex;gap:.5rem;align-items:center;flex:none}
 @media (min-width:600px){.chip-sep{display:block}}
 /* no details yet */
