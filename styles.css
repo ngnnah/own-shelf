@@ -1888,6 +1888,35 @@ html.an-lock,html.an-lock body{overflow:hidden}
 .an-link{min-width:44px}
 .an-sheet .sc-clear{min-height:44px;min-width:44px}
 .an-grid{align-items:start}
+/* layouts (v46): the layout switch is the shelf's .seg; Grid S is three across on a phone, List is a row per show */
+.an-lay{justify-self:start;max-width:100%}
+.an-lay button{min-height:44px;min-width:44px;padding:.4rem .9rem}
+@media (max-width:360px){.an-lay button{padding:.4rem .5rem;font-size:.8rem}}
+.an-grid.l{grid-template-columns:minmax(0,1fr);gap:1.6rem 1rem}
+@media (min-width:600px){.an-grid.l{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (min-width:900px){.an-grid.l{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (min-width:1100px){.an-grid.l{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.an-grid.l .an-pos{max-width:14rem}
+.an-grid.l .an-name{font-size:1.15rem}
+.an-grid.l .an-meta{font-size:.82rem;margin-top:.1rem}
+.an-grid.l .an-mst svg,.an-grid.l .mst svg{width:13px;height:13px}
+.an-blurb{font:400 .85rem/1.4 var(--ui);color:var(--muted);margin:.4rem 0 0;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.an-grid.s{grid-template-columns:repeat(3,minmax(0,1fr));gap:.9rem .55rem}
+@media (min-width:600px){.an-grid.s{grid-template-columns:repeat(6,minmax(0,1fr))}}
+@media (min-width:900px){.an-grid.s{grid-template-columns:repeat(8,minmax(0,1fr))}}
+@media (min-width:1100px){.an-grid.s{grid-template-columns:repeat(9,minmax(0,1fr))}}
+.an-grid.s .an-name{font-size:.82rem;line-height:1.2;margin-top:.4rem;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.an-grid.s .an-meta{flex-wrap:wrap;white-space:normal;gap:.15rem .3rem}
+.an-grid.s .an-mal{margin:0;font-size:.62rem}
+.an-grid.s .an-pos .tag{font-size:.6rem;padding:.08rem .4rem}
+.an-list{display:grid;max-width:46rem;border-top:1px solid var(--rule)}
+.an-li{display:flex;align-items:center;gap:.8rem;min-height:64px;padding:.4rem .2rem;border-bottom:1px solid var(--rule)}
+.an-li .an-pos{width:40px;flex:none;border-radius:3px 5px 5px 3px;box-shadow:inset 2px 0 0 rgba(0,0,0,.18),0 0 0 1px rgba(0,0,0,.14)}
+.an-li .an-pos.plain b{display:none}
+.an-li .an-lb{min-width:0;flex:1}
+.an-li .an-name{margin:0 0 .15rem}
+.an-li .an-meta{flex-wrap:wrap;white-space:normal;gap:.15rem .4rem;font-size:.76rem}
+.an-li:hover{background:var(--paper)}
 /* the shelf header keeps Notebook with the Anime button on its first row at 390 px, Add to shelf and Paste on the second */
 @media (max-width:430px){
   #shelf .sh-top{gap:.5rem}

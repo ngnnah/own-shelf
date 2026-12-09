@@ -559,6 +559,63 @@ await t.run(async()=>{
   await page.setViewport({width:1280,height:800,deviceScaleFactor:1});await layout('1280');
   await touch(390,844);
 
+  /* ---------- layouts: List, Grid S, Grid M ---------- */
+  const lays=async label=>{
+    await page.goto(t.base+'?view=anime',{waitUntil:'networkidle0'});await t.landed();await until(()=>document.querySelectorAll('.an-card').length>3);
+    const sw=await page.$$eval('#anLay button',l=>l.map(b=>({t:b.textContent,p:b.getAttribute('aria-pressed'),h:b.getBoundingClientRect().height,w:b.getBoundingClientRect().width})));
+    ok(`${label}: a Layout group of List, Grid S, Grid M, buttons with aria-pressed, 44 px (Grid M pressed)`,sw.map(b=>b.t).join()==='List,Grid S,Grid M,Grid L'&&sw.map(b=>b.p).join()==='false,false,true,false'&&sw.every(b=>b.h>=43.5&&b.w>=43.5)&&(await page.$eval('#anLay',e=>e.getAttribute('role')+e.getAttribute('aria-label')))==='groupLayout');
+    const total=await page.$$eval('.an-card',l=>l.length);
+    for(const [k,cls] of [['s','.an-grid.s'],['l','.an-grid.l'],['list','.an-list'],['m','.an-grid:not(.s):not(.l)']]){
+      await page.click(`#anLay [data-lay="${k}"]`);await until(c=>!!document.querySelector(c),cls);
+      ok(`${label}: ${k}: pressed, every show rendered, no sideways scroll`,(await page.$$eval('#anLay [aria-pressed="true"]',l=>l.map(b=>b.dataset.lay).join()))===k&&(await page.$$eval('.an-card',l=>l.length))===total&&!(await wide()));
+      if(k==='s'){
+        const cols=await page.$eval('.an-grid',g=>getComputedStyle(g).gridTemplateColumns.split(' ').length);
+        ok(`${label}: Grid S columns (${cols})`,label==='1280'||cols===3);
+        ok(`${label}: an S card has the poster and a title, no place line`,await page.$eval('.an-card',c=>!!c.querySelector('.an-pos')&&!!c.querySelector('.an-name')&&!c.querySelector('.pl')));
+      }
+      if(k==='l'){
+        const cols=await page.$eval('.an-grid',g=>getComputedStyle(g).gridTemplateColumns.split(' ').length);
+        ok(`${label}: Grid L columns (${cols})`,label==='1280'||cols===1);
+        ok(`${label}: an L card adds status and the synopsis`,await page.$$eval('.an-card',l=>l.some(c=>!!c.querySelector('.an-blurb'))&&l.every(c=>/Watching|Finished|To watch|Dropped/.test(c.textContent))));
+      }
+      if(k==='list'){
+        const h=await page.$$eval('.an-li',l=>l.map(r=>Math.round(r.getBoundingClientRect().height)));
+        ok(`${label}: list rows at least 44 px tall, one per show (${Math.min(...h)})`,h.length===total&&Math.min(...h)>=44);
+        const r=await page.$$eval('.an-li',l=>{const r=l.find(x=>x.querySelector('.an-name').textContent.startsWith('Lantern Tide'));return r.textContent.replace(/\s+/g,' ');});
+        ok(`${label}: a row shows title, status and place (${r})`,/Lantern Tide/.test(r)&&/Finished/.test(r)&&/Crunchyroll/.test(r));
+        ok(`${label}: a row has a thumbnail, stars where scored`,await page.$$eval('.an-li',l=>l.every(x=>!!x.querySelector('.an-pos'))&&l.some(x=>!!x.querySelector('.mst'))));
+      }
+      await openCard('Lantern Tide');
+      ok(`${label}: ${k}: a tap opens the show's page`,(await text('#anPage .an-show h3')).startsWith('Lantern Tide'));
+      await page.goBack();await until(()=>!document.querySelector('#anPage'));
+      ok(`${label}: ${k}: Back keeps the layout`,(await page.$$eval('#anLay [aria-pressed="true"]',l=>l[0].dataset.lay))===k);
+    }
+    await page.click('#anLay [data-lay="list"]');
+    await page.click('#anChips [data-c="finished"]');
+    ok(`${label}: list + a chip keeps only those shows`,(await page.$$eval('.an-li',l=>l.length))>0&&(await page.$$eval('.an-li',l=>l.length))<total);
+    await page.click('#anChips [data-c="all"]');
+    await page.type('#anQ','salt');await until(()=>document.querySelectorAll('.an-li').length===1);
+    ok(`${label}: list + search`,(await text('.an-li .an-name'))==='Salt and Static');
+    await page.$eval('#anQ',e=>{e.value='';e.dispatchEvent(new Event('input',{bubbles:true}));});await until(n=>document.querySelectorAll('.an-li').length===n,total);
+    await page.click('#anChips [data-c="moments"]');
+    ok(`${label}: the Moments wall has no layout switch`,!(await vis('#anLay')));
+    await page.click('#anChips [data-c="all"]');
+    await page.reload({waitUntil:'networkidle0'});await t.landed();await until(n=>document.querySelectorAll('.an-li').length===n,total);
+    ok(`${label}: the choice survives a reload`,(await page.$$eval('#anLay [aria-pressed="true"]',l=>l[0].dataset.lay))==='list'&&(await page.evaluate(()=>localStorage.getItem('upwind:anlayout')))==='"list"');
+    await page.click('#anLay [data-lay="m"]');
+  };
+  await lays('390');
+  await touch(320,700);await lays('320');
+  await page.setViewport({width:1280,height:800,deviceScaleFactor:1});
+  await page.click('#anLay [data-lay="s"]');await until(()=>!!document.querySelector('.an-grid.s'));
+  ok('1280: Grid S has no sideways scroll, 8 or 9 across',!(await wide())&&[8,9].includes(await page.$eval('.an-grid',g=>getComputedStyle(g).gridTemplateColumns.split(' ').length)));
+  await page.click('#anLay [data-lay="l"]');await until(()=>!!document.querySelector('.an-grid.l'));
+  ok('1280: Grid L has no sideways scroll, 4 across',!(await wide())&&(await page.$eval('.an-grid',g=>getComputedStyle(g).gridTemplateColumns.split(' ').length))===4);
+  await page.click('#anLay [data-lay="list"]');await until(()=>!!document.querySelector('.an-list'));
+  ok('1280: the list has no sideways scroll',!(await wide()));
+  await page.click('#anLay [data-lay="m"]');
+  await touch(390,844);
+
   /* ---------- Looks: every Look, light and dark ---------- */
   await page.goto(t.base+'?view=anime',{waitUntil:'networkidle0'});await page.waitForSelector('#anime:not(.hidden)');
   for(const look of ['classic','leather','scroll','ukiyoe','lotus','river']) for(const theme of ['light','dark']){

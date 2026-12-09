@@ -27,6 +27,8 @@ let A = new Map();                 // id → show, the account's list (kept live
 let M = new Map();                 // moment id → {id, animeId, src, at}: pictures, never change once written
 let loaded = null, unwatch = () => {}, gen = 0;
 let chip = 'all', query = '', lk = null, lkTried = false;
+const LAYOUTS = [['list', 'List'], ['s', 'Grid S'], ['m', 'Grid M'], ['l', 'Grid L']];   // the layout choice, kept per device like the shelf's View (ls 'prefs'-style key)
+let lay = 'm';
 const S = { open: null };          // the open show page: {rec (draft), orig (JSON of what was last saved), isNew, more, otherPlace, fromOther}
 const db = () => ctx.db();
 const listOf = () => [...A.values()];
@@ -123,12 +125,13 @@ function build() {
   const s = document.createElement('section');
   s.id = 'anime'; s.className = 'hidden';
   s.innerHTML = `${BAR}<div class="sh-hero nb-hero"><div><h1>Anime</h1><p class="motto">Every season, remembered.</p><p class="sh-stats" id="anStats"></p></div></div>
-  <div class="an-ctrl"><div class="an-row"><label class="search">${SEARCH}<input class="f" id="anQ" type="search" autocomplete="off" placeholder="Search your anime" aria-label="Search your anime"></label><button class="btn sea" id="anAdd" type="button">${PLUS}Add anime</button></div><div class="nb-chips" id="anChips" role="group" aria-label="Show"></div></div>
+  <div class="an-ctrl"><div class="an-row"><label class="search">${SEARCH}<input class="f" id="anQ" type="search" autocomplete="off" placeholder="Search your anime" aria-label="Search your anime"></label><button class="btn sea" id="anAdd" type="button">${PLUS}Add anime</button></div><div class="an-lay seg" id="anLay" role="group" aria-label="Layout">${LAYOUTS.map(([k, l]) => `<button type="button" data-lay="${k}" aria-pressed="${k === lay}">${l}</button>`).join('')}</div><div class="nb-chips" id="anChips" role="group" aria-label="Show"></div></div>
   <div id="anNoDet"></div><div id="anBody"></div>`;
   document.body.appendChild(s);
   $('#anBack').onclick = () => ctx.back();
   $('#anQ').oninput = () => { query = $('#anQ').value; clearTimeout(build.t); build.t = setTimeout(render, 120); };
   $('#anAdd').onclick = () => openAdd();
+  $('#anLay').onclick = e => { const b = e.target.closest('[data-lay]'); if (b) { lay = b.dataset.lay; ctx.ls.set('anlayout', lay); render(); } };
   $('#anChips').onclick = e => { const b = e.target.closest('[data-c]'); if (b) { chip = b.dataset.c; render(); } };
   $('#anNoDet').onclick = e => { if (e.target.closest('[data-fill]')) openFill(); };
   $('#anBody').onclick = e => {
@@ -139,19 +142,35 @@ function build() {
   s.addEventListener('error', e => { const i = e.target; if (i.tagName === 'IMG' && i.closest('.an-pos')) { const p = i.closest('.an-pos'), c = i.closest('[data-id]'), a = c && A.get(c.dataset.id); if (a) p.outerHTML = plainPoster(a); } }, true);
 }
 function card(a, tod) {
+  if (lay === 'list') return row(a, tod);
   const st = statusOf(a), n = (a.moments || []).length, d = st === 'watching' ? dayCount(a, tod) : null;
   const tag = d ? `Day ${d}` : '';
   const pos = a.poster ? `<div class="an-pos"><img src="${esc(a.poster)}" alt="" loading="lazy">${tag ? `<span class="tag">${tag}</span>` : ''}</div>` : plainPoster(a, tag);
   const second = [placeName(a.source), epsText(a) || (!hasDetails(a) ? 'No details yet' : '')].filter(Boolean);
   const l2 = second.length ? `<span class="pl">${esc(second[0])}</span>${second[1] ? `<span aria-hidden="true">·</span><span>${esc(second[1])}</span>` : ''}` : '';
   const mc = n ? `${l2 ? '<span aria-hidden="true">·</span>' : ''}<span class="mc" aria-label="${plural(n, 'moment')}">${MCI}${n}</span>` : '';
+  if (lay === 's') return `<button class="an-card" type="button" data-id="${esc(a.id)}">${pos}<p class="an-name">${esc(a.title)}</p>`
+    + (a.score || malText(a) ? `<div class="an-meta">${malBadge(a)}${a.score ? stars(a.score) : ''}</div>` : '') + '</button>';
+  if (lay === 'l') return `<button class="an-card" type="button" data-id="${esc(a.id)}">${pos}<p class="an-name">${esc(a.title)}${malBadge(a)}</p>`
+    + (a.score ? `<div class="an-meta">${stars(a.score)}</div>` : '')
+    + `<div class="an-meta"><span>${esc(STATUS_NAME[st] + (d ? `, day ${d}` : ''))}</span></div>`
+    + (l2 || mc ? `<div class="an-meta">${l2}${mc}</div>` : '')
+    + (a.synopsis ? `<p class="an-blurb">${esc(a.synopsis)}</p>` : '') + '</button>';
   return `<button class="an-card" type="button" data-id="${esc(a.id)}">${pos}<p class="an-name">${esc(a.title)}${malBadge(a)}</p>`
     + (a.score ? `<div class="an-meta">${stars(a.score)}</div>` : '')
     + (st === 'watching' && a.started ? `<div class="an-meta"><span>${esc(sinceLabel(a, tod))}</span></div>` : '')
     + (l2 || mc ? `<div class="an-meta">${l2}${mc}</div>` : '') + '</button>';
 }
+// List: one row per show, the whole row opens its page
+function row(a, tod) {
+  const st = statusOf(a), d = st === 'watching' ? dayCount(a, tod) : null;
+  const status = STATUS_NAME[st] + (d ? `, day ${d}` : '');
+  const pos = a.poster ? `<div class="an-pos"><img src="${esc(a.poster)}" alt="" loading="lazy"></div>` : plainPoster(a);
+  const parts = [`<span>${esc(status)}</span>`, placeName(a.source) ? `<span class="pl">${esc(placeName(a.source))}</span>` : ''].filter(Boolean).join('<span aria-hidden="true">·</span>');
+  return `<button class="an-card an-li" type="button" data-id="${esc(a.id)}">${pos}<div class="an-lb"><p class="an-name">${esc(a.title)}${malBadge(a)}</p><div class="an-meta">${a.score ? stars(a.score) : ''}${parts}</div></div></button>`;
+}
 const stars = n => `<span class="mst" role="img" aria-label="${plural(n, 'star')}">` + [1, 2, 3, 4, 5].map(i => `<i class="${i <= n ? 'on' : ''}">${ctx.STAR}</i>`).join('') + '</span>';
-const grid = (list, tod) => `<div class="an-grid">${list.map(a => card(a, tod)).join('')}</div>`;
+const grid = (list, tod) => `<div class="${lay === 'list' ? 'an-list' : 'an-grid' + (lay === 's' || lay === 'l' ? ' ' + lay : '')}">${list.map(a => card(a, tod)).join('')}</div>`;
 function render() {
   if (!visible()) return;
   freshenScores();
@@ -165,6 +184,8 @@ function render() {
     + (cc.places.length ? '<span class="chip-sep"></span>' + cc.places.map(([p, n]) => cb('place:' + p, p, n)).join('') : '');
   const nd = all.filter(a => !hasDetails(a)).length;
   $('#anNoDet').innerHTML = nd ? `<p class="an-nodet"><span>${plural(nd, 'show')} without details</span><span aria-hidden="true">·</span><button class="an-link" type="button" data-fill>Fill in</button></p>` : '';
+  $('#anLay').classList.toggle('hidden', chip === 'moments');
+  $('#anLay').querySelectorAll('[data-lay]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.lay === lay)));
   const shown = all.filter(a => passes(a, chip) && (!query.trim() || matches(a, query)));
   const body = $('#anBody');
   if (chip === 'moments') return renderWall(shown, body);
@@ -642,7 +663,7 @@ export async function open(o = {}) {
   if (o.show) { const a = A.get(o.show); a ? openShow(a, false, { nav: 'none' }) : unknownShow(); }
 }
 export function init(c) {
-  ctx = c; build();
+  ctx = c; const sv = ctx.ls.get('anlayout', 'm'); lay = LAYOUTS.some(l => l[0] === sv) ? sv : 'm'; build();
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape') {
       if (closeTop()) { e.preventDefault(); return; }
