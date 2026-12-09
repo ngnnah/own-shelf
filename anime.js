@@ -6,7 +6,7 @@
 // and the show's record holds only the small index of them: moments [{id, cap, ep, at}] (cap and ep are edited there).
 import {statusOf, STATUS_NAME, dayCount, sinceLabel, dateShort, dateLong, hasDetails, epsText, isLink, linkHref, placeName, statsLine, groupFinished, byStarted, byAdded, byFinished, matches, chipCounts, passes, wallOf, fromShow, withDetails, ymd, malText, scoreDue} from './anime-core.js';
 import {PHRASE_GROUPS, FIRST_GROUPS, PLACES} from './anime-phrases.js';
-import {MOMENT_BYTES} from './store.js';
+import {MOMENT_BYTES, validMomentThumb} from './store.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -24,7 +24,8 @@ const today = () => ymd(new Date());
 
 let ctx = null;                    // what app.js gives: db(), toast, movedToTrash, toTrash, shrinkImage, STAR, show, goShelf
 let A = new Map();                 // id → show, the account's list (kept live by watch)
-let M = new Map();                 // moment id → {id, animeId, src, at}: pictures, never change once written
+let M = new Map();                 // moment id → {id, animeId, src, at}: pictures, never change once written (read only when one is opened)
+let T = new Map();                 // moment id → small copy (data URL, ~320 px): what the wall and the strip show
 let loaded = null, unwatch = () => {}, gen = 0;
 let chip = 'all', query = '', lk = null, lkTried = false;
 const S = { open: null };          // the open show page: {rec (draft), orig (JSON of what was last saved), isNew, more, otherPlace, fromOther}
@@ -41,7 +42,7 @@ async function lookup() {
 
 /* ---------- loading and live updates ---------- */
 export function reset() {   // the store changed (sign in or out): forget everything
-  unwatch(); unwatch = () => {}; A = new Map(); M = new Map(); loaded = null; gen++;
+  unwatch(); unwatch = () => {}; A = new Map(); M = new Map(); T = new Map(); TQ.length = 0; TSEEN.clear(); loaded = null; gen++;
   closeLayers();
 }
 function load() {
@@ -63,8 +64,42 @@ const visible = () => { const e = $('#anime'); return !!e && !e.classList.contai
 async function getMoments(ids) {
   await Promise.all(ids.filter(id => !M.has(id)).map(async id => { try { const m = await db().get('moment:' + id); if (m) M.set(id, m); } catch (e) {} }));
 }
-async function loadAllMoments() {
-  try { for (const m of await db().all('moment:')) M.set(m.id, m); } catch (e) {}
+/* Small copies: `momentthumb:<id>` = {id, animeId, src}, a record of its own (a thumb inside the moment's record would still
+   download every 1280 px picture when the wall lists them). The wall lists only these; a moment without one (added before
+   v49) is fetched whole once, shown from that, its small copy made and saved, one at a time, THUMB_GAP ms apart. */
+const THUMB_PX = 320, THUMB_Q = .8, THUMB_GAP = 350;
+const TQ = [], TSEEN = new Set(); let tBusy = false;
+const thumbOf = id => T.get(id) || (M.get(id) && M.get(id).src) || '';
+async function loadThumbs(ids) {   // ids: the moments on screen, or null for every one (the wall)
+  try {
+    if (ids) await Promise.all(ids.filter(id => !T.has(id)).map(async id => { const t = await db().get('momentthumb:' + id); if (validMomentThumb(t)) T.set(id, t.src); }));
+    else for (const t of await db().all('momentthumb:')) if (validMomentThumb(t)) T.set(t.id, t.src);
+  } catch (e) {}
+}
+function paintThumb(id) {   // a tile or strip item that is on screen takes its picture as soon as there is one
+  const src = thumbOf(id); if (!src) return;
+  document.querySelectorAll('#anime [data-mid]').forEach(b => { if (b.dataset.mid === id) { const w = b.querySelector('.mom'); if (w && !w.querySelector('img')) w.innerHTML = `<img src="${esc(src)}" alt="">`; else if (w) w.querySelector('img').src = src; } });
+}
+function needThumbs(ids) { for (const id of ids) if (!T.has(id) && !TSEEN.has(id)) { TSEEN.add(id); TQ.push(id); } thumbPump(); }
+async function thumbPump() {
+  if (tBusy) return; tBusy = true; const g = gen;
+  while (TQ.length && g === gen) {
+    const id = TQ.shift();
+    try {
+      let m = M.get(id); if (!m) { m = await db().get('moment:' + id); if (m) M.set(id, m); }
+      if (!m || g !== gen) continue;
+      paintThumb(id);   // the full picture shows meanwhile, as before
+      const src = await makeThumb(m.src);
+      if (!src || g !== gen) continue;
+      T.set(id, src); paintThumb(id);
+      db().put('momentthumb:' + id, { id, animeId: m.animeId, src });
+    } catch (e) {}
+    await new Promise(r => setTimeout(r, THUMB_GAP));
+  }
+  tBusy = false;
+}
+async function makeThumb(src) {   // a full picture's data URL → its small copy
+  try { return await ctx.shrinkImage(await (await fetch(src)).blob(), THUMB_PX, THUMB_Q); } catch (e) { return null; }
 }
 const save = a => { a.up = Date.now(); A.set(a.id, a); db().put('anime:' + a.id, JSON.parse(JSON.stringify(a))); };
 
@@ -180,10 +215,11 @@ function render() {
 async function renderWall(shown, body) {
   const my = ++renderWall.n;
   body.innerHTML = '<div class="empty">Gathering your moments…</div>';
-  await loadAllMoments();
+  await loadThumbs(null);
   if (my !== renderWall.n || chip !== 'moments') return;
   const w = wallOf(shown);
-  body.innerHTML = w.length ? `<section class="an-sec"><h2>Moments <small>${w.length}, newest first</small></h2><div class="an-wall">${w.map(({ m, a }) => `<button class="an-wt" type="button" data-mid="${esc(m.id)}" aria-label="${esc(a.title)}${m.ep ? ', ' + esc(epLabel(m.ep)) : ''}"><div class="mom">${M.get(m.id) ? `<img src="${esc(M.get(m.id).src)}" alt="">` : ''}</div><div class="st"><span>${esc(a.title)}</span>${m.ep ? `<span class="ep">${esc(epLabel(m.ep))}</span>` : ''}</div></button>`).join('')}</div></section>`
+  needThumbs(w.map(x => x.m.id));
+  body.innerHTML = w.length ? `<section class="an-sec"><h2>Moments <small>${w.length}, newest first</small></h2><div class="an-wall">${w.map(({ m, a }) => `<button class="an-wt" type="button" data-mid="${esc(m.id)}" aria-label="${esc(a.title)}${m.ep ? ', ' + esc(epLabel(m.ep)) : ''}"><div class="mom">${thumbOf(m.id) ? `<img src="${esc(thumbOf(m.id))}" alt="">` : ''}</div><div class="st"><span>${esc(a.title)}</span>${m.ep ? `<span class="ep">${esc(epLabel(m.ep))}</span>` : ''}</div></button>`).join('')}</div></section>`
     : '<div class="empty">No moments yet.<br>Open a show and add screenshots to keep its best scenes.</div>';
 }
 renderWall.n = 0;
@@ -451,6 +487,7 @@ async function addMoments(files) {
     if (!src || src.length > MOMENT_BYTES) { bad++; continue; }
     const at = Date.now() + n++, m = { id: newId('m'), animeId: id0, src, at };
     M.set(m.id, m); db().put('moment:' + m.id, m);                 // the picture first, then the index that names it
+    const ts = await makeThumb(src); if (ts) { T.set(m.id, ts); TSEEN.add(m.id); db().put('momentthumb:' + m.id, { id: m.id, animeId: id0, src: ts }); }   // its small copy
     const cur = A.get(id0); if (!cur) break;
     cur.moments = [...(cur.moments || []), { id: m.id, cap: '', ep: '', at }]; save(cur);
     if (S.open && S.open.rec.id === id0) S.open.rec.moments = cur.moments;
@@ -462,10 +499,11 @@ async function fillStrip() {
   const o = S.open; if (!o) return;
   const a = pinned(o.rec), ms = (a.moments || []).slice().sort((x, y) => x.at - y.at);
   const strip = $('#anStrip'); if (!strip) return;
-  await getMoments(ms.map(m => m.id));
+  await loadThumbs(ms.map(m => m.id));
   if (!S.open || !$('#anStrip')) return;
+  needThumbs(ms.map(m => m.id));
   $('#anMomN').textContent = ms.length ? plural(ms.length, 'picture') : '';
-  $('#anStrip').innerHTML = ms.map((m, i) => `<button class="an-mi" type="button" data-mom="${i}" aria-label="Moment ${i + 1} of ${ms.length}${m.ep ? ', ' + esc(epLabel(m.ep)) : ''}"><div class="mom">${M.get(m.id) ? `<img src="${esc(M.get(m.id).src)}" alt="">` : ''}</div>${m.ep || m.cap ? `<div class="cap">${m.ep ? `<span class="ep">${esc(epLabel(m.ep))}</span>` : ''}${m.cap ? `<span>${esc(m.cap)}</span>` : ''}</div>` : ''}</button>`).join('')
+  $('#anStrip').innerHTML = ms.map((m, i) => `<button class="an-mi" type="button" data-mom="${i}" data-mid="${esc(m.id)}" aria-label="Moment ${i + 1} of ${ms.length}${m.ep ? ', ' + esc(epLabel(m.ep)) : ''}"><div class="mom">${thumbOf(m.id) ? `<img src="${esc(thumbOf(m.id))}" alt="">` : ''}</div>${m.ep || m.cap ? `<div class="cap">${m.ep ? `<span class="ep">${esc(epLabel(m.ep))}</span>` : ''}${m.cap ? `<span>${esc(m.cap)}</span>` : ''}</div>` : ''}</button>`).join('')
     + `<button class="an-add" type="button" data-addm aria-label="Add moments"><span style="display:grid;place-items:center;gap:.2rem">${PLUS}<span>Add moments</span><small>Pick pictures from your photos</small></span></button>`;
 }
 const momentItems = a => (a.moments || []).slice().sort((x, y) => x.at - y.at).map(m => ({ m, a }));
@@ -600,10 +638,10 @@ export async function restore(e) {
 }
 export async function forget(e, d) {
   if (e.kind === 'anime' && e.anime) {
-    if (!(await d.get('anime:' + e.anime.id))) for (const m of e.anime.moments || []) d.del('moment:' + m.id);
+    if (!(await d.get('anime:' + e.anime.id))) for (const m of e.anime.moments || []) { d.del('moment:' + m.id); d.del('momentthumb:' + m.id); }
   } else if (e.kind === 'moment' && e.moment) {
     const a = await d.get('anime:' + e.animeId);
-    if (!a || !(a.moments || []).some(m => m.id === e.moment.id)) d.del('moment:' + e.moment.id);
+    if (!a || !(a.moments || []).some(m => m.id === e.moment.id)) { d.del('moment:' + e.moment.id); d.del('momentthumb:' + e.moment.id); }
   }
 }
 // a show or moment back from a backup leaves the Trash

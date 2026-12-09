@@ -153,6 +153,9 @@ export function makeLocal({ onError = () => {}, marks } = {}) {
 //   trash/{id}                deleted books, highlights and notes, kept 30 days (the app purges them)
 //   words/{id}                saved vocabulary with example sentences and a flashcard schedule (see vocab.js)
 //   entries/{id}              the commonplace book: { id, text, date, added, up }, one note, lesson or journal entry
+//   momentthumbs/{id}         a small copy of one Moment's picture, { id, animeId, src } (JPEG data URL, ~320 px, ~20-40 KB); the Moments wall and
+//                             a show's strip read these (all('momentthumb:') downloads only small records, never the 1280 px moments/{id}). Rebuilt
+//                             when missing, so never in backups.
 export const CHUNK_BYTES = 700 * 1024;
 const enc = new TextEncoder();
 const size = v => enc.encode(JSON.stringify(v)).length;
@@ -178,8 +181,8 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
   const col = (...p) => fs.collection(db, ...base, ...p);
   const split = k => { const i = k.indexOf(':'); return [k.slice(0, i), k.slice(i + 1)]; };
   const plain = v => v == null ? v : JSON.parse(JSON.stringify(v)); // drops undefined, keeps Firestore happy
-  const COLL = { meta: 'meta', state: 'state', settings: 'settings', trash: 'trash', word: 'words', entry: 'entries', plate: 'plates', anime: 'anime', moment: 'moments' };   // key kind → collection
-  const LISTED = { meta: 'meta', trash: 'trash', word: 'words', entry: 'entries', anime: 'anime', moment: 'moments' };   // key kinds that all(prefix) can list
+  const COLL = { meta: 'meta', state: 'state', settings: 'settings', trash: 'trash', word: 'words', entry: 'entries', plate: 'plates', anime: 'anime', moment: 'moments', momentthumb: 'momentthumbs' };   // key kind → collection
+  const LISTED = { meta: 'meta', trash: 'trash', word: 'words', entry: 'entries', anime: 'anime', moment: 'moments', momentthumb: 'momentthumbs' };   // key kinds that all(prefix) can list
   const pathFor = (kind, id) => COLL[kind] ? [COLL[kind], id] : null;
 
   // Read the server copy when it answers quickly, otherwise the offline cache.
@@ -329,7 +332,7 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
         return;
       }
       const p = pathFor(kind, id); if (!p) return;
-      if (kind === 'settings' || kind === 'trash' || kind === 'plate' || kind === 'anime' || kind === 'moment') { write(p, v); return; }   // rare: write straight away (the SDK sends writes in order, so a plate lands before the list that names it)
+      if (kind === 'settings' || kind === 'trash' || kind === 'plate' || kind === 'anime' || kind === 'moment' || kind === 'momentthumb') { write(p, v); return; }   // rare: write straight away (the SDK sends writes in order, so a plate lands before the list that names it)
       pending.set(k, { p, v: plain(v) });
       if (!timer) timer = setTimeout(flush, delay);
     },
@@ -605,6 +608,8 @@ export async function importShelf(db, data, existing, metaFor, shelves = [], opt
   }
   return res;
 }
+// A moment's small copy (`momentthumb:<id>`, {id, animeId, src}): same checks, under THUMB_BYTES. Not in backups (made again when missing).
+export const THUMB_BYTES = 100 * 1024;
 // A show: an id without '/' and a title. A moment's picture: an id, the show's id and a JPEG or PNG data URL under 1 MiB.
 export const MOMENT_BYTES = 1000 * 1024;
 export const validAnime = a => !!a && typeof a.id === 'string' && !!a.id && !a.id.includes('/') && typeof a.title === 'string' && !!a.title.trim();
@@ -630,3 +635,4 @@ export async function clearDeviceCopy({ db, F, flush = async () => {}, online = 
   try { await after(); } catch (e) {}
   return { ok: true };
 }
+export const validMomentThumb = m => !!m && typeof m.id === 'string' && !!m.id && !m.id.includes('/') && typeof m.src === 'string' && /^data:image\//.test(m.src) && m.src.length <= THUMB_BYTES;
