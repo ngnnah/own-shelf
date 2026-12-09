@@ -4,7 +4,7 @@
 // loaded the first time it's needed so a missing or blocked lookup never stops the view.
 // Data: one record `anime:<id>` per show; each moment's picture is its own record `moment:<id>` = {id, animeId, src, at},
 // and the show's record holds only the small index of them: moments [{id, cap, ep, at}] (cap and ep are edited there).
-import {statusOf, STATUS_NAME, dayCount, sinceLabel, dateShort, dateLong, hasDetails, epsText, statsLine, groupFinished, byStarted, byAdded, byFinished, matches, chipCounts, passes, wallOf, fromShow, withDetails, ymd} from './anime-core.js';
+import {statusOf, STATUS_NAME, dayCount, sinceLabel, dateShort, dateLong, hasDetails, epsText, isLink, linkHref, placeName, statsLine, groupFinished, byStarted, byAdded, byFinished, matches, chipCounts, passes, wallOf, fromShow, withDetails, ymd} from './anime-core.js';
 import {PHRASE_GROUPS, FIRST_GROUPS, PLACES} from './anime-phrases.js';
 import {MOMENT_BYTES} from './store.js';
 
@@ -27,7 +27,7 @@ let A = new Map();                 // id → show, the account's list (kept live
 let M = new Map();                 // moment id → {id, animeId, src, at}: pictures, never change once written
 let loaded = null, unwatch = () => {}, gen = 0;
 let chip = 'all', query = '', lk = null, lkTried = false;
-const S = { open: null };          // the open sheet: {rec (draft), orig (JSON of what was last saved), isNew, more, otherPlace}
+const S = { open: null };          // the open show page: {rec (draft), orig (JSON of what was last saved), isNew, more, otherPlace, fromOther, syn}
 const db = () => ctx.db();
 const listOf = () => [...A.values()];
 
@@ -104,7 +104,7 @@ function build() {
   $('#anChips').onclick = e => { const b = e.target.closest('[data-c]'); if (b) { chip = b.dataset.c; render(); } };
   $('#anNoDet').onclick = e => { if (e.target.closest('[data-fill]')) openFill(); };
   $('#anBody').onclick = e => {
-    const c = e.target.closest('[data-id]'); if (c) return openSheet(A.get(c.dataset.id));
+    const c = e.target.closest('[data-id]'); if (c) return openShow(A.get(c.dataset.id));
     const w = e.target.closest('[data-mid]'); if (w) openWall(w.dataset.mid);
   };
   // a poster link that fails (offline, refused) falls back to the plain poster
@@ -114,7 +114,7 @@ function card(a, tod) {
   const st = statusOf(a), n = (a.moments || []).length, d = st === 'watching' ? dayCount(a, tod) : null;
   const tag = d ? `Day ${d}` : '';
   const pos = a.poster ? `<div class="an-pos"><img src="${esc(a.poster)}" alt="" loading="lazy">${tag ? `<span class="tag">${tag}</span>` : ''}</div>` : plainPoster(a, tag);
-  const second = [a.source, epsText(a) || (!hasDetails(a) ? 'No details yet' : '')].filter(Boolean);
+  const second = [placeName(a.source), epsText(a) || (!hasDetails(a) ? 'No details yet' : '')].filter(Boolean);
   const l2 = second.length ? `<span class="pl">${esc(second[0])}</span>${second[1] ? `<span aria-hidden="true">·</span><span>${esc(second[1])}</span>` : ''}` : '';
   const mc = n ? `${l2 ? '<span aria-hidden="true">·</span>' : ''}<span class="mc" aria-label="${plural(n, 'moment')}">${MCI}${n}</span>` : '';
   return `<button class="an-card" type="button" data-id="${esc(a.id)}">${pos}<p class="an-name">${esc(a.title)}</p>`
@@ -182,7 +182,7 @@ function dock() {
   document.querySelectorAll('.an-sheet').forEach(sh => {
     if (!vv) return;
     const kb = Math.max(0, innerHeight - vv.height - vv.offsetTop);
-    sh.style.bottom = kb > 80 ? kb + 'px' : ''; sh.style.maxHeight = kb > 80 ? Math.round(vv.height * .94) + 'px' : '';
+    sh.style.bottom = kb > 80 ? kb + 'px' : ''; if (!sh.classList.contains('an-page')) sh.style.maxHeight = kb > 80 ? Math.round(vv.height * .94) + 'px' : '';
   });
 }
 if (window.visualViewport) { visualViewport.addEventListener('resize', dock); visualViewport.addEventListener('scroll', dock); }
@@ -235,24 +235,35 @@ function pickResult(s) {
   if (AD.fill) { const a = A.get(AD.fill); closeLayer('anAddL'); if (a) { save(withDetails(a, s)); keepPoster(a.id); ctx.toast(`Filled in ${a.title}`); render(); } return; }
   const dup = listOf().find(a => (s.mal && a.mal === s.mal) || (s.anilist && a.anilist === s.anilist));
   closeLayer('anAddL');
-  if (dup) { ctx.toast(`${dup.title} is already on your list`); openSheet(dup); return; }
-  openSheet(fromShow(s), true);
+  if (dup) { ctx.toast(`${dup.title} is already on your list`); openShow(dup); return; }
+  openShow(fromShow(s), true);
 }
-function pickTitle(t) { if (!t) return; closeLayer('anAddL'); openSheet(fromShow({ title: t }), true); }
+function pickTitle(t) { if (!t) return; closeLayer('anAddL'); openShow(fromShow({ title: t }), true); }
 
-/* ---------- a show's sheet ---------- */
+/* ---------- a show's page ---------- */
+// A full-screen page over the list with its own address, ?view=anime&show=<id>, pushed in history. A new show has no
+// address until it's saved: its entry keeps ?view=anime (state 'anime-new'), and Back still closes it, dropping it.
+// The overlays (viewer, Add, Fill in) push nothing: Back closes the top one and puts the page's own entry back.
 const snapshot = a => JSON.stringify({ ...a, moments: undefined, up: undefined });
+const listUrl = () => location.pathname + '?view=anime';
+const showUrl = id => listUrl() + '&show=' + encodeURIComponent(id);
+const here = () => S.open ? { state: { own: S.open.isNew ? 'anime-new' : 'anime-show' }, url: S.open.isNew ? listUrl() : showUrl(S.open.rec.id) } : visible() ? { state: { own: 'anime' }, url: listUrl() } : null;
 function pinned(rec) {  // the show as the store has it now (its moments change there at once)
   return A.get(rec.id) || rec;
 }
-export function openSheet(a, isNew) {
+const ARROW = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>';
+export function openShow(a, isNew, o = {}) {
   if (!a) return;
+  if (backing) { backing.then(() => openShow(a, isNew, o)); return; }
+  if (S.open) finish({ save: !S.open.isNew && dirty(), nav: false });
   const rec = JSON.parse(JSON.stringify(a)); rec.tags = rec.tags || []; rec.moments = rec.moments || [];
-  S.open = { rec, orig: snapshot(rec), isNew: !!isNew, more: false, otherPlace: false, syn: false };
-  const d = layer('anSheetL', sheetHTML('anSheet', rec.title, 'Anime details', sheetBody(rec),
-    `<button class="btn ghost" type="button" data-close>Cancel</button><button class="btn sea" type="button" id="anSave">Save</button>`));
+  const link = isLink(rec.source);
+  S.open = { rec, orig: snapshot(rec), isNew: !!isNew, more: false, otherPlace: link, fromOther: link, syn: false };
+  if (o.nav !== 'none') { const h = here(); history.pushState(h.state, '', h.url); }
+  const d = layer('anSheetL', `<div class="an-sheet an-page" role="dialog" aria-modal="true" aria-label="${esc(rec.title)}" id="anPage"><div class="an-head an-ptop"><button class="an-pback" type="button" data-back aria-label="Back to Anime">${ARROW}<span>Anime</span></button><h2>${esc(rec.title)}</h2></div><div class="an-body"><div class="an-col">${sheetBody(rec)}</div></div><div class="an-foot"><button class="btn ghost" type="button" data-cancel>Cancel</button><button class="btn sea" type="button" id="anSave">Save</button></div></div>`);
   d.onclick = sheetClick; d.oninput = sheetInput; d.onchange = sheetInput;
-  drawAll(); fillStrip();
+  d.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'anOtherIn') { e.preventDefault(); otherDone(); } });
+  drawAll(); fillStrip(); dock();
   const syn = d.querySelector('.an-syn'); if (syn && syn.scrollHeight <= syn.clientHeight + 1) d.querySelector('[data-more]').classList.add('hidden');
 }
 function sheetBody(a) {
@@ -264,7 +275,7 @@ function sheetBody(a) {
   <div class="an-mh"><h4>Moments</h4><span id="anMomN"></span></div><div class="an-strip" id="anStrip"></div>
   <input type="file" id="anFile" accept="image/*" multiple hidden>
   <div class="an-yours"><h4>Yours</h4>
-    <div class="an-f"><span class="lb">Where I watch</span><div class="an-chips" id="anPlaces" role="radiogroup" aria-label="Where I watch"></div><div class="an-other hidden" id="anOther"><input class="f" id="anOtherIn" maxlength="40" placeholder="Where?" aria-label="Where I watch" enterkeyhint="done"><button class="btn sea" type="button" id="anOtherGo">Add</button></div></div>
+    <div class="an-f"><span class="lb">Where I watch</span><div class="an-chips" id="anPlaces" role="radiogroup" aria-label="Where I watch"></div><div class="an-other hidden" id="anOther"><textarea class="f" id="anOtherIn" rows="1" placeholder="Where? Paste a link if you like" aria-label="Where I watch, other" enterkeyhint="done" autocapitalize="off" spellcheck="false"></textarea><a class="btn ghost an-open hidden" id="anOtherOpen" target="_blank" rel="noopener">Open ↗</a></div></div>
     <div class="an-f"><div class="an-date"><span class="dl">Started</span><input type="date" id="anStarted" aria-label="Started"><button class="tb" type="button" data-today="started">Today</button><button class="tb clr" type="button" data-clear="started" aria-label="Clear Started">${XI(16)}</button></div>
     <div class="an-date"><span class="dl">Finished</span><input type="date" id="anFinished" aria-label="Finished"><button class="tb" type="button" data-today="finished">Today</button><button class="tb clr" type="button" data-clear="finished" aria-label="Clear Finished">${XI(16)}</button></div></div>
     <p class="an-status" id="anStatus" role="status"></p>
@@ -280,15 +291,41 @@ function drawAll() {
   $('#anStarted').value = r.started || ''; $('#anFinished').value = r.finished || ''; $('#anNote').value = r.note || '';
   drawPlaces(); drawStatus(); drawScore(); drawTake();
 }
-function placeList(r) {
-  const extra = new Set(); listOf().forEach(a => { if (a.source) extra.add(a.source); }); if (r.source) extra.add(r.source);
+function placeList(r) {   // links never become chips; a place being typed in Other isn't one until Enter
+  const o = S.open, extra = new Set(); listOf().forEach(a => { if (a.source && !isLink(a.source)) extra.add(a.source); });
+  if (r.source && !isLink(r.source) && !(o && o.otherPlace && o.fromOther)) extra.add(r.source);
   return [...PLACES, ...[...extra].filter(p => !PLACES.includes(p)).sort()];
 }
-function drawPlaces() {
-  const r = S.open.rec;
-  $('#anPlaces').innerHTML = placeList(r).map(p => `<button class="chip" type="button" role="radio" aria-checked="${r.source === p}" aria-pressed="${r.source === p}" data-place="${esc(p)}">${esc(p)}</button>`).join('')
-    + `<button class="chip" type="button" data-other aria-pressed="${S.open.otherPlace}">Other…</button>`;
-  $('#anOther').classList.toggle('hidden', !S.open.otherPlace);
+const placesHTML = () => { const o = S.open, r = o.rec;
+  return placeList(r).map(p => `<button class="chip" type="button" role="radio" aria-checked="${r.source === p}" aria-pressed="${r.source === p}" data-place="${esc(p)}">${esc(p)}</button>`).join('')
+    + `<button class="chip" type="button" data-other aria-pressed="${o.otherPlace}">Other…</button>`; };
+function drawPlaces(opened) {
+  const o = S.open, r = o.rec;
+  $('#anPlaces').innerHTML = placesHTML();
+  $('#anOther').classList.toggle('hidden', !o.otherPlace);
+  const ta = $('#anOtherIn');
+  if (opened || (o.otherPlace && !ta.dataset.set)) { ta.value = o.fromOther ? r.source || '' : ''; ta.dataset.set = '1'; }
+  if (!o.otherPlace) delete ta.dataset.set;
+  drawOpen(); grow(ta);
+}
+function grow(ta) {   // one row to start, then as tall as its text: nothing is cut off
+  if (!ta || !ta.offsetParent) return;
+  ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + (ta.offsetHeight - ta.clientHeight) + 'px';
+}
+function drawOpen() {   // an address in the box gets an Open link beside it (http and https only)
+  const a = $('#anOtherOpen'), o = S.open, h = o && o.otherPlace ? linkHref(o.rec.source) : '';
+  if (!a) return;
+  if (h) a.setAttribute('href', h); else a.removeAttribute('href');
+  a.classList.toggle('hidden', !h);
+}
+function otherInput(ta) {
+  const o = S.open, v = ta.value.replace(/[\r\n]+/g, ' ');
+  if (v !== ta.value) ta.value = v;
+  o.fromOther = true; o.rec.source = v.trim(); drawOpen(); grow(ta); $('#anPlaces').innerHTML = placesHTML();   // the Open link first: it narrows the box
+}
+function otherDone() {   // Enter: a typed place becomes a chip, a link stays in its box
+  const o = S.open, ta = $('#anOtherIn'), v = o.rec.source;
+  if (v && !isLink(v)) { o.otherPlace = false; o.fromOther = false; drawPlaces(); } else ta.blur();
 }
 function drawStatus() {
   const r = S.open.rec, st = statusOf(r), d = st === 'watching' ? dayCount(r, today()) : null;
@@ -314,16 +351,20 @@ function sheetInput(e) {
   const r = S.open && S.open.rec; if (!r) return;
   if (e.target.id === 'anStarted' || e.target.id === 'anFinished') { r[e.target.id === 'anStarted' ? 'started' : 'finished'] = e.target.value; drawStatus(); }
   else if (e.target.id === 'anNote') r.note = e.target.value;
+  else if (e.target.id === 'anOtherIn') otherInput(e.target);
   else if (e.target.id === 'anFile') { const f = [...e.target.files]; e.target.value = ''; if (f.length) addMoments(f); }
 }
 function sheetClick(e) {
   const o = S.open; if (!o) return;
   const r = o.rec, t = e.target;
-  if (t.closest('[data-close]')) return dismissSheet(t.closest('.an-scrim') ? true : false, !t.closest('.an-scrim'));
+  if (t.closest('[data-back]')) return finish({ save: !o.isNew && dirty() });   // Back keeps changes to a saved show, drops a new one
+  if (t.closest('[data-cancel]')) return finish({ save: false });
   let b;
-  if ((b = t.closest('[data-place]'))) { r.source = r.source === b.dataset.place ? '' : b.dataset.place; o.otherPlace = false; drawPlaces(); }
-  else if (t.closest('[data-other]')) { o.otherPlace = !o.otherPlace; drawPlaces(); if (o.otherPlace) $('#anOtherIn').focus(); }
-  else if (t.closest('#anOtherGo')) { const v = $('#anOtherIn').value.trim(); if (v) { r.source = v; o.otherPlace = false; drawPlaces(); } }
+  if ((b = t.closest('[data-place]'))) { r.source = r.source === b.dataset.place ? '' : b.dataset.place; o.otherPlace = false; o.fromOther = false; drawPlaces(); }
+  else if (t.closest('[data-other]')) {   // a pressed Other closes its box and clears a place that came from it
+    if (o.otherPlace) { o.otherPlace = false; if (o.fromOther) r.source = ''; o.fromOther = false; drawPlaces(); }
+    else { o.otherPlace = true; o.fromOther = false; drawPlaces(true); $('#anOtherIn').focus(); }
+  }
   else if ((b = t.closest('[data-today]'))) { r[b.dataset.today] = today(); $('#an' + (b.dataset.today === 'started' ? 'Started' : 'Finished')).value = r[b.dataset.today]; drawStatus(); }
   else if ((b = t.closest('[data-clear]'))) { r[b.dataset.clear] = ''; $('#an' + (b.dataset.clear === 'started' ? 'Started' : 'Finished')).value = ''; drawStatus(); }
   else if (t.closest('#anDrop')) { r.dropped = !r.dropped; drawStatus(); }
@@ -337,24 +378,32 @@ function sheetClick(e) {
   else if ((b = t.closest('[data-mom]'))) openViewer(momentItems(pinned(r)), +b.dataset.mom);
 }
 const dirty = () => { const o = S.open; return !!o && (snapshot(o.rec) !== o.orig); };
-function saveSheet() {
+// Leave the page: save the draft or drop it, then step history back to the list (when the address was pushed, else
+// rewrite it). nav is false when the browser's Back already moved.
+function finish({ save: sv, nav = true } = {}) {
   const o = S.open; if (!o) return;
   const r = o.rec, cur = A.get(r.id);
-  const out = { ...r, moments: cur ? cur.moments : r.moments };   // moments change in the store at once
-  if (!out.source) delete out.source;
   closeLayer('anSheetL'); S.open = null;
-  save(out); keepPoster(out.id); render();
+  if (sv) {
+    const out = { ...r, moments: cur ? cur.moments : r.moments };   // moments change in the store at once
+    if (!out.source) delete out.source;
+    save(out); keepPoster(out.id);
+  }
+  if (nav) leaveAddress();
+  if (visible()) render();
 }
-// a tap outside, Escape or Back: an open show keeps what was changed (as Book details does); a new one is dropped
-function dismissSheet(outside, cancel) {
-  const o = S.open; if (!o) return;
-  if (!cancel && !o.isNew && dirty()) return saveSheet();
-  closeLayer('anSheetL'); S.open = null;
+let backing = null;   // history.back() is under way: a page opened before it lands would be closed by it
+const backed = () => { if (backing) { const b = backing; backing = null; clearTimeout(b.t); b.res(); } };
+function leaveAddress() {
+  const own = history.state && history.state.own;
+  if (own !== 'anime-show' && own !== 'anime-new') { history.replaceState(history.state, '', listUrl()); return; }
+  let res; const b = new Promise(r => { res = r; }); b.res = res; b.t = setTimeout(backed, 700); backing = b; history.back();
 }
+const saveSheet = () => finish({ save: true });
 function sheetSeen() { /* another device changed the list while a sheet is open: the sheet keeps its draft */ }
 function removeShow() {
   const o = S.open, a = A.get(o.rec.id); if (!a) return;
-  closeLayer('anSheetL'); S.open = null;
+  closeLayer('anSheetL'); S.open = null; leaveAddress();
   const e = ctx.toTrash('anime', { title: a.title, anime: JSON.parse(JSON.stringify(a)) });
   A.delete(a.id); db().del('anime:' + a.id); render();
   ctx.movedToTrash(e);
@@ -363,7 +412,7 @@ function removeShow() {
 /* ---------- moments ---------- */
 async function ensureSaved() {   // a new show is saved before it gets a picture, so the picture has a show
   const o = S.open; if (!o) return null;
-  if (o.isNew) { const out = { ...o.rec }; if (!out.source) delete out.source; save(out); o.isNew = false; o.orig = snapshot(o.rec); document.querySelector('#anRemove') || (document.querySelector('.an-body').insertAdjacentHTML('beforeend', '<div class="an-rm"><button class="btn danger" type="button" id="anRemove">Remove from my list</button></div>')); keepPoster(o.rec.id); render(); }
+  if (o.isNew) { const out = { ...o.rec }; if (!out.source) delete out.source; save(out); o.isNew = false; o.orig = snapshot(o.rec); history.replaceState({ own: 'anime-show' }, '', showUrl(o.rec.id)); document.querySelector('#anRemove') || (document.querySelector('.an-col').insertAdjacentHTML('beforeend', '<div class="an-rm"><button class="btn danger" type="button" id="anRemove">Remove from my list</button></div>')); keepPoster(o.rec.id); render(); }
   return A.get(o.rec.id);
 }
 function addMomentsTap() { const f = $('#anFile'); if (f) f.click(); }
@@ -504,7 +553,7 @@ async function openFill() {
 export function trashParts(e) {
   if (e.kind === 'anime') {
     const a = e.anime || {}, n = (a.moments || []).length;
-    return { what: 'Anime', stripe: 'var(--wave)', body: `<p class="tr-meta">${esc([a.source, epsText(a), n ? plural(n, 'moment') : ''].filter(Boolean).join(' · ') || 'No details')}</p>` };
+    return { what: 'Anime', stripe: 'var(--wave)', body: `<p class="tr-meta">${esc([placeName(a.source), epsText(a), n ? plural(n, 'moment') : ''].filter(Boolean).join(' · ') || 'No details')}</p>` };
   }
   const m = e.moment || {};
   return { what: 'Moment', stripe: 'var(--wave)', body: `<p class="q">${esc(m.cap || 'A saved scene')}</p><p class="tr-meta">${esc(m.ep ? epLabel(m.ep) : 'Picture')}</p>` };
@@ -539,24 +588,46 @@ export function refresh() { if (visible()) { loaded ? render() : load().then(ren
 export const isOpen = visible;
 
 /* ---------- opening ---------- */
+// the top overlay (not the page itself): the caption editor, then the viewer, Add or Fill in
+function closeTop() {
+  if ($('#mvEdit')) { $('#mvEdit').remove(); drawInfo(); return true; }
+  const top = [...layers.keys()].filter(n => n !== 'anSheetL').pop();
+  if (!top) return false;
+  top === 'anViewL' ? closeViewer() : closeLayer(top);
+  return true;
+}
+// The address says where we are (app.js applyRoute calls this for ?view=anime[&show=<id>]); Back, which closes the
+// page, is handled by the popstate listener below, so the list is left as it is (scroll, filter, search).
+export async function route(id) {
+  if (!visible()) return open({ nav: 'none', show: id });
+  if (!id) return;
+  if (S.open && S.open.rec.id === id) return;
+  await load(); const a = A.get(id);
+  if (a) openShow(a, false, { nav: 'none' }); else unknownShow();
+}
+function unknownShow() { ctx.toast('That show isn’t on your list'); history.replaceState(history.state, '', listUrl()); }
 export async function open(o = {}) {
   build(); chip = 'all'; query = ''; $('#anQ').value = '';
   ctx.show('anime'); window.scrollTo(0, 0);
-  if (o.nav !== 'none') history.pushState({ own: 'anime' }, '', location.pathname + '?view=anime');
+  if (o.nav !== 'none') history.pushState({ own: 'anime' }, '', listUrl());
   $('#anBody').innerHTML = '<div class="empty">Gathering your anime…</div>';
   await load(); render();
+  if (o.show) { const a = A.get(o.show); a ? openShow(a, false, { nav: 'none' }) : unknownShow(); }
 }
 export function init(c) {
   ctx = c; build();
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape') {
-      if ($('#mvEdit')) { $('#mvEdit').remove(); drawInfo(); e.preventDefault(); return; }
-      if (layers.has('anViewL')) { closeViewer(); e.preventDefault(); return; }
-      if (layers.has('anAddL')) { closeLayer('anAddL'); e.preventDefault(); return; }
-      if (layers.has('anFillL')) { closeLayer('anFillL'); e.preventDefault(); return; }
-      if (S.open) { dismissSheet(true); e.preventDefault(); }
+      if (closeTop()) { e.preventDefault(); return; }
+      if (S.open) { finish({ save: !S.open.isNew && dirty() }); e.preventDefault(); }
     } else if (layers.has('anViewL') && !$('#mvEdit') && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { goMoment(V.i + (e.key === 'ArrowRight' ? 1 : -1)); e.preventDefault(); }
   });
-  addEventListener('popstate', () => { if (layers.size) { if (layers.has('anViewL')) closeViewer(); if (S.open) dismissSheet(true); closeLayer('anAddL'); closeLayer('anFillL'); } });
+  // Back: an overlay closes first (and the entry Back used comes back); else the page closes, keeping a saved show's changes
+  addEventListener('popstate', () => {
+    if (backing) { backed(); return; }   // the Back this page asked for
+    if (closeTop()) { const h = here(); if (h) history.pushState(h.state, '', h.url); return; }
+    if (S.open) finish({ save: !S.open.isNew && dirty(), nav: false });
+  });
+  addEventListener('resize', () => grow($('#anOtherIn')));
   window.__anime = { fillDelay: ms => { FILL.delay = ms; } };
 }

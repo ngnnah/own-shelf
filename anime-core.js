@@ -17,9 +17,23 @@ export const dateShort = (s, today) => { if (!isYmd(s)) return ''; const [y, m, 
 export const dateLong = s => { if (!s) return ''; const p = String(s).split('-').map(Number), [y, m, d] = p; return d ? `${d} ${MON[m - 1]} ${y}` : m ? `${MON[m - 1]} ${y}` : String(y); };
 export const sinceLabel = (a, today) => isYmd(a.started) ? 'Since ' + dateShort(a.started, today) : '';
 export const hasDetails = a => !!(a.mal || a.anilist || a.synopsis || a.poster || a.eps || a.type || a.aired);
+// a place can be pasted text, and a link is welcome there: it shows as its host on cards, chips and the Trash
+export const isLink = s => /^(https?:\/\/|www\.)\S/i.test(String(s || '').trim());
+// the address to open: http(s) only, www. gets https://; '' for anything else
+export function linkHref(s) {
+  s = String(s || '').trim(); if (!isLink(s)) return '';
+  const u = /^www\./i.test(s) ? 'https://' + s : s;
+  try { return /^https?:$/.test(new URL(u).protocol) ? u : ''; } catch (e) { return ''; }
+}
+// "crunchyroll.com" for a link, else the text as it is
+export function placeName(s) {
+  s = String(s || '').trim(); const h = linkHref(s);
+  if (!h) return s;
+  try { return new URL(h).hostname.replace(/^www\./i, '') || s; } catch (e) { return s; }
+}
 export const epsText = a => a.type === 'Movie' ? 'Movie' : a.eps > 0 ? `${a.eps} ${a.eps === 1 ? 'ep' : 'eps'}` : '';
 // the card's second line: "Crunchyroll · 12 eps", or whichever part there is
-export const metaLine = a => [a.source, epsText(a)].filter(Boolean).join(' · ');
+export const metaLine = a => [placeName(a.source), epsText(a)].filter(Boolean).join(' · ');
 // "2026: 14 finished · 3 watching · 5 to watch": finished counts this year's Finished dates; watching and to watch are as they stand
 export function statsLine(list, today) {
   if (!list.length) return '';
@@ -48,12 +62,12 @@ export function chipCounts(list) {
   const c = { all: list.length, watching: 0, finished: 0, towatch: 0, dropped: 0, moments: 0 }, places = new Map();
   for (const a of list) {
     c[statusOf(a)]++; c.moments += (a.moments || []).length;
-    if (a.source) places.set(a.source, (places.get(a.source) || 0) + 1);
+    if (a.source) { const p = placeName(a.source); places.set(p, (places.get(p) || 0) + 1); }
   }
   return { ...c, places: [...places].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0])) };
 }
 // a chip's filter: 'all', a status, 'moments' (shows the wall: not a filter on shows) or 'place:<name>'
-export const passes = (a, chip) => chip === 'all' || chip === 'moments' || (chip.startsWith('place:') ? a.source === chip.slice(6) : statusOf(a) === chip);
+export const passes = (a, chip) => chip === 'all' || chip === 'moments' || (chip.startsWith('place:') ? placeName(a.source) === chip.slice(6) : statusOf(a) === chip);
 // Every moment of the listed shows, newest first: [{m: {id, cap, ep, at}, a: show}]
 export const wallOf = list => list.flatMap(a => (a.moments || []).map(m => ({ m, a }))).sort((x, y) => (y.m.at || 0) - (x.m.at || 0));
 // a new record from what the lookup found (or just a typed title)
