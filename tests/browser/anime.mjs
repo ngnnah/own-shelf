@@ -293,6 +293,40 @@ await t.run(async()=>{
   ok('search: phrases',(await page.$$eval('.an-card .an-name',l=>l.map(x=>x.textContent))).join()==='Lantern Tide');
   await page.$eval('#anQ',e=>{e.value='';e.dispatchEvent(new Event('input',{bubbles:true}));});await sleep(250);
 
+  /* ---------- search inside a show: note, moment caption, synopsis, place, year; ranking; where it matched ---------- */
+  // one more show, removed again below so the later counts stay as they were
+  const now0=Date.now();
+  await idb('put','anime:sbrine',{id:'sbrine',title:'Brine Opera',titleJa:'塩の歌劇',type:'TV',eps:12,aired:'2019-04-02',year:2019,synopsis:'A lighthouse keeper trains a choir of gulls.',source:'Hulu',started:'2026-02-01',finished:'2026-03-01',tags:['Great ending'],note:'Rewatched the salt marsh scene twice, café music.',moments:[{id:'mbrine',cap:'Fog over the pier at dusk',ep:'3',at:now0}],added:now0-9e5,up:now0});
+  await idb('put','anime:sreef',{id:'sreef',title:'Old Reef',type:'TV',eps:24,aired:'2015',year:2015,synopsis:'Divers, a pier and a harbour wall.',source:'Netflix',started:'2024-05-01',dropped:true,tags:[],moments:[],added:now0-8e5,up:now0});
+  await page.reload({waitUntil:'networkidle0'});await t.landed();
+  if(!(await vis('#anime'))) await openView();
+  await until(()=>document.querySelectorAll('.an-card').length>=8);
+  const cardNames=()=>page.$$eval('.an-card .an-name',l=>l.map(x=>x.textContent));
+  const find=async q=>{await page.$eval('#anQ',e=>{e.value='';});await page.type('#anQ',q);return cardNames();};   // no wait: the filter runs on the keystroke
+  const hitOf=ti=>page.evaluate(ti=>{const c=[...document.querySelectorAll('.an-card')].find(c=>c.querySelector('.an-name').textContent===ti);const h=c&&c.querySelector('.an-hit');return h?h.textContent:null;},ti);
+  ok('search a note: the show, and its card says "in your note: …"',(await find('marsh')).join()==='Brine Opera'&&/^in your note: .*marsh/.test(await hitOf('Brine Opera')));
+  ok('search a note, accents folded: "cafe" finds "café"',(await find('cafe')).join()==='Brine Opera');
+  ok('search a moment caption: the show, and its card says "in a moment: …"',(await find('pier dusk')).join()==='Brine Opera'&&/^in a moment: Fog over the pier/.test(await hitOf('Brine Opera')));
+  await touch(390,844);
+  const lookShot=async n=>{const o=await page.evaluate(()=>{const d=document.documentElement,o=[d.dataset.look,d.dataset.theme];d.dataset.look='classic';d.dataset.theme='light';document.querySelector('#anime .an-row').scrollIntoView();return o;});await sleep(150);await page.screenshot({path:join(shots,n)});await page.evaluate(o=>{const d=document.documentElement;o[0]?d.dataset.look=o[0]:delete d.dataset.look;o[1]?d.dataset.theme=o[1]:delete d.dataset.theme;},o);};   // light theme for the desk's screenshots
+  await lookShot('anime-search-note-390.png');
+  ok('search the synopsis, and a place',(await find('gulls')).join()==='Brine Opera'&&(await find('hulu')).join()==='Brine Opera');
+  ok('ranking: a caption match (Brine Opera) is not above a title match; the synopsis-only show follows',(await find('pier')).join()==='Brine Opera,Old Reef'&&(await hitOf('Old Reef'))==='in the synopsis: Divers, a pier and a harbour wall.');
+  ok('a title match has no "where" line',(await find('lantern tide')).join()==='Lantern Tide'&&(await hitOf('Lantern Tide'))===null);
+  const y26=(await find('2026')).sort().join();
+  ok('year 2026: watched in 2026 (Started through Finished, or still watching), and aired',y26.includes('Brine Opera')&&y26.includes('Salt and Static')&&(await find(ymdNow().slice(0,4))).includes('Lantern Tide')&&!y26.includes('Moss Cathedral')&&!y26.includes('Fox Hour'));
+  ok('year 2026: a show dropped with no end date was only watched in its Started year',!y26.includes('Old Reef')&&(await find('2024')).includes('Old Reef')&&(await find('2019')).join()==='Brine Opera');
+  ok('a year with words: "2025 moss" narrows',(await find('2025 moss')).join()==='Moss Cathedral'&&(await find('2026 moss')).length===0);
+  ok('the year card says why: watched in 2026',(await find('2026'),/^watched in 2026/.test(await hitOf('Brine Opera'))));
+  await lookShot('anime-search-year-390.png');
+  ok('nothing found says so, with the words',(await find('zzzz'),(await text('#anBody')).includes('Nothing matches “zzzz”')));
+  await page.$eval('#anQ',e=>{e.value='';e.dispatchEvent(new Event('input',{bubbles:true}));});
+  ok('the search is not kept in the address',!page.url().includes('zzzz')&&!/[?&]q=/.test(page.url()));
+  await idb('del','anime:sbrine');await idb('del','anime:sreef');
+  await page.reload({waitUntil:'networkidle0'});await t.landed();
+  if(!(await vis('#anime'))) await openView();
+  await until(()=>document.querySelectorAll('.an-card').length>=6);
+
   /* ---------- a show's own page: address, Back, reload, an unknown id ---------- */
   await page.setViewport({width:390,height:480,deviceScaleFactor:2,hasTouch:true,isMobile:true});
   await page.evaluate(()=>scrollTo(0,0));

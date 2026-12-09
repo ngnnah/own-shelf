@@ -4,7 +4,7 @@
 // loaded the first time it's needed so a missing or blocked lookup never stops the view.
 // Data: one record `anime:<id>` per show; each moment's picture is its own record `moment:<id>` = {id, animeId, src, at},
 // and the show's record holds only the small index of them: moments [{id, cap, ep, at}] (cap and ep are edited there).
-import {statusOf, STATUS_NAME, dayCount, sinceLabel, dateShort, dateLong, hasDetails, epsText, isLink, linkHref, placeName, statsLine, groupFinished, byStarted, byAdded, byFinished, matches, chipCounts, passes, wallOf, fromShow, withDetails, ymd, malText, scoreDue} from './anime-core.js';
+import {statusOf, STATUS_NAME, dayCount, sinceLabel, dateShort, dateLong, hasDetails, epsText, isLink, linkHref, placeName, statsLine, groupFinished, byStarted, byAdded, byFinished, matches, search, snippet, chipCounts, passes, wallOf, fromShow, withDetails, ymd, malText, scoreDue} from './anime-core.js';
 import {PHRASE_GROUPS, FIRST_GROUPS, PLACES} from './anime-phrases.js';
 import {MOMENT_BYTES} from './store.js';
 
@@ -129,7 +129,7 @@ function build() {
   <div id="anNoDet"></div><div id="anBody"></div>`;
   document.body.appendChild(s);
   $('#anBack').onclick = () => ctx.back();
-  $('#anQ').oninput = () => { query = $('#anQ').value; clearTimeout(build.t); build.t = setTimeout(render, 120); };
+  $('#anQ').oninput = () => { query = $('#anQ').value; render(); };   // no debounce: the search strings are built once per record (anime-core searchKey)
   $('#anAdd').onclick = () => openAdd();
   $('#anLay').onclick = e => { const b = e.target.closest('[data-lay]'); if (b) { lay = b.dataset.lay; ctx.ls.set('anlayout', lay); render(); } };
   $('#anChips').onclick = e => { const b = e.target.closest('[data-c]'); if (b) { chip = b.dataset.c; render(); } };
@@ -186,11 +186,21 @@ function render() {
   $('#anNoDet').innerHTML = nd ? `<p class="an-nodet"><span>${plural(nd, 'show')} without details</span><span aria-hidden="true">·</span><button class="an-link" type="button" data-fill>Fill in</button></p>` : '';
   $('#anLay').classList.toggle('hidden', chip === 'moments');
   $('#anLay').querySelectorAll('[data-lay]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.lay === lay)));
-  const shown = all.filter(a => passes(a, chip) && (!query.trim() || matches(a, query)));
+  const q = query.trim(), res = q ? search(all.filter(a => passes(a, chip)), q, tod) : null;   // best match first
+  const shown = res ? res.map(r => r.a) : all.filter(a => passes(a, chip));
   const body = $('#anBody');
   if (chip === 'moments') return renderWall(shown, body);
   if (!all.length) { body.innerHTML = '<div class="empty">No anime yet.<br>Add a show to start your list.</div>'; return; }
-  if (!shown.length) { body.innerHTML = '<div class="empty">Nothing matches.</div>'; return; }
+  if (!shown.length) { body.innerHTML = `<div class="empty">Nothing matches${q ? ' “' + esc(q) + '”' : ''}.${q ? '<br>Try fewer words, or a year like 2026.' : ''}</div>`; return; }
+  if (res) {   // a search: one list, best match first, each card saying where it matched when that isn't the title
+    body.innerHTML = `<section class="an-sec"><h2>Matches <small>${res.length}</small></h2>${grid(shown, tod)}</section>`;
+    const cards = new Map([...body.querySelectorAll('.an-card')].map(c => [c.dataset.id, c]));
+    for (const { a, hit } of res.slice(0, 100)) {
+      const sn = hit && snippet(a, hit), c = cards.get(a.id);
+      if (hit && c) (c.querySelector('.an-lb') || c).insertAdjacentHTML('beforeend', `<div class="an-meta an-hit">${esc(hit.label)}${sn ? ': ' + esc(sn) : ''}</div>`);
+    }
+    return;
+  }
   const sec = (title, list, extra) => list.length ? `<section class="an-sec"><h2>${title} <small>${extra || list.length}</small></h2>${grid(list, tod)}</section>` : '';
   const by = s => shown.filter(a => statusOf(a) === s);
   const fin = groupFinished(shown), y = tod.slice(0, 4);

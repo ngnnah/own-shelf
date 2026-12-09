@@ -56,8 +56,71 @@ export function groupFinished(list) {
 }
 // accents and case folded, so "Tōmei" matches "tomei"
 export const fold = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-export const hay = a => fold([a.title, a.titleEn, a.titleJa, a.note, ...(a.tags || []), ...(a.moments || []).map(m => m.cap)].filter(Boolean).join(' \n '));
-export const matches = (a, q) => { const t = fold(q).split(/\s+/).filter(Boolean), h = hay(a); return t.every(x => h.includes(x)); };
+// ---- search ----
+// Every text a show is remembered by, folded once and kept with the record (a WeakMap keyed by the record and checked
+// against its `up`, which every save bumps), so a keystroke only does substring tests on ready strings.
+// Fields and their weights: titles 4 (5 at a word's start), phrases and places 3, your note and moment captions 2, synopsis 1.
+const FIELDS = [['titles', 4, 'in the title'], ['tags', 3, 'in your phrases'], ['place', 3, 'where you watch'], ['note', 2, 'in your note'], ['moms', 2, 'in a moment'], ['syn', 1, 'in the synopsis']];
+const textOf = (a, f) => f === 'titles' ? [a.title, a.titleEn, a.titleJa] : f === 'tags' ? a.tags || [] : f === 'place' ? [a.source] : f === 'note' ? [a.note] : f === 'moms' ? (a.moments || []).map(m => m && m.cap) : [a.synopsis];
+const keys = new WeakMap();
+export function searchKey(a) {
+  const c = keys.get(a); if (c && c.up === a.up) return c.k;
+  const k = { years: yearsOf(a) };
+  for (const [f] of FIELDS) k[f] = fold(textOf(a, f).filter(Boolean).join('\n'));
+  keys.set(a, { up: a.up, k }); return k;
+}
+const yr = s => /^\d{4}/.test(String(s || '')) ? Number(String(s).slice(0, 4)) : null;
+// The years a show counts for. aired: the year of its first-aired date (else `year`). Watched, from..to: Started's year
+// through Finished's year. With no Finished date, a dropped show ends in the year it was started (there is no Dropped
+// date), and a show still being watched runs on through the current year. Finished with no Started: its Finished year only.
+export function yearsOf(a) {
+  const s = isYmd(a.started) ? yr(a.started) : null, f = isYmd(a.finished) ? yr(a.finished) : null;
+  let from = s ?? f, to = f ?? (s == null ? null : a.dropped ? s : Infinity);
+  if (from != null && to < from) [from, to] = [to, from];
+  return { aired: yr(a.aired) ?? (Number.isFinite(a.year) ? a.year : null), from, to };
+}
+export const isYearWord = w => /^(19\d\d|20\d\d|2100)$/.test(w);
+const yearHit = (k, y, thisYear) => k.years.aired === y ? 'aired' : k.years.from != null && k.years.from <= y && y <= (k.years.to === Infinity ? Math.max(thisYear, k.years.from) : k.years.to) ? 'watched' : '';
+export const queryWords = q => fold(q).split(/\s+/).filter(Boolean);
+// The shows that match every word of q, best first (a stable sort: ties keep the list's order). A word matches a show
+// when it is in any of its texts; a four-digit year (1900-2100) also matches by the year rule above. Returns
+// [{a, score, hit}]; hit says where the first word the title doesn't hold was found: {label, field, word}, or
+// {label: 'aired in 2026' | 'watched in 2026'} for a year; null when the title accounts for every word.
+export function search(list, q, today = ymd()) {
+  const words = queryWords(q); if (!words.length) return list.map(a => ({ a, score: 0, hit: null }));
+  const thisYear = Number(String(today).slice(0, 4)), out = [];
+  for (const a of list) {
+    const k = searchKey(a); let score = 0, hit = null, ok = true;
+    for (const w of words) {
+      let best = 0, how = null;
+      for (const [f, wt, label] of FIELDS) {
+        const t = k[f]; if (!t.includes(w)) continue;
+        const v = f === 'titles' && (t.startsWith(w) || t.includes('\n' + w) || t.includes(' ' + w)) ? wt + 1 : wt;
+        if (v > best) { best = v; how = { label, field: f, word: w }; }
+      }
+      if (isYearWord(w)) { const y = Number(w), h = yearHit(k, y, thisYear); if (h && best < 3) { best = 3; how = { label: `${h === 'aired' ? 'aired' : 'watched'} in ${y}` }; } }
+      if (!best) { ok = false; break; }
+      score += best; if (!hit && how.field !== 'titles') hit = how;
+    }
+    if (ok) out.push({ a, score, hit });
+  }
+  return out.sort((x, y) => y.score - x.score);
+}
+export const matches = (a, q) => search([a], q).length > 0;
+// A short piece of the field's own text around the word, for the card's "in your note: …" line; '' for a year hit
+export function snippet(a, hit, max = 44) {
+  if (!hit || !hit.field) return '';
+  for (const t of textOf(a, hit.field).filter(Boolean).map(String)) {
+    const chars = [...t], starts = []; let f = '';
+    for (const ch of chars) { starts.push(f.length); f += fold(ch); }
+    const at = f.indexOf(hit.word); if (at < 0) continue;
+    let i = 0; while (i + 1 < chars.length && starts[i + 1] <= at) i++;
+    let from = i > 20 ? i - 20 : 0; while (from > 0 && from < i && chars[from - 1] !== ' ') from++;   // start on a word
+    const s = chars.slice(from, from + max).join('').replace(/\s+/g, ' ').trim();
+    return (from > 0 ? '…' : '') + s + (from + max < chars.length ? '…' : '');
+  }
+  return '';
+}
 // the chips: All, the four statuses, then one per place, most used first
 export function chipCounts(list) {
   const c = { all: list.length, watching: 0, finished: 0, towatch: 0, dropped: 0, moments: 0 }, places = new Map();
