@@ -1774,6 +1774,7 @@ body.picking #shelfBody .cg-t.picked{outline:3px solid var(--sea);outline-offset
 .an-date .dl{flex:0 0 4.6rem;font:600 .82rem var(--ui);color:var(--muted)}
 .an-date input{flex:1;min-width:0;min-height:44px;border-radius:12px;border:1.5px solid var(--rule);background:var(--paper);color:var(--ink);padding:.5rem .7rem;font:1rem var(--body)}
 .an-date .tb{flex:none;min-height:44px;border:0;border-radius:999px;padding:0 .95rem;background:var(--paper);box-shadow:inset 0 0 0 1.5px var(--rule);font:600 .82rem var(--ui)}
+@media (max-width:480px){.an-date{flex-wrap:wrap;row-gap:.3rem}.an-date .dl{flex:1 0 100%}.an-date+.an-date{margin-top:.5rem}}   /* phones: the label above, so the date, Today and × fit (a date input won't shrink below its text) */
 .an-sw{display:flex;align-items:center;justify-content:space-between;gap:1rem;min-height:44px}
 .an-sw .lb{font:600 .82rem var(--ui);color:var(--muted)}
 .an-sw .sub{font:500 .78rem var(--ui);color:var(--muted);display:block;margin-top:.1rem}
