@@ -14,7 +14,7 @@ const {page,ok,must,vis,text,until}=t;
 const outDir=join(dirname(fileURLToPath(import.meta.url)),'out','export-pick');mkdirSync(outDir,{recursive:true});
 const md=title=>`# ${title}\n\n`+'Plain words for a plain chapter of a plain novel. '.repeat(12);
 const P='Love Unseen · ';
-const home=async()=>{if(!(await vis('#shelf'))){await page.click('#bHome');await page.waitForSelector('#shelf:not(.hidden)');}};
+const home=async()=>{if(await vis('#notebook')){await page.click('#nbBack');await page.waitForSelector('#shelf:not(.hidden)');}if(!(await vis('#shelf'))){await page.click('#bHome');await page.waitForSelector('#shelf:not(.hidden)');}};
 const shelve=async id=>{await page.$eval('#barTitle',e=>e.click());await page.waitForSelector('#detM:not(.hidden)');await page.select('#dShelf',id);await page.click('#dSave');await until(()=>document.querySelector('#detM').classList.contains('hidden'));};
 // add a book, give it n highlights and a shelf
 const add=async(title,shelf,n=1)=>{
@@ -26,7 +26,7 @@ const scheme=s=>page.emulateMediaFeatures([{name:'prefers-color-scheme',value:s}
 const setPrefs=o=>page.evaluate(o=>{const p=JSON.parse(localStorage.getItem('upwind:prefs')||'{}');Object.assign(p,o);localStorage.setItem('upwind:prefs',JSON.stringify(p));},o);
 const settle=()=>page.evaluate(()=>document.fonts.ready.then(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))));
 const view=(w,h=844)=>page.setViewport({width:w,height:h,deviceScaleFactor:2});
-const reload=async()=>{await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('#shelf:not(.hidden),#reader:not(.hidden)');await home();await settle();};
+const reload=async()=>{await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('#shelf:not(.hidden),#reader:not(.hidden),#notebook:not(.hidden)');await home();await settle();};
 const idOf=title=>page.$eval(`.cover[aria-label^="${title}"]`,c=>c.dataset.open);
 const sum=()=>text('#expSum');
 const prev=()=>text('#expPrev');

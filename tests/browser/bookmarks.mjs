@@ -19,7 +19,7 @@ const settle=()=>page.evaluate(()=>document.fonts.ready.then(()=>new Promise(r=>
 const setPrefs=o=>page.evaluate(o=>{const p=JSON.parse(localStorage.getItem('upwind:prefs')||'{}');Object.assign(p,o);localStorage.setItem('upwind:prefs',JSON.stringify(p));},o);
 const toast=()=>text('#toast');
 const toastOn=()=>page.$eval('#toast',e=>e.classList.contains('on')).catch(()=>false);
-const home=async()=>{if(!(await vis('#shelf'))){await page.click('#bHome');await page.waitForSelector('#shelf:not(.hidden)');}};
+const home=async()=>{if(await vis('#notebook')){await page.click('#nbBack');await page.waitForSelector('#shelf:not(.hidden)');}if(!(await vis('#shelf'))){await page.click('#bHome');await page.waitForSelector('#shelf:not(.hidden)');}};
 const getRaw=key=>page.evaluate(key=>new Promise((res,rej)=>{const r=indexedDB.open('upwind',1);r.onerror=()=>rej(r.error);
   r.onsuccess=()=>{const g=r.result.transaction('kv').objectStore('kv').get(key);g.onsuccess=()=>{r.result.close();res(g.result);};g.onerror=()=>rej(g.error);};}),key);
 const keys=()=>page.evaluate(()=>new Promise((res,rej)=>{const r=indexedDB.open('upwind',1);r.onerror=()=>rej(r.error);
@@ -135,7 +135,7 @@ await t.run(async()=>{
   await t.closeDrawer();
 
   /* ---------- a reload ---------- */
-  await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('#shelf:not(.hidden),#reader:not(.hidden)');
+  await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('#shelf:not(.hidden),#reader:not(.hidden),#notebook:not(.hidden)');
   if(!(await vis('#reader'))){await page.click('.cover[aria-label^="Atlas of Winds"]');}
   await t.reader();await frames();
   await openToc();
@@ -185,7 +185,7 @@ await t.run(async()=>{
 
   /* ---------- the selection toolbar's bookmark button, and the ribbons in the text (touch, as on a phone) ---------- */
   const phone=async w=>{await page.setViewport({width:w,height:844,deviceScaleFactor:2,hasTouch:true,isMobile:true});await page.reload({waitUntil:'networkidle0'});
-    await page.waitForSelector('#shelf:not(.hidden),#reader:not(.hidden)');if(!(await vis('#reader'))) await page.click('.cover[aria-label^="Atlas of Winds"]');await t.reader();await settle();await frames();};
+    await page.waitForSelector('#shelf:not(.hidden),#reader:not(.hidden),#notebook:not(.hidden)');if(!(await vis('#reader'))) await page.click('.cover[aria-label^="Atlas of Winds"]');await t.reader();await settle();await frames();};
   const marked=()=>page.$$eval('#col .hp.bmk',es=>es.map(e=>e.dataset.pid));
   // each ribbon (the paragraph's ::after) against the paragraph's text: its left edge is right of every line, its right edge on screen
   const ribbonGeo=()=>page.evaluate(()=>[...document.querySelectorAll('#col .hp.bmk')].map(e=>{
@@ -283,7 +283,7 @@ await t.run(async()=>{
   const W12=(s,p)=>para(s,p).split(' ').slice(0,12).join(' ')+'…',W20=(s,p)=>para(s,p).split(' ').slice(0,20).join(' ')+'…';
   const hlAt=async(s,p,c)=>{await selectPara(s,p);await page.click(`#tool [data-c="${c}"]`);await sleep(200);await page.evaluate(()=>getSelection().removeAllRanges());};
   await view(390);await scheme('light');await setPrefs({look:'leather',theme:'light'});
-  await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('#shelf:not(.hidden),#reader:not(.hidden)');
+  await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('#shelf:not(.hidden),#reader:not(.hidden),#notebook:not(.hidden)');
   if(!(await vis('#reader'))) await page.click('.cover[aria-label^="Atlas of Winds"]');
   await t.reader();await settle();await frames();
   await hlAt(1,2,'sky');await hlAt(3,2,'sun');
@@ -372,7 +372,7 @@ await t.run(async()=>{
   const looks=['classic','leather','ukiyoe','scroll','lotus','river'];
   for(const look of looks) for(const night of [false,true]){
     await scheme(night?'dark':'light');await setPrefs({look,theme:night?'dark':'light'});
-    await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('#shelf:not(.hidden),#reader:not(.hidden)');
+    await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('#shelf:not(.hidden),#reader:not(.hidden),#notebook:not(.hidden)');
     if(!(await vis('#reader'))) await page.click('.cover[aria-label^="Atlas of Winds"]');
     await t.reader();await settle();await frames();
     const label=`${look} ${night?'night':'day'}`;

@@ -35,7 +35,7 @@ await t.run(async()=>{
   const bm=[at(1),after,lost].map((pid,i)=>({id:'bt'+i,pid,at:1000+i}));
   await put('state:'+BOOK,`v.bm=${JSON.stringify(bm)}`);await put('meta:'+BOOK,'v.bm=3');
   const was=Object.fromEntries(bm.map(b=>[b.id,texts.find(x=>x[0]===b.pid)[1]]));
-  await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('#shelf:not(.hidden),#reader:not(.hidden)');
+  await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('#shelf:not(.hidden),#reader:not(.hidden),#notebook:not(.hidden)');
   if(await page.$('#shelf:not(.hidden)')){await page.click(`[data-open="${BOOK}"]`);await t.reader();}
   await page.click('#bHome');await page.waitForSelector('#shelf:not(.hidden)');
 
@@ -61,7 +61,7 @@ await t.run(async()=>{
   // a bookmark whose place is not in the book (left by an older build) is in no count: the shelf entry the Notebook back-fills agrees
   await page.click('#nbBack');await page.waitForSelector('#shelf:not(.hidden)');
   await put('state:'+BOOK,"v.bm=v.bm.concat([{id:'bx',pid:'gone9',at:5}])");await put('meta:'+BOOK,'delete v.bm');
-  await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('#shelf:not(.hidden),#reader:not(.hidden)');
+  await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('#shelf:not(.hidden),#reader:not(.hidden),#notebook:not(.hidden)');
   if(await page.$('#reader:not(.hidden)')){await page.click('#bHome');await page.waitForSelector('#shelf:not(.hidden)');}
   await page.click('#nbBtn');await page.waitForSelector('#nbList .bmcard',{timeout:5000});
   ok('a bookmark with no place is in no count: the back-filled shelf entry and the Notebook agree',(await kv('meta:'+BOOK)).bm===2&&(await text('#nbStats')).includes('2 bookmarks'));

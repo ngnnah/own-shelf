@@ -238,7 +238,7 @@ await t.run(async()=>{
   if(process.env.DBG) console.log('DBG0',await bid(),Object.keys(await X.evaluate(()=>JSON.parse(localStorage.getItem('__fs')||'{}'))).filter(k=>!k.includes('chunks')).join(' '));
   const OLD=oldRec(lp);await wr('marks',null);await wr('state',OLD);
   const L2=await cloudPage();t.page=L2;await L.close();
-  await L2.goto(t.base,{waitUntil:'networkidle0'});await L2.waitForSelector('#shelf:not(.hidden),#reader:not(.hidden)');
+  await L2.goto(t.base,{waitUntil:'networkidle0'});await L2.waitForSelector('#shelf:not(.hidden),#reader:not(.hidden),#notebook:not(.hidden)');
   if(await L2.$('#shelf:not(.hidden)')) await L2.evaluate(()=>document.querySelector('.cover[data-open]').click());
   await t.reader();await frames(L2);await sleep(1200);
   if(process.env.DBG) console.log('DBG',JSON.stringify(await X.evaluate(()=>Object.fromEntries(Object.entries(JSON.parse(localStorage.getItem('__fs')||'{}')).filter(([k])=>!k.includes('chunks'))))),await ribbons(L2),await marks(L2),JSON.stringify(await L2.evaluate(()=>window.__writes)),lp.join());
@@ -261,12 +261,12 @@ await t.run(async()=>{
   // review s2 and the null tombstone: a device offline with the older record cached removes an older-only mark and adds one; another device folds the record, removes a mark and recolours a highlight meanwhile
   await wr('marks',null);await wr('state',OLD);
   const SB=await cloudPage();await SB.evaluateOnNewDocument(()=>{window.__startOffline=true;});
-  await SB.goto(t.base,{waitUntil:'networkidle0'});await SB.waitForSelector('#shelf:not(.hidden),#reader:not(.hidden)');
+  await SB.goto(t.base,{waitUntil:'networkidle0'});await SB.waitForSelector('#shelf:not(.hidden),#reader:not(.hidden),#notebook:not(.hidden)');
   t.page=SB;if(await SB.$('#shelf:not(.hidden)')) await SB.evaluate(()=>document.querySelector('.cover[data-open]').click());
   await t.reader();await frames(SB);await sleep(800);
   ok('offline, from its cache, the older record shows through the overlay',(await ribbons(SB))===2&&(await marks(SB))===2);
   const SN=await cloudPage();t.page=SN;
-  await SN.goto(t.base,{waitUntil:'networkidle0'});await SN.waitForSelector('#shelf:not(.hidden),#reader:not(.hidden)');
+  await SN.goto(t.base,{waitUntil:'networkidle0'});await SN.waitForSelector('#shelf:not(.hidden),#reader:not(.hidden),#notebook:not(.hidden)');
   if(await SN.$('#shelf:not(.hidden)')) await SN.evaluate(()=>document.querySelector('.cover[data-open]').click());
   await t.reader();await frames(SN);await sleep(1200);   // folds here
   await removeBm(SN);   // the first bookmark in reading order: bOld1
@@ -314,7 +314,7 @@ await t.run(async()=>{
 
   /* ---------------- review s4: the same text added again ---------------- */
   const C=await cloudPage();
-  await C.goto(t.base,{waitUntil:'networkidle0'});await C.waitForSelector('#shelf:not(.hidden),#reader:not(.hidden)');
+  await C.goto(t.base,{waitUntil:'networkidle0'});await C.waitForSelector('#shelf:not(.hidden),#reader:not(.hidden),#notebook:not(.hidden)');
   if(await C.$('#reader:not(.hidden)')){await C.click('#bHome');await C.waitForSelector('#shelf:not(.hidden)');}
   await C.evaluate(()=>window.__goOffline());
   // (a) C's shelf is stale (it holds the book from its cache, but pretend it doesn't: it is offline and adds the same text under a new id)
@@ -330,7 +330,7 @@ await t.run(async()=>{
   await C.close();
   // (b) the Trash: the book is removed with its highlights, then the same text is added again: it comes back, marks and all
   t.page=S;await S.bringToFront();
-  await S.goto(t.base,{waitUntil:'networkidle0'});await S.waitForSelector('#shelf:not(.hidden),#reader:not(.hidden)');
+  await S.goto(t.base,{waitUntil:'networkidle0'});await S.waitForSelector('#shelf:not(.hidden),#reader:not(.hidden),#notebook:not(.hidden)');
   if(await S.$('#reader:not(.hidden)')){await S.click('#bHome');await S.waitForSelector('#shelf:not(.hidden)');}
   const kept=(await srvMark()).hl.length;
   await S.evaluate(()=>document.querySelector('#bin').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true})));await S.waitForSelector('#binMenu:not(.hidden)');

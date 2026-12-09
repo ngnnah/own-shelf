@@ -187,4 +187,112 @@ await t.run(async()=>{
   ok('the second time its state is read once, for the list only',(await reads())-first===1);
   await page.$eval('#nbBack',e=>e.click());await page.waitForSelector('#shelf:not(.hidden)');
   await t.shot('shelf-top');
+
+  /* ---------- the Notebook's own address: ?view=notebook, tab=, filter=, inbook=, topic= ---------- */
+  const url=()=>{const u=new URL(page.url());return u.pathname.replace(/^.*\//,'')+u.search;};
+  const q=()=>new URL(page.url()).search;
+  const gone=async()=>{await page.waitForSelector('#notebook:not(.hidden)');};
+  const seedKv=list=>page.evaluate(list=>new Promise((res,rej)=>{const r=indexedDB.open('upwind',1);r.onerror=()=>rej(r.error);
+    r.onsuccess=()=>{const tx=r.result.transaction('kv','readwrite'),s=tx.objectStore('kv');for(const [k,v] of list) s.put(v,k);tx.oncomplete=()=>{r.result.close();res();};tx.onerror=()=>rej(tx.error);};}),list);
+  const qeId=await page.$eval('.cover[aria-label^="The Quiet Engine"]',e=>e.dataset.open);
+  const day=Date.now();
+  await seedKv([
+    ['word:w1',{id:'w1',term:'lighthouse',def:'A tower with a light.',pos:'noun',defSource:'',examples:[{text:'The lighthouse stood.',s:4,e:14,bookId:qeId,pid:'x',ws:4,we:14,title:'The Quiet Engine',at:1}],added:day-3}],
+    ['word:f1',{id:'f1',kind:'fact',text:'Ada wrote the first program.',bookId:qeId,title:'The Quiet Engine',added:day-2}],
+    ['entry:e1',{id:'e1',text:'Lesson one #sleep',date:'2026-12-01',added:day-5,up:day-5}],
+    ['entry:e2',{id:'e2',text:'Lesson two #work',date:'2026-12-02',added:day-4,up:day-4}]]);
+  const nb=async(extra='')=>{await page.goto(t.base+(extra||'?view=notebook'),{waitUntil:'networkidle0'});await gone();await sleep(300);};
+  const pressed=sel=>page.$$eval(sel+' [aria-pressed=true]',b=>b.map(x=>x.dataset.f??x.dataset.t));
+  const tabNow=()=>page.$eval('#nbTabs [aria-selected=true]',b=>b.dataset.tab);
+
+  // opening from the shelf pushes ?view=notebook; Back returns to the shelf in one step
+  await page.evaluate(()=>{const p=JSON.parse(localStorage.getItem('upwind:prefs')||'{}');p.nbTab='hl';localStorage.setItem('upwind:prefs',JSON.stringify(p));});
+  await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('#shelf:not(.hidden)');
+  await page.click('#nbBtn');await page.waitForSelector('#nbList .hcard');
+  ok('the Notebook button pushes ?view=notebook',q()==='?view=notebook'&&await page.evaluate(()=>history.state&&history.state.own)==='notebook');
+  await chip('note');await page.waitForFunction(()=>location.search.includes('filter=note'));
+  ok('a chip replaces the address: filter=note',q()==='?view=notebook&filter=note');
+  await chip('sky');
+  ok('a colour chip is its colour key',q()==='?view=notebook&filter=sky');
+  await page.select('#nbBook',qeId);
+  ok('the book filter is inbook=',q()==='?view=notebook&filter=sky&inbook='+qeId);
+  await chip('all');await page.select('#nbBook','');
+  ok('All and All books leave no param',q()==='?view=notebook');
+  await page.click('#nbTabWd');await page.waitForSelector('#wdChips [data-f]');
+  ok('the Words tab is tab=words (no filter while All)',q()==='?view=notebook&tab=words'&&(await tabNow())==='wd');
+  await page.click('#wdChips [data-f="facts"]');
+  ok('a Words chip is filter=',q()==='?view=notebook&tab=words&filter=facts');
+  await page.click('#wdChips [data-f="sort"]');
+  ok('To sort is filter=sort',q()==='?view=notebook&tab=words&filter=sort');
+  await page.click('#wdChips [data-f="words"]');
+  await page.select('#wdBook',qeId);
+  ok('the Words book filter is inbook=',q()==='?view=notebook&tab=words&filter=words&inbook='+qeId);
+  await page.click('#nbTabCp');await page.waitForSelector('#cpChips [data-t]');
+  ok('Commonplace is tab=commonplace; the other tab\'s filters stay out of it',q()==='?view=notebook&tab=commonplace');
+  await page.click('#cpChips [data-t]:not([data-t=""])');
+  const topic=await page.$eval('#cpChips [aria-pressed=true]',b=>b.dataset.t);
+  ok('a topic chip is topic=',q()==='?view=notebook&tab=commonplace&topic='+encodeURIComponent(topic)&&!!topic);
+  await page.click('#cpChips [data-t=""]');
+  ok('Commonplace All leaves no topic',q()==='?view=notebook&tab=commonplace');
+  await page.click('#nbTabHl');await page.waitForSelector('#nbPanelHl:not(.hidden)');
+  ok('back on Highlights, the tab param goes',q()==='?view=notebook');
+  await page.goBack();await page.waitForSelector('#shelf:not(.hidden)');
+  ok('Back from the Notebook is one step, to the shelf',url()===''||q()==='');
+
+  // a pasted link and a reload, each tab and filter
+  const cases=[
+    ['?view=notebook&filter=note',async()=>(await tabNow())==='hl'&&(await pressed('#nbChips')).join()==='note'&&await cards()===1],
+    ['?view=notebook&filter=sky&inbook='+qeId,async()=>(await pressed('#nbChips')).join()==='sky'&&await page.$eval('#nbBook',e=>e.value)===qeId&&await cards()===2],
+    ['?view=notebook&filter=bm',async()=>(await pressed('#nbChips')).join()==='bm'],
+    ['?view=notebook&tab=words&filter=facts',async()=>(await tabNow())==='wd'&&(await pressed('#wdChips')).join()==='facts'&&await page.$$eval('#wdList .fcard',e=>e.length)===1],
+    ['?view=notebook&tab=words&filter=words&inbook='+qeId,async()=>(await pressed('#wdChips')).join()==='words'&&await page.$eval('#wdBook',e=>e.value)===qeId],
+    ['?view=notebook&tab=words&filter=sort',async()=>(await pressed('#wdChips')).join()==='sort'],
+    ['?view=notebook&tab=commonplace&topic=sleep',async()=>(await tabNow())==='cp'&&(await pressed('#cpChips')).join()==='sleep'&&await page.$$eval('#cpList .cp-card',e=>e.length)===1]];
+  for(const [extra,check] of cases){
+    await nb(extra);
+    ok('a link opens '+extra,await check()&&q()===extra);
+    await page.reload({waitUntil:'networkidle0'});await gone();await sleep(300);
+    ok('a reload keeps '+extra,await check()&&q()===extra);
+  }
+  await nb('');
+  ok('plain ?view=notebook shows everything on Highlights',(await tabNow())==='hl'&&(await pressed('#nbChips')).join()==='all'&&await cards()===3+nbBm);
+
+  // Back from a link: the shelf; Back from a book: the Notebook with its tab, filters and scroll
+  await nb('?view=notebook&filter=sky');
+  await page.click('#nbList .hcard');await t.reader();
+  ok('a book opened from the Notebook is ?book=',q().startsWith('?book='));
+  await page.goBack();await gone();await page.waitForSelector('#nbList .hcard');
+  ok('Back from a book returns to the Notebook with its filter',q()==='?view=notebook&filter=sky'&&(await pressed('#nbChips')).join()==='sky'&&await cards()===2);
+  await page.click('#nbTabWd');await page.click('#wdChips [data-f="words"]');await sleep(300);
+  await page.evaluate(()=>document.querySelector('#wdList .w-ex')?.click());await sleep(500);
+  ok('a word\'s example opens its book',q().startsWith('?book='));
+  {
+    await page.goBack();await gone();await sleep(400);
+    ok('Back from a book opened on Words returns to that tab and chip',q()==='?view=notebook&tab=words&filter=words'&&(await pressed('#wdChips')).join()==='words');
+  }
+
+  // an unknown value falls back to the default, quietly
+  const errs=[];page.on('pageerror',e=>errs.push(e.message));
+  for(const [extra,tab,chipSel,want] of [
+    ['?view=notebook&tab=nope&filter=bogus','hl','#nbChips','all'],
+    ['?view=notebook&filter=words','hl','#nbChips','all'],
+    ['?view=notebook&tab=words&filter=sky','wd','#wdChips','all'],
+    ['?view=notebook&tab=commonplace&topic=nothing-here','cp','#cpChips','']]){
+    await nb(extra);
+    ok('an unknown value in '+extra+' shows All',(await tabNow())===tab&&(await pressed(chipSel)).join()===want&&await page.$eval('#nbBook',e=>e.value)==='');
+    ok('...and the address is tidied',q()===(tab==='hl'?'?view=notebook':'?view=notebook&tab='+(tab==='wd'?'words':'commonplace')));
+  }
+  await nb('?view=notebook&inbook=nosuchbook');
+  ok('an unknown book shows All books and drops the param',await page.$eval('#nbBook',e=>e.value)===''&&q()==='?view=notebook'&&await cards()===3+nbBm);
+  ok('none of it raised an error',errs.length===0);
+
+  // the other routes still behave
+  await page.click('#nbBack');await page.waitForSelector('#shelf:not(.hidden)');
+  ok('Shelf on a pasted Notebook link goes to the shelf',q()==='');
+  await page.click('#nbBtn');await page.waitForSelector('#nbList .hcard');await page.click('#nbTabWd');await page.waitForSelector('#nbPanelWd:not(.hidden)');
+  await page.click('#wdStudy').catch(()=>{});await sleep(400);
+  ok('Study from the Words tab still opens',await vis('#study')||!(await vis('#wdStudy')));
+  await page.click('#syBack').catch(()=>{});await page.waitForSelector('#shelf:not(.hidden)');
+  await page.goto(t.base+'?shelf=none',{waitUntil:'networkidle0'});await page.waitForSelector('#shelf:not(.hidden),.cover',{timeout:8000}).catch(()=>{});
+  ok('?shelf= still reaches the shelf',await vis('#shelf')&&!(await vis('#notebook')));
 });

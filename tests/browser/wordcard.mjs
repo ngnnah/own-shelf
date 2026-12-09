@@ -237,7 +237,7 @@ await t.run(async()=>{
     {id:CR,term:'crossing',def:'A journey across water.',pos:'noun',defSource:'',examples:[{text:P3,s:cs,e:cs+8,bookId,pid:b3.id,ws:cs,we:cs+8,title:'Card Notes',at:3}],
       syn:['passage'],pics:[OLDPIC],tried:{wiki:'crossing',muse:'crossing',wikt:'crossing'},added:3},
     {id:OF,kind:'fact',text:'Salt keeps.',blank:null,note:'',bookId:'old',hlId:'h1',pid:'p1',ws:0,we:11,title:'Old Notes',section:'',pics:[OLDPIC],tried:{wiki:'salt'},added:4}]);
-  await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('#shelf:not(.hidden),#reader:not(.hidden)');
+  await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('#shelf:not(.hidden),#reader:not(.hidden),#notebook:not(.hidden)');
   await openWordsTab();await chip('Words');
   await page.$eval(cardOf(LH),e=>e.scrollIntoView({block:'center'}));
   ok('an older card, once on screen, is filled',await until(id=>!document.querySelector(`#wdList .wcard[data-id="${id}"] [data-x="dex"]`).classList.contains('hidden'),LH));
@@ -248,7 +248,7 @@ await t.run(async()=>{
   await chip('Facts');
   ok('…nor a fact card saved with one',(await shown(cardOf(OF))).imgs===0);
   ok('shown, they aren’t rewritten: the pictures stay stored until each is next saved',(await idb('word:'+CR)).pics.length===1&&(await idb('word:'+OF)).pics.length===1);
-  await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('#shelf:not(.hidden),#reader:not(.hidden)');
+  await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('#shelf:not(.hidden),#reader:not(.hidden),#notebook:not(.hidden)');
   await openWordsTab();await chip('Words');await page.$eval(cardOf(LH),e=>e.scrollIntoView({block:'center'}));await sleep(800);
   ok('shown again after a reload: not looked up again',['syn','ant','wikt'].every(s=>count(s+':lighthouse')===1));
   // the word card: no picture; saved, the word loses its picture and keeps the rest
@@ -283,7 +283,7 @@ await t.run(async()=>{
   // three lines on screen (Chrome renders an editable plain-text field pre-wrap; the stored text is already collapsed)
   const lines=sel=>page.$eval(sel,e=>({text:e.innerText,lines:Math.round(e.getBoundingClientRect().height/parseFloat(getComputedStyle(e).lineHeight))}));
   ok('the meaning keeps its line breaks in the Words tab',same(await lines(cardOf(BAR)+' .w-def'),{text:MEANING,lines:3}));
-  await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('#shelf:not(.hidden),#reader:not(.hidden)');
+  await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('#shelf:not(.hidden),#reader:not(.hidden),#notebook:not(.hidden)');
   await openWordsTab();await chip('Words');
   ok('…and after a reload',same(await lines(cardOf(BAR)+' .w-def'),{text:MEANING,lines:3}));
   ok('no horizontal scroll at phone width',await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth));
