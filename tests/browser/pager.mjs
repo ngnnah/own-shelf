@@ -37,6 +37,7 @@ const stateOf=(p,id)=>p.evaluate(id=>new Promise((res,rej)=>{const r=indexedDB.o
 const shots=process.env.SHOTS_DIR;
 const shot=async(label)=>{await t.shot(label);if(shots) await page.screenshot({path:join(shots,`manga-paged-${label.replace(/^(.*)-(\d+)-(light|dark)$/,'$1-$2-$3')}.png`)});};
 const openBook=async title=>{await page.click(`.cover[aria-label^="${title}"]`);await t.reader();await sleep(300);};
+const pmIs=async x=>(await text('#pmNum')).split(' · ').pop()===x; // the number's page part: the chapter's number may lead it
 const where=()=>text('#barTitle small'); // "3 / 4", or "2 pages" on an end page
 const at=async s=>until(s=>document.querySelector('#barTitle small').textContent===s,s);
 // a finger drag across the page by dx, 10 steps, so the strip's snap sees a real swipe
@@ -80,7 +81,7 @@ await t.run(async()=>{
   // ---- the mini bar: Shelf, the page number and the view switch, while the full bar is hidden
   const miniOn=()=>page.evaluate(()=>{const m=document.querySelector('#pgMini');if(!m) return false;const b=m.getBoundingClientRect();return getComputedStyle(m).display!=='none'&&b.width>0;});
   const tapEl=async sel=>{const b=await page.$eval(sel,e=>{const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};});await page.touchscreen.tap(Math.round(b.x),Math.round(b.y));await sleep(250);};
-  ok('the mini bar shows while the full bar is hidden: Shelf, "1 / 4" and the view switch, two labelled buttons',(await miniOn())&&(await text('#pmNum'))==='1 / 4'&&await page.$eval('#pgMini',m=>{const bs=[...m.querySelectorAll('button')];return bs.length===2&&bs.every(b=>b.getAttribute('aria-label')&&b.tabIndex>=0);}));
+  ok('the mini bar shows while the full bar is hidden: Shelf, "Ch 2 · 1 / 4", the pen and the view switch, three labelled buttons',(await miniOn())&&(await text('#pmNum'))==='Ch 2 · 1 / 4'&&await page.$eval('#pgMini',m=>{const bs=[...m.querySelectorAll('button')];return bs.length===3&&bs.every(b=>b.getAttribute('aria-label')&&b.tabIndex>=0);}));
   ok('it sits top right, a small pill',await page.$eval('#pgMini',m=>{const b=m.getBoundingClientRect();return b.top>=0&&Math.abs(b.right-(innerWidth-8))<2&&b.height<44;}));
   await shot('minibar-414-light');
   await tapEl('#pmNum');
@@ -94,7 +95,7 @@ await t.run(async()=>{
   // ---- right to left: swipe right and a tap on the left third turn forward
   await swipe(250);
   ok('right to left: a swipe right goes to the next page',await at('2 / 4'));
-  ok('the mini bar\'s number follows the turn',(await text('#pmNum'))==='2 / 4');
+  ok('the mini bar\'s number follows the turn',(await pmIs('2 / 4')));
   {const b=await page.$eval('#pgMini',m=>{const r=m.getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)};});
    await page.touchscreen.touchStart(b.x,b.y);for(let i=1;i<=10;i++){await page.touchscreen.touchMove(b.x-25*i,b.y);await sleep(8);}await page.touchscreen.touchEnd();}
   ok('a swipe that starts on the mini bar still turns the page (back to 1 / 4)',await at('1 / 4'));
@@ -148,7 +149,7 @@ await t.run(async()=>{
   await swipe(250);await at('4 / 4');
   ok('the last page counts as finished and progress is full',await saved('c2',s=>s.finished===true&&s.maxP===1&&s.pg===3));
   ok('chapter 2 has a chapter after it: no end page in its strip, the next chapter\'s slide follows its last page',await page.$eval('#pager',p=>!p.querySelector('.endp')&&p.querySelectorAll('.pgs').length===6&&[...p.querySelectorAll('.pgs')].pop().dataset.side==='next'));
-  ok('on its last page the bar reads "4 / 4" and the mini bar "4 / 4"',(await where())==='4 / 4'&&(await text('#pmNum'))==='4 / 4');
+  ok('on its last page the bar reads "4 / 4" and the mini bar "4 / 4"',(await where())==='4 / 4'&&(await pmIs('4 / 4')));
   await shot('last-page-414-light');
   await swipe(250);
   ok('one swipe past the last page opens the next chapter at its first page, with no end page between',(await until(()=>/Three/.test(document.querySelector('.hero h1').textContent)))&&await at('1 / 2'));
@@ -156,7 +157,7 @@ await t.run(async()=>{
   await shot('next-chapter-414-light');
   ok('chapter 3 is the last of the series: its strip keeps an end page, and no slide after it',await page.$eval('#pager',p=>!!p.querySelector('.endp')&&!p.querySelector('.side[data-side="next"]')));
   await tapAt(.12);await tapAt(.12);
-  ok('chapter 3: past its last page comes the end page ("2 pages", mini bar "2 / 2")',(await until(()=>document.querySelector('#barTitle small').textContent==='2 pages'))&&await vis('#pager .endp')&&(await text('#pmNum'))==='2 / 2');
+  ok('chapter 3: past its last page comes the end page ("2 pages", mini bar "2 / 2")',(await until(()=>document.querySelector('#barTitle small').textContent==='2 pages'))&&await vis('#pager .endp')&&(await pmIs('2 / 2')));
   ok('the end page has the series line ("3 of 3"), a link back to chapter 2, none forward, and Back to shelf',await page.$eval('#pager .endp',e=>/3 of 3/.test(e.textContent)&&!!e.querySelector('a.prev')&&!e.querySelector('a.next')&&!!e.querySelector('#pgShelf')));
   await shot('end-page-414-light');
   await tapAt(.88);await tapAt(.88);await at('1 / 2');await sleep(800); // back to chapter 3, page 1
@@ -188,7 +189,7 @@ await t.run(async()=>{
 
   // ---- the mini bar's view switch: to Scroll, keeping the page (page 4 here, bars shown after the switch back)
   await tapAt(.5);
-  ok('on page 4 with the bars hidden: the mini bar shows "4 / 4"',(await miniOn())&&(await text('#pmNum'))==='4 / 4');
+  ok('on page 4 with the bars hidden: the mini bar shows "4 / 4"',(await miniOn())&&(await pmIs('4 / 4')));
   await tapEl('#pmMode');
   ok('the mini bar\'s view switch goes to the Scroll view, and the mini bar is gone',(await until(()=>!!document.querySelector('#col.paged img[src]')))&&await vis('#reader')&&!(await vis('#pager'))&&!(await miniOn()));
   ok('…and the page is kept (page 4)',await saved('c2',s=>s.pg===3));
@@ -257,7 +258,7 @@ await t.run(async()=>{
   const marks=()=>page.$$eval('#pmSlide .pm-ticks span',a=>a.map(e=>e.textContent));
   ok('4 pages: the marks are just 1 and 4',JSON.stringify(await marks())==='["1","4"]');
   await drag(0);
-  ok('a drag to the left end turns to page 4, the last page (not the end page)',(await at('4 / 4'))&&(await text('#pmNum'))==='4 / 4');
+  ok('a drag to the left end turns to page 4, the last page (not the end page)',(await at('4 / 4'))&&(await pmIs('4 / 4')));
   await drag(1);
   ok('a drag to the right end turns back to page 1',await at('1 / 4'));
   ok('the slider stays a moment after the finger lifts',await slid());

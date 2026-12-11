@@ -490,10 +490,12 @@ body.pgon #bar{transition:transform .22s ease,visibility 0s}
 body.pgon:not(.pgbars) #bar{transform:translateY(-100%);visibility:hidden;transition:transform .22s ease,visibility 0s .22s;border-bottom-color:transparent}
 /* the mini bar: while the full bar is hidden in page view, a small pill top right with Shelf, the page number and the view switch */
 #pgMini{direction:ltr;position:fixed;z-index:25;top:calc(env(safe-area-inset-top,0px) + 6px);right:calc(env(safe-area-inset-right,0px) + 8px);display:flex;align-items:center;gap:.1rem;padding:.1rem .25rem;border-radius:999px;background:color-mix(in srgb,var(--paper) 78%,transparent);color:var(--ink);border:1px solid var(--rule);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);font:600 .78rem var(--display);font-variant-numeric:tabular-nums;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
-#pgMini button{border:0;background:transparent;color:inherit;width:32px;height:32px;padding:0;border-radius:50%;display:inline-flex;align-items:center;justify-content:center}
+#pgMini button{position:relative;border:0;background:transparent;color:inherit;width:44px;height:32px;padding:0;border-radius:16px;display:inline-flex;align-items:center;justify-content:center}
 #pgMini button svg{width:17px;height:17px}
+#pgMini button::after,#pgMini #pmNum::after{content:"";position:absolute;left:0;right:0;top:-6px;bottom:-6px} /* a 44 px target on a 32 px pill */
+#pgMini #pmPen:disabled{opacity:.35}
 #pgMini button:focus-visible{outline:2px solid var(--sea);outline-offset:1px}
-#pgMini #pmNum{padding:0 .3rem;white-space:nowrap;cursor:pointer;border-radius:999px}
+#pgMini #pmNum{position:relative;display:inline-flex;align-items:center;justify-content:center;min-width:44px;height:32px;box-sizing:border-box;padding:0 .3rem;white-space:nowrap;cursor:pointer;border-radius:999px}
 #pgMini #pmNum:focus-visible{outline:2px solid var(--sea);outline-offset:1px}
 /* the page slider under the mini bar */
 #pmSlide{position:fixed;z-index:25;top:calc(env(safe-area-inset-top,0px) + 48px);left:calc(env(safe-area-inset-left,0px) + 12px);right:calc(env(safe-area-inset-right,0px) + 12px);padding:.2rem .9rem;border-radius:999px;background:var(--paper);border:1px solid var(--rule);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
@@ -514,7 +516,7 @@ body.pgon:not(.pgbars) #bar{transform:translateY(-100%);visibility:hidden;transi
 .pm-ticks span{position:absolute;top:50%;transform:translate(-50%,-50%);padding:1px 3px;border-radius:4px;background:var(--paper);white-space:nowrap}
 body.pgbars #pgMini{display:none}
 #pager .pgs.bmk::after{top:calc(env(safe-area-inset-top,0px) + 46px)} /* the ribbon sits under the mini bar */
-@media (max-height:500px){#pmSlide{top:calc(env(safe-area-inset-top,0px) + 36px);padding:0 .8rem}#pmSlide input{height:28px}#pgMini{top:calc(env(safe-area-inset-top,0px) + 3px);right:calc(env(safe-area-inset-right,0px) + 4px);padding:0 .15rem;font-size:.7rem}#pgMini button{width:26px;height:26px}#pgMini button svg{width:14px;height:14px}#pager .pgs.bmk::after{top:calc(env(safe-area-inset-top,0px) + 34px)}#pager #pgCorner .pgrib{top:34px}#pager .pghl{top:calc(env(safe-area-inset-top,0px) + 31px)}}
+@media (max-height:500px){#pmSlide{top:calc(env(safe-area-inset-top,0px) + 36px);padding:0 .8rem}#pmSlide input{height:28px}#pgMini{top:calc(env(safe-area-inset-top,0px) + 3px);right:calc(env(safe-area-inset-right,0px) + 4px);padding:0 .15rem;font-size:.7rem}#pgMini button,#pgMini #pmNum{height:26px}#pgMini button{width:44px}#pgMini button svg{width:14px;height:14px}#pager .pgs.bmk::after{top:calc(env(safe-area-inset-top,0px) + 34px)}#pager #pgCorner .pgrib{top:34px}#pager .pghl{top:calc(env(safe-area-inset-top,0px) + 31px)}}
 /* a picture highlight in the drawer and the Notebook: a small square of the picture beside its caption or alt text */
 .hpic{display:flex;align-items:center;gap:.75rem}
 .hpic img{flex:none;width:64px;height:64px;object-fit:cover;border-radius:10px;background:var(--sheet)}

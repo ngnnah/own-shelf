@@ -1573,6 +1573,7 @@ function pgBmSync(){
   b.classList.toggle('hidden',!PGON);if(!PGON||!DOC) return;
   const n=DOC.blocks.length,pid=PGI<n?pgPid(PGI):null,on=!!pid&&bmList().some(x=>x.pid===pid),h=pid&&picHl(pid);
   b.disabled=!pid;b.dataset.bm=on;b.dataset.hl=h?h.color:'';
+  const pp=$('#pmPen');if(pp){pp.disabled=!pid;pp.dataset.hl=h?h.color:'';pp.style.background=h?`var(--${h.color}S)`:'';const pt='Highlight this page'+(h?(h.note?' (highlighted, with a note)':' (highlighted)'):'');pp.title=pt;pp.setAttribute('aria-label',pt);} // tinted like the bar's ribbon
   const cz=$('#pgCorner');if(cz) cz.hidden=!pid; // the corner swipe works on a page, not the end page
   b.querySelector('path').setAttribute('fill',on?'currentColor':'none');
   b.style.background=h?`var(--${h.color}S)`:''; // a highlighted page tints the button with its colour
@@ -1775,6 +1776,7 @@ $('#scrim').onclick=closeDrawers;document.querySelectorAll('[data-close]').forEa
    Progress: the page's share of the chapter (maxP); the last page counts as finished. */
 const ICO_SHELF='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h4v16H4zM10 4h4v16h-4z"/><path d="M16.5 5.2l3.6-1 3.4 15.4-3.6 1z"/></svg>';
 const ICO_PAGE='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="1.5"/><path d="M3 9v6M21 9v6"/></svg>';
+const ICO_PEN='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M9 11l-5 5v3h3l5-5M14 6l4 4M12.5 7.5l5-5 4 4-5 5z"/></svg>'; // the pen of the bar's Highlights button
 const ICO_SCROLL='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><rect x="6" y="2" width="12" height="9" rx="1.5"/><rect x="6" y="13" width="12" height="9" rx="1.5"/></svg>';
 const ICO_RTL='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M20 12H5M10 6l-6 6 6 6"/></svg>';
 const ICO_LTR='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M4 12h15M14 6l6 6-6 6"/></svg>';
@@ -1824,7 +1826,7 @@ function pgSync(){ // after buildReader: the pager follows PGON
     +(sr&&sr.next?`<div class="pgs side" data-side="next"><span>${esc(seqTitle(sr.pre,sr.next.title))} ›</span></div>`:'');
   if($('#pgShelf')) $('#pgShelf').onclick=goShelf;
   // the mini bar. A fixed element doesn't hand its scroll to the strip, so a swipe that starts on it is read here and turns the page
-  pg.insertAdjacentHTML('beforeend',`<div id="pgMini" role="toolbar" aria-label="Reading controls"><button type="button" id="pmShelf" title="Back to your shelf" aria-label="Back to your shelf">${ICO_SHELF}</button><span id="pmNum" role="button" tabindex="0" title="Go to a page" aria-controls="pmSlide" aria-expanded="false"></span><button type="button" id="pmMode" aria-label="Scroll view: all pages in a column" title="Scroll view: all pages in a column">${ICO_SCROLL}</button></div>`);
+  pg.insertAdjacentHTML('beforeend',`<div id="pgMini" role="toolbar" aria-label="Reading controls"><button type="button" id="pmShelf" title="Back to your shelf" aria-label="Back to your shelf">${ICO_SHELF}</button><span id="pmNum" role="button" tabindex="0" title="Go to a page" aria-controls="pmSlide" aria-expanded="false"></span><button type="button" id="pmPen" title="Highlight this page" aria-label="Highlight this page">${ICO_PEN}</button><button type="button" id="pmMode" aria-label="Scroll view: all pages in a column" title="Scroll view: all pages in a column">${ICO_SCROLL}</button></div>`);
   pg.insertAdjacentHTML('beforeend',`<div id="pgCorner" aria-hidden="true"><i class="pgrib"></i></div>`);pgCornerSetup();
   pg.insertAdjacentHTML('beforeend',`<div id="pmSlide" hidden><div class="pm-track"><div class="pm-ticks" aria-hidden="true"></div><input type="range" min="1" max="${DOC.blocks.length}" step="1" aria-label="Page"></div></div>`);
   {let sx=0,sy=0;const m=$('#pgMini');
@@ -1833,6 +1835,9 @@ function pgSync(){ // after buildReader: the pager follows PGON
      if(Math.abs(dx)>40&&Math.abs(dx)>Math.abs(dy)*1.5&&!$('#pager').classList.contains('zoomed')){pgGo(PGI+(dx>0===pgRtl()?1:-1));}});}
   $('#pmShelf').onclick=()=>$('#bHome').click();
   $('#pmMode').onclick=()=>$('#bPgMode').click();
+  // the pen opens the box a double tap opens, for the page on screen; a second tap on it closes the box (as #bPgBm does). It is a button, so the pager's tap handler never sees it
+  $('#pmPen').addEventListener('mousedown',()=>{const pid=PGI<DOC.blocks.length?pgPid(PGI):null;pgHlWas=!tool.classList.contains('hidden')&&!!pid&&picPid===pid;});
+  $('#pmPen').onclick=()=>{if(pgHlWas){pgHlWas=false;return;}pgBox($('#pmPen').getBoundingClientRect());};
   $('#pmNum').onclick=()=>pgSlider();$('#pmNum').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();pgSlider();}};
   {const r=$('#pmSlide input');
    r.oninput=()=>{clearTimeout(pgSlT);pgSlFill(r);const i=+r.value-1;if(i!==PGI) pgGo(i);};
@@ -1955,7 +1960,7 @@ function pgSeen(user){ // the page shown counts: the place, the progress, the la
   const prog=N>1?p/(N-1):1;if(prog>(ST.maxP||0)+.004) ST.maxP=prog;
   if(p===N-1&&!ST.finished){ST.finished=true;ST.maxP=1;}
   const lbl=PGI>=N?`${N} pages`:`${PGI+1} / ${N}`;
-  $('#barTitle small').textContent=lbl;const pn=$('#pmNum');if(pn) pn.textContent=`${Math.min(PGI+1,N)} / ${N}`; // the end page reads as the last page (Nhat)
+  $('#barTitle small').textContent=lbl;const pn=$('#pmNum');if(pn){const c=chapNum(DOC.title);pn.textContent=(c?`Ch ${c.n} · `:'')+`${Math.min(PGI+1,N)} / ${N}`;} // a chapter's number leads when its title has one // the end page reads as the last page (Nhat)
   const sl=$('#pmSlide input');if(sl){sl.value=Math.min(PGI+1,N);pgSlFill(sl);} // the slider follows a swipe
   pgBmSync();
   if(picPid&&PGI<N&&picPid!==pgPid(PGI)) hideTool(); // the toolbar was for the page left behind
