@@ -378,7 +378,7 @@ await t.run(async()=>{
   ok('two moments: pictures are their own records, the show holds a small index',mk.length===2&&a.moments.length===2&&a.moments.every(m=>Object.keys(m).sort().join()==='at,cap,ep,id')&&m1.animeId===a.id&&m1.src.startsWith('data:image/jpeg')&&m1.src.length<1024*1024&&JSON.stringify(a).length<20000);
   const dim=await page.evaluate(src=>new Promise(r=>{const i=new Image();i.onload=()=>r([i.width,i.height]);i.src=src;}),m1.src);
   ok('each picture is shrunk to 1280 px wide at most',Math.max(...dim)===1280);
-  ok('the strip shows 16:9 thumbnails, newest last, with the tile after them',(await page.$$eval('#anStrip .mom',l=>l.every(m=>Math.abs(m.getBoundingClientRect().width/m.getBoundingClientRect().height-16/9)<.02)))&&(await text('#anMomN'))==='2 pictures');
+  ok('the Moments grid shows 4:3 tiles, oldest first, after the Add tile',(await page.$$eval('#anStrip .mom',l=>l.every(m=>Math.abs(m.getBoundingClientRect().width/m.getBoundingClientRect().height-4/3)<.02)))&&(await text('#anMomN'))==='2 pictures');
   await t.shot('strip');
   await page.click('#anStrip .an-mi');await page.waitForSelector('#anViewL .mv');
   ok('a moment opens full screen: show, "Moment 1 of 2"',(await text('#mvT')).includes('Lantern Tide')&&(await text('#mvT')).includes('Moment 1 of 2'));
@@ -412,7 +412,7 @@ await t.run(async()=>{
   await page.click('[data-vx]');await until(()=>!document.querySelector('#anViewL'));
   ok('closing the viewer returns to the sheet with both thumbnails',(await page.$$eval('#anStrip .an-mi',l=>l.length))===2);
   // remove, then restore from the Trash dialog
-  await page.click('#anStrip .an-mi:nth-child(2)');await page.waitForSelector('#anViewL .mv');
+  await page.click('#anStrip .an-mi:nth-child(3)');await page.waitForSelector('#anViewL .mv');
   await page.click('[data-vdel]');await until(()=>document.querySelector('#toast').textContent.includes('Moved to Trash'));
   await page.click('[data-vx]');
   await saveSheet();

@@ -251,7 +251,7 @@ async function renderWall(shown, body) {
   if (my !== renderWall.n || chip !== 'moments') return;
   const w = wallOf(shown);
   needThumbs(w.map(x => x.m.id));
-  body.innerHTML = w.length ? `<section class="an-sec"><h2>Moments <small>${w.length}, newest first</small></h2><div class="an-wall">${w.map(({ m, a }) => `<button class="an-wt" type="button" data-mid="${esc(m.id)}" aria-label="${esc(a.title)}${m.ep ? ', ' + esc(epLabel(m.ep)) : ''}"><div class="mom">${thumbOf(m.id) ? `<img src="${esc(thumbOf(m.id))}" alt="">` : ''}</div><div class="st"><span>${esc(a.title)}</span>${m.ep ? `<span class="ep">${esc(epLabel(m.ep))}</span>` : ''}</div></button>`).join('')}</div></section>`
+  body.innerHTML = w.length ? `<section class="an-sec"><h2>Moments <small>${w.length}, newest first</small></h2><div class="an-wall">${w.map(({ m, a }) => `<button class="an-wt" type="button" data-mid="${esc(m.id)}" aria-label="${esc(a.title)}${m.ep ? ', ' + esc(epLabel(m.ep)) : ''}"><div class="mom">${thumbOf(m.id) ? `<img src="${esc(thumbOf(m.id))}" alt="" loading="lazy" decoding="async">` : ''}</div><div class="st"><span>${esc(a.title)}</span>${m.ep ? `<span class="ep">${esc(epLabel(m.ep))}</span>` : ''}</div></button>`).join('')}</div></section>`
     : '<div class="empty">No moments yet.<br>Open a show and add screenshots to keep its best scenes.</div>';
 }
 renderWall.n = 0;
@@ -368,7 +368,7 @@ function sheetBody(a) {
   return `<div class="an-show">${a.poster ? `<div class="an-pos"><img src="${esc(a.poster)}" alt=""></div>` : plainPoster(a)}<div style="min-width:0"><h3>${esc(a.title)}${malBadge(a)}</h3>${alt ? `<p class="an-jp">${esc(alt)}</p>` : ''}<p class="an-facts">${esc(facts || 'No details yet')}</p></div></div>
   ${a.synopsis ? `<p class="an-syn" id="anSyn">${esc(a.synopsis)}</p>` : ''}
   ${a.url ? `<div class="an-linkrow"><a class="an-link" href="${esc(a.url)}" target="_blank" rel="noopener">${/anilist/.test(a.url) ? 'AniList' : 'MyAnimeList'} ↗</a></div>` : ''}
-  <div class="an-mh"><h4>Moments</h4><span id="anMomN"></span></div><div class="an-strip" id="anStrip"></div>
+  <div class="an-mh"><h4>Moments</h4><span id="anMomN"></span></div><div class="an-prog hidden" id="anProg" role="status"></div><div class="an-strip" id="anStrip"></div>
   <input type="file" id="anFile" accept="image/*" multiple hidden>
   <div class="an-yours"><h4>Yours</h4>
     <div class="an-f"><span class="lb">Where I watch</span><div class="an-chips" id="anPlaces" role="radiogroup" aria-label="Where I watch"></div><div class="an-other" id="anOther"><textarea class="f" id="anOtherIn" rows="1" placeholder="Other: paste a link or type a place" aria-label="Where I watch, other" enterkeyhint="done" autocapitalize="off" spellcheck="false"></textarea><a class="btn ghost an-open hidden" id="anOtherOpen" target="_blank" rel="noopener">Open ↗</a></div></div>
@@ -507,21 +507,68 @@ async function ensureSaved() {   // a new show is saved before it gets a picture
   return A.get(o.rec.id);
 }
 function addMomentsTap() { const f = $('#anFile'); if (f) f.click(); }
+/* Several pictures in one pick: they are queued and made one after another (resize, small copy, the two records, the
+   index), the writes never awaited. The queue lives here, not in the page, so leaving the show goes on in the background;
+   the progress line in the show's page (`#anProg`) is drawn from AD whenever that page is on screen. A show holds at
+   most MAX_MOMENTS moments: its index (about 70 bytes each, 270 with a 200-character caption) is rewritten with the
+   record, and 500 of them stay near 135 KB of Firestore's 1 MiB document. */
+const MAX_MOMENTS = 500;
+const BATCH = 10;   // a big pick is made ten at a time: each moment is saved as soon as it is made, so a stop keeps what is done
+const UP = { q: [], total: 0, nb: 0, done: 0, bad: 0, over: 0, id: null, busy: false, fin: false };
+function drawProg() {
+  const el = $('#anProg'); if (!el) return;
+  const mine = S.open && UP.id === S.open.rec.id && UP.total > 0;
+  el.classList.toggle('hidden', !mine); if (!mine) return;
+  const pct = Math.round(100 * (UP.done + UP.bad + UP.over) / UP.total);
+  let msg;
+  const tot = UP.total - UP.over, nbat = Math.ceil(tot / BATCH), cur = Math.min(nbat, Math.floor((UP.done + UP.bad) / BATCH) + 1);
+  if (!UP.fin) msg = `Adding moments · ${nbat > 1 ? `batch ${cur} of ${nbat} · ` : ''}${UP.done + UP.bad} of ${tot}`;
+  else {
+    msg = `${plural(UP.done, 'moment')} added`;
+    const no = [UP.bad ? `${UP.bad} couldn’t be read` : '', UP.over ? `${UP.over} over the ${MAX_MOMENTS} a show keeps` : ''].filter(Boolean).join(', ');
+    if (no) msg = `${UP.done} added, ${no}`;
+  }
+  el.innerHTML = `<span class="t">${esc(msg)}</span><span class="an-bar" role="progressbar" aria-label="Adding moments" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><i style="width:${pct}%"></i></span>`;
+}
+let stripAt = 0;
+function stripSoon(force) {
+  const now = Date.now();
+  if (force || now - stripAt > 500) { stripAt = now; fillStrip(); }
+}
 async function addMoments(files) {
   const base = await ensureSaved(); if (!base) return;
-  const id0 = base.id; let bad = 0, n = 0;
-  for (const f of files) {
-    const src = await ctx.shrinkImage(f, 1280, .85);
-    if (!src || src.length > MOMENT_BYTES) { bad++; continue; }
-    const at = Date.now() + n++, m = { id: newId('m'), animeId: id0, src, at };
-    M.set(m.id, m); db().put('moment:' + m.id, m);                 // the picture first, then the index that names it
-    const ts = await makeThumb(src); if (ts) { T.set(m.id, ts); TSEEN.add(m.id); db().put('momentthumb:' + m.id, { id: m.id, animeId: id0, src: ts }); }   // its small copy
-    const cur = A.get(id0); if (!cur) break;
-    cur.moments = [...(cur.moments || []), { id: m.id, cap: '', ep: '', at }]; save(cur);
-    if (S.open && S.open.rec.id === id0) S.open.rec.moments = cur.moments;
+  const id0 = base.id;
+  if (UP.busy && UP.id !== id0) { ctx.toast('Still adding moments to another show'); return; }
+  if (!UP.busy) Object.assign(UP, { q: [], total: 0, done: 0, bad: 0, over: 0, fin: false });
+  UP.id = id0;
+  const room = Math.max(0, MAX_MOMENTS - ((A.get(id0) || {}).moments || []).length - UP.q.length);
+  UP.total += files.length; UP.over += Math.max(0, files.length - room);
+  UP.q.push(...files.slice(0, room));
+  drawProg();
+  if (UP.busy) return;
+  UP.busy = true;
+  let n = 0;
+  while (UP.q.length) {
+    const f = UP.q.shift();
+    try {
+      const src = await ctx.shrinkImage(f, 1280, .85);
+      if (!src || src.length > MOMENT_BYTES) { UP.bad++; }
+      else {
+        const at = Date.now() + n++, m = { id: newId('m'), animeId: id0, src, at };
+        M.set(m.id, m); db().put('moment:' + m.id, m);                 // the picture first, then the index that names it
+        const ts = await makeThumb(src); if (ts) { T.set(m.id, ts); TSEEN.add(m.id); db().put('momentthumb:' + m.id, { id: m.id, animeId: id0, src: ts }); }   // its small copy
+        const cur = A.get(id0); if (!cur) { UP.q.length = 0; UP.bad++; break; }
+        cur.moments = [...(cur.moments || []), { id: m.id, cap: '', ep: '', at }]; save(cur);
+        if (S.open && S.open.rec.id === id0) S.open.rec.moments = cur.moments;
+        UP.done++;
+      }
+    } catch (e) { UP.bad++; }
+    drawProg(); if (S.open && S.open.rec.id === id0) stripSoon();
+    await new Promise(r => setTimeout(r, (UP.done + UP.bad) % BATCH === 0 ? 60 : 0));   // a breath between pictures, a longer one between batches
   }
-  if (bad) ctx.toast(`${plural(bad, 'picture')} couldn’t be added`);
-  fillStrip(); if (visible()) render();
+  UP.busy = false; UP.fin = true;
+  drawProg(); stripSoon(true); if (visible()) render();
+  if (!S.open || S.open.rec.id !== id0) ctx.toast(UP.bad || UP.over ? `${plural(UP.done, 'moment')} added, ${UP.bad + UP.over} not` : `${plural(UP.done, 'moment')} added`);
 }
 async function fillStrip() {
   const o = S.open; if (!o) return;
@@ -531,40 +578,53 @@ async function fillStrip() {
   if (!S.open || !$('#anStrip')) return;
   needThumbs(ms.map(m => m.id));
   $('#anMomN').textContent = ms.length ? plural(ms.length, 'picture') : '';
-  $('#anStrip').innerHTML = ms.map((m, i) => `<button class="an-mi" type="button" data-mom="${i}" data-mid="${esc(m.id)}" aria-label="Moment ${i + 1} of ${ms.length}${m.ep ? ', ' + esc(epLabel(m.ep)) : ''}"><div class="mom">${thumbOf(m.id) ? `<img src="${esc(thumbOf(m.id))}" alt="">` : ''}</div>${m.ep || m.cap ? `<div class="cap">${m.ep ? `<span class="ep">${esc(epLabel(m.ep))}</span>` : ''}${m.cap ? `<span>${esc(m.cap)}</span>` : ''}</div>` : ''}</button>`).join('')
-    + `<button class="an-add" type="button" data-addm aria-label="Add moments"><span style="display:grid;place-items:center;gap:.2rem">${PLUS}<span>Add moments</span><small>Pick pictures from your photos</small></span></button>`;
+  $('#anStrip').innerHTML = `<button class="an-add" type="button" data-addm aria-label="Add moments"><span style="display:grid;place-items:center;gap:.2rem">${PLUS}<span>Add moments</span><small>Pick pictures from your photos</small></span></button>` + ms.map((m, i) => `<button class="an-mi" type="button" data-mom="${i}" data-mid="${esc(m.id)}" aria-label="Moment ${i + 1} of ${ms.length}${m.ep ? ', ' + esc(epLabel(m.ep)) : ''}"><div class="mom">${thumbOf(m.id) ? `<img src="${esc(thumbOf(m.id))}" alt="" loading="lazy" decoding="async">` : ''}</div>${m.ep || m.cap ? `<div class="cap">${m.ep ? `<span class="ep">${esc(epLabel(m.ep))}</span>` : ''}${m.cap ? `<span>${esc(m.cap)}</span>` : ''}</div>` : ''}</button>`).join('');
+  drawProg();
 }
 const momentItems = a => (a.moments || []).slice().sort((x, y) => x.at - y.at).map(m => ({ m, a }));
 
 /* ---------- the full-screen viewer ---------- */
 const V = { items: [], i: 0, from: '' };
+const slideHTML = x => `<div class="mv-slide" data-sid="${esc(x.m.id)}">${M.get(x.m.id) ? `<img src="${esc(M.get(x.m.id).src)}" alt="${esc(x.m.cap || x.a.title)}">` : ''}</div>`;
+async function fillSlides() {   // the full pictures of this moment and its neighbours
+  const near = V.items.slice(Math.max(0, V.i - 1), V.i + 2), g = V.items;
+  await getMoments(near.map(x => x.m.id));
+  if (g !== V.items) return;
+  for (const x of near) {
+    const sl = [...document.querySelectorAll('#mvStage .mv-slide')].find(e => e.dataset.sid === x.m.id);
+    if (sl && !sl.querySelector('img') && M.get(x.m.id)) sl.innerHTML = `<img src="${esc(M.get(x.m.id).src)}" alt="${esc(x.m.cap || x.a.title)}">`;
+  }
+}
 async function openViewer(items, i) {
   if (!items.length) return;
   V.items = items; V.i = i; V.from = S.open ? 'sheet' : 'wall';
-  await getMoments(items.map(x => x.m.id));
-  const slides = () => V.items.map(x => `<div class="mv-slide">${M.get(x.m.id) ? `<img src="${esc(M.get(x.m.id).src)}" alt="${esc(x.m.cap || x.a.title)}">` : ''}</div>`).join('');
+  await getMoments(items.slice(Math.max(0, i - 1), i + 2).map(x => x.m.id));   // the full pictures come a few at a time, never all of a big show
+  const slides = () => V.items.map(slideHTML).join('');
   const d = layer('anViewL', `<div class="mv" role="dialog" aria-modal="true" aria-label="Moment"><div class="mv-top"><button type="button" aria-label="Close" data-vx>${XI(22)}</button><div class="t" id="mvT"></div><button type="button" aria-label="Edit caption and episode" data-vedit>${PEN}</button><button type="button" aria-label="Remove this moment" data-vdel>${BIN}</button></div>
-    <div class="mv-mid"><div class="mv-stage" id="mvStage">${slides()}</div><div class="mv-info" id="mvInfo"></div></div></div>`);
+    <div class="mv-mid"><div class="mv-sw"><button class="mv-nav pv" type="button" aria-label="Previous moment" data-vprev>‹</button><button class="mv-nav nx" type="button" aria-label="Next moment" data-vnext>›</button><div class="mv-stage" id="mvStage">${slides()}</div></div><div class="mv-info" id="mvInfo"></div></div></div>`);
   d.onclick = e => {
     if (e.target.closest('[data-vx]')) return closeViewer();
     if (e.target.closest('[data-vedit]')) return editMoment();
     if (e.target.closest('[data-vdel]')) return removeMoment();
+    if (e.target.closest('[data-vprev]')) return goMoment(V.i - 1);
+    if (e.target.closest('[data-vnext]')) return goMoment(V.i + 1);
     const dot = e.target.closest('[data-dot]'); if (dot) goMoment(+dot.dataset.dot);
   };
   const st = d.querySelector('#mvStage');
-  let tm; st.addEventListener('scroll', () => { clearTimeout(tm); tm = setTimeout(() => { const j = Math.round(st.scrollLeft / st.clientWidth); if (j !== V.i && j >= 0 && j < V.items.length) { V.i = j; drawInfo(); } }, 60); });
-  st.scrollLeft = V.i * st.clientWidth; drawInfo();
+  let tm; st.addEventListener('scroll', () => { clearTimeout(tm); tm = setTimeout(() => { const j = Math.round(st.scrollLeft / st.clientWidth); if (j !== V.i && j >= 0 && j < V.items.length) { V.i = j; drawInfo(); fillSlides(); } }, 60); });
+  st.scrollLeft = V.i * st.clientWidth; drawInfo(); fillSlides();
   requestAnimationFrame(() => { st.scrollLeft = V.i * st.clientWidth; });
 }
 function drawInfo() {
   const x = V.items[V.i]; if (!x) return;
   $('#mvT').innerHTML = `${esc(x.a.title)}<small>Moment ${V.i + 1} of ${V.items.length}</small>`;
   const n = V.items.length;
+  const pv = $('#anViewL [data-vprev]'), nx = $('#anViewL [data-vnext]'); if (pv) pv.hidden = V.i <= 0; if (nx) nx.hidden = V.i >= n - 1;
   $('#mvInfo').innerHTML = `${x.m.cap ? `<p class="c">${esc(x.m.cap)}</p>` : ''}${x.m.ep ? `<span class="ep">${esc(epLabel(x.m.ep))}</span>` : ''}${n > 1 && n <= 14 ? `<div class="mv-dots">${V.items.map((_, i) => `<i class="${i === V.i ? 'on' : ''}" data-dot="${i}"></i>`).join('')}</div>` : ''}`;
 }
 function goMoment(j) {
   j = Math.max(0, Math.min(V.items.length - 1, j)); const st = $('#mvStage'); if (!st) return;
-  V.i = j; st.scrollTo({ left: j * st.clientWidth, behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }); drawInfo();
+  V.i = j; st.scrollTo({ left: j * st.clientWidth, behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }); drawInfo(); fillSlides();
 }
 function closeViewer() { closeLayer('anViewL'); if (S.open) fillStrip(); }
 function editMoment() {
@@ -596,8 +656,8 @@ function removeMoment() {
 }
 function rebuildSlides() {
   const st = $('#mvStage'); if (!st) return;
-  st.innerHTML = V.items.map(x => `<div class="mv-slide">${M.get(x.m.id) ? `<img src="${esc(M.get(x.m.id).src)}" alt="${esc(x.m.cap || x.a.title)}">` : ''}</div>`).join('');
-  st.scrollLeft = V.i * st.clientWidth; drawInfo();
+  st.innerHTML = V.items.map(slideHTML).join('');
+  st.scrollLeft = V.i * st.clientWidth; drawInfo(); fillSlides();
 }
 async function openWall(mid) {
   const w = wallOf(listOf().filter(a => passes(a, chip) && (!query.trim() || matches(a, query))));
