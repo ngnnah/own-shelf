@@ -101,8 +101,13 @@ await t.run(async()=>{
   const loaded=await page.$$eval('#mvStage img',l=>l.length);
   ok('only the moment and its neighbours load their full picture, not all 15',loaded>=2&&loaded<=5);
   ok('the Next and Previous buttons are 44 px or bigger',(await page.$$eval('.mv-nav',l=>l.filter(e=>!e.hidden).every(e=>e.getBoundingClientRect().width>=44&&e.getBoundingClientRect().height>=44))));
-  for(let i=0;i<10;i++) await page.click("[data-vnext]"),await sleep(30);
-  await until(()=>document.querySelector('#mvT').textContent.includes('Moment 15 of 15'));
+  // Step to the end one moment at a time, each smooth scroll settled before the next tap. Taps 30 ms apart overlapped the
+  // scrolls, and on a busy CI runner the stage's debounced scroll handler took a mid-way position as the moment, so the
+  // run stopped short of 15 (failed in CI on 2026-12-11, twice in a row on words-frame).
+  for(let k=6;k<=15;k++){
+    await page.click('[data-vnext]');
+    await until(k=>{const s=document.querySelector('#mvStage');return document.querySelector('#mvT').textContent.includes(`Moment ${k} of 15`)&&Math.abs(s.scrollLeft-(k-1)*s.clientWidth)<2;},k);
+  }
   ok('the last moment has no Next button',await poll(()=>page.$eval('[data-vnext]',e=>e.hidden),5000));
   await page.click('[data-vx]');await until(()=>!document.querySelector('#anViewL'));
   ok('closing the viewer returns to the grid',!!(await page.$('#anStrip')));

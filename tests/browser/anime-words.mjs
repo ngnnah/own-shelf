@@ -42,6 +42,10 @@ await t.run(async()=>{
   ok('font size is 16 px or more (17.6 here), line height about 1.55, paragraphs kept (pre-wrap)',b.fs>=16&&Math.abs(b.lh/b.fs-1.55)<.03&&b.ws==='pre-wrap');
   ok('no sideways scroll, the box inside the screen',!b.side&&b.left>=0&&b.right<=390.5);
   await shot('anime-words-empty-390');
+  ok('empty: the same solid frame, 3:1 or more',await frameOk());
+  for(const scheme of ['light','dark']){await page.emulateMediaFeatures([{name:'prefers-color-scheme',value:scheme}]);await sleep(200);ok(`${scheme} theme: the frame 3:1 or more`,await frameOk());}
+  await page.emulateMediaFeatures([]);   // back to the browser's own scheme for the rest
+  await sleep(200);
 
   /* ---------- a one-line note is tidy ---------- */
   await page.type('#anNote','Quiet and warm.');
@@ -62,16 +66,23 @@ await t.run(async()=>{
   ok('typing more grows it, with no inner scroll',b.h>h1&&b.sh===b.ch);
   ok('typing at the end keeps the caret above the foot bar (the box bottom is on screen)',await page.$eval('#anNote',e=>{const s=e.closest('.an-body').getBoundingClientRect();return e.getBoundingClientRect().bottom<=s.bottom+1;}));
   await page.$eval('#anNote',e=>e.blur());
+  ok('not focused, with text: a solid frame you can see (Nhat: "NEED a frame"), 3:1 or more against the box',await frameOk());
   await page.$eval('.an-body',e=>{e.scrollTop=document.querySelector('#anNote').offsetTop-80;});
   await sleep(250);
   await shot('anime-words-long-390');
   await page.$eval('#anNote',e=>{e.focus();e.setSelectionRange(40,40);});
   await sleep(250);
   await shot('anime-words-edit-390');
-  ok('focused: a clear frame (border colour differs from the unfocused transparent one)',await page.$eval('#anNote',e=>getComputedStyle(e).borderTopColor!=='rgba(0, 0, 0, 0)'));
+  ok('focused: the ink frame',await page.$eval('#anNote',e=>{const c=getComputedStyle(e);return c.borderTopStyle==='solid'&&parseFloat(c.borderTopWidth)>=1&&c.borderTopColor===getComputedStyle(document.body).color;}));
   await page.$eval('#anNote',e=>e.blur());
 
-  /* ---------- the same at 320 px ---------- */
+    // The frame's contrast with the box behind it: WCAG's 3:1 for a control's edge. The border colour is composited over the background.
+  async function frameOk(){return page.$eval('#anNote',async e=>{await Promise.all(e.getAnimations().map(a=>a.finished));   // a blur fades the ink frame out over .15 s
+    const c=getComputedStyle(e),rgb=s=>{const f=/^color\(srgb/.test(s),m=s.replace(/^color\(srgb/,'').match(/[\d.]+/g).map(Number),k=f?255:1;return {r:m[0]*k,g:m[1]*k,b:m[2]*k,a:m.length>3?m[3]:1};};
+    const bg=rgb(c.backgroundColor),bd=rgb(c.borderTopColor),mix=k=>bd[k]*bd.a+bg[k]*(1-bd.a),L=o=>{const f=v=>{v/=255;return v<=.03928?v/12.92:((v+.055)/1.055)**2.4;};return .2126*f(o.r)+.7152*f(o.g)+.0722*f(o.b);};
+    const l1=L({r:mix('r'),g:mix('g'),b:mix('b')}),l2=L(bg),ratio=(Math.max(l1,l2)+.05)/(Math.min(l1,l2)+.05);
+    return c.borderTopStyle==='solid'&&parseFloat(c.borderTopWidth)>=1&&ratio>=3;});}   // Chrome draws 1.5px as 1 device pixel at 1x
+/* ---------- the same at 320 px ---------- */
   await touch(320,700);
   await sleep(300);
   b=await box();

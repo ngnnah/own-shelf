@@ -1996,12 +1996,14 @@ html.an-lock,html.an-lock body{overflow:hidden}
 #tool.docked.pgbox .tb,#tool.docked.pgbox .bmt{flex:1 1 0;min-width:44px;height:44px;padding:0 .3rem}
 body:has(#tool.docked.pgbox:not(.hidden)) #toast{bottom:calc(env(safe-area-inset-bottom,0px) + 150px)} /* above the taller two-row box */
 
-/* In my own words: a passage you can write in (Nhat, 2026-12-11). Quiet until focused, grows with its text, 17.6px serif. */
+/* In my own words: a passage you can write in (Nhat, 2026-12-11). Always framed, so it reads as a box ("NEED a frame -- i cant see it",
+   v64): a solid border at 80% of --muted (3.5:1 or more on the card in every Look, day and night) on the --sheet card; the ink frame when focused.
+   Grows with its text, 17.6px serif. */
 .an-words{display:block;margin:1.1rem 0 1.3rem}
 .an-words>.lb{display:block;font:600 1.2rem var(--display);margin:0 0 .3rem}
 .an-note{display:block;box-sizing:border-box;field-sizing:content;min-height:44px;overflow:hidden;resize:none;white-space:pre-wrap;overflow-wrap:break-word;
-  font:1.1rem/1.55 var(--body);color:var(--ink);background:transparent;border:1.5px solid transparent;border-radius:12px;padding:.5rem .6rem;margin:0 -.6rem;width:calc(100% + 1.2rem);caret-color:var(--ink);transition:background .15s,border-color .15s}
-.an-note:placeholder-shown{min-height:calc(1.1rem*1.55*3 + 1rem + 3px);border-style:dashed;border-color:var(--rule)}
+  font:1.1rem/1.55 var(--body);color:var(--ink);background:var(--sheet);border:1.5px solid var(--muted);border-color:color-mix(in srgb,var(--muted) 80%,transparent);border-radius:12px;padding:.55rem .75rem;margin:0;width:100%;caret-color:var(--ink);transition:border-color .15s}
+.an-note:placeholder-shown{min-height:calc(1.1rem*1.55*3 + 1.1rem + 3px)}
 .an-note::placeholder{color:var(--muted);font-style:italic}
-.an-note:focus{outline:0;background:var(--paper);border:1.5px solid var(--ink)}
+.an-note:focus{outline:0;border-color:var(--ink)}
 @media (prefers-reduced-motion:reduce){.an-note{transition:none}}
