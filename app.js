@@ -1109,8 +1109,12 @@ async function openDetails(id){
   $('#dCover').innerHTML=COVERS.map(([bc],i)=>`<button type="button" class="cv-sw" data-c="${i}" aria-pressed="${i===coverIdx(m)}" aria-label="${COVER_NAMES[i]}" title="${COVER_NAMES[i]}" style="--c:${bc}"></button>`).join('');
   $('#dShelf').innerHTML=[...shelves(),{id:'',name:'Unsorted'}].map(s=>`<option value="${esc(s.id)}"${s.id===shelfOf(m)?' selected':''}>${esc(s.name)}</option>`).join('');
   detScore=m.score||0;drawScore();
-  const z=sizeOf(m.words);$('#dSizeRow').classList.toggle('hidden',!z);
+  const z=sizeOf(m.words),chap=!z&&m.words===0&&!!DL;$('#dSizeRow').classList.toggle('hidden',!z&&!chap);$('#dSizeMins').classList.toggle('hidden',!z);
   if(z){$('#dSizeName').textContent=z.name;$('#dSizeMeta').textContent=`${m.words.toLocaleString()} word${m.words===1?'':'s'}`;$('#dSizeMins').textContent=fmtMins(z.mins);}
+  else if(chap){ // a manga chapter: its size where this device keeps it (Settings, Downloads on this device), signed in only
+    $('#dSizeName').textContent='';$('#dSizeMeta').textContent='';$('#dSizeMins').textContent='';
+    DL.list().then(list=>{if(detId!==id) return;const r=list.find(x=>x.id===id);$('#dSizeName').textContent=r?`${mbOne(r.bytes||0)} on this device`:"Not in this device's downloads";}).catch(()=>{});
+  }
   detWas=detNow();openModal('#detM');
 }
 // Date written quick picks: Today, Yesterday, and a calendar chip with a transparent native date input lying over it,

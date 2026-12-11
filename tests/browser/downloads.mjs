@@ -157,6 +157,18 @@ await t.run(async()=>{
   await p.evaluate(()=>[...document.querySelectorAll('#dlList .dl-row')].find(r=>r.querySelector('b').textContent.includes('1. One')).querySelector('.dl-rm').click());
   await until(()=>document.querySelectorAll('#dlList .dl-row').length===2);
   await closeSettings(p);
+  // ---- Book details: a manga chapter's size on this device (Nhat, 2026-12-11: "in each manga chapter, where to see size...?")
+  const sizeIn=async id=>{await p.evaluate(id=>document.querySelector(`[data-edit="${id}"]`).click(),id);await p.waitForSelector('#detM:not(.hidden)');
+    await until(()=>document.querySelector('#dSizeRow').classList.contains('hidden')||document.querySelector('#dSizeName').textContent!=='');
+    if(id==='ch2') await shotTo(p,'details-size-390');
+    const r=await p.evaluate(()=>({shown:!document.querySelector('#dSizeRow').classList.contains('hidden'),name:document.querySelector('#dSizeName').textContent,meta:document.querySelector('#dSizeMeta').textContent,mins:(e=>e.classList.contains('hidden')?'':e.textContent)(document.querySelector('#dSizeMins'))}));
+    await p.click('#detM [data-cancel]');await p.waitForSelector('#detM',{hidden:true});return r;};
+  const s2=await sizeIn('ch2');
+  ok('Book details, a saved chapter: its size on this device (got '+JSON.stringify(s2)+')',s2.shown&&/^\d+\.\d MB on this device$/.test(s2.name)&&!s2.meta&&!s2.mins);
+  const s1=await sizeIn('ch1');
+  ok('Book details, a chapter taken off this device: says so (got '+JSON.stringify(s1)+')',s1.shown&&s1.name==="Not in this device's downloads");
+  const sx=await sizeIn('tx1');
+  ok('Book details, a text book: words and reading time as before (got '+JSON.stringify(sx)+')',sx.shown&&/words?$/.test(sx.meta)&&!/MB/.test(sx.name));
   await p.setOfflineMode(true);await sleep(200);
   await p.evaluate(()=>{window.__errs=[];window.addEventListener('error',e=>window.__errs.push(e.message));});
   await p.evaluate(()=>document.querySelector('[data-open="ch1"]').click());await sleep(900);
