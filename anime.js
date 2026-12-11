@@ -739,6 +739,7 @@ export async function untrash(ids) {
 }
 export function refresh() { if (visible()) { loaded ? render() : load().then(render); } }
 export const isOpen = visible;
+export const isBusy = () => UP.busy;
 
 /* ---------- opening ---------- */
 // the top overlay (not the page itself): the caption editor, then the viewer, Add or Fill in

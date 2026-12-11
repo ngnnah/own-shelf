@@ -3,6 +3,7 @@ import {MARKS_VERSION,makeLocal,makeCloud,clearDeviceCopy,exportShelf,importShel
 import {firebaseConfig,WORKER_URL} from './config.js';
 import {makeDownloads,clearDownloads,expiredIds,sweepDue,agoLabel,totalBytes,dlDaysOf,DL_CHOICES,aheadWanted,lastChapterLine} from './downloads.js';
 import * as AN from './anime.js';
+import {reloadNow,FRESH_MS} from './update.js';
 import {wordId,normTerm,termKey,sentenceAround,isDue,schedule,nextLabel,dayStart,progress,dueByDay,LOG_DAYS,logReview,newOn,pruneLog,reviewsByDay,streak,cloze,datamuseUrl,parseDatamuse,wiktionaryUrl,parseWiktionary,baseForms,isFact,factId,factCloze,wordsIn,snapWords,
   datamuseRelUrl,parseDatamuseWords,wikitextUrl,parseWikitext,cleanText,parseList,parseExamples,mergeExtras} from './vocab.js';
 /* ================= utils ================= */
@@ -4640,6 +4641,24 @@ function showVersion(){ // Settings' last line and the shelf's footer say the sa
     const b=$('#'+id);if(b) b.onclick=()=>location.reload();
   }
 }
+// A new version that takes control reloads the page by itself when nobody is mid-task: at once while the app is fresh
+// (found within FRESH_MS of loading or of the last return, before any tap, key or typing), else the next time it comes back on screen. Otherwise
+// the toast's Reload stays. Once per version (sessionStorage); never with a field focused, a dialog open or moments being added.
+let touched=false,PENDV='',shownAt=Date.now();
+for(const ev of ['pointerdown','keydown','input']) addEventListener(ev,()=>{touched=true;},true);
+const busyNow=()=>{
+  const a=document.activeElement;
+  return !!(a&&(/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)||a.isContentEditable))||!!document.querySelector('.modal:not(.hidden)')||AN.isBusy();
+};
+function autoReload(resumed){
+  if(!NEWV) return false;
+  let done=null;try{done=sessionStorage.getItem('upwind:reloadedFor');}catch(e){}
+  if(!reloadNow({version:PENDV,doneFor:done,touched,sinceShown:Date.now()-shownAt,resumed,busy:busyNow()})) return false;
+  try{sessionStorage.setItem('upwind:reloadedFor',PENDV);}catch(e){return false;} // no marker, no reload: it could loop
+  persist(); // the store's queue goes out first (pagehide would too)
+  location.reload();
+  return true;
+}
 function swSetup(){
   if(!('serviceWorker' in navigator&&isSecureContext)) return;
   const sw=navigator.serviceWorker,had=!!sw.controller;
@@ -4647,10 +4666,16 @@ function swSetup(){
     let last=Date.now();
     document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&Date.now()-last>60000){last=Date.now();reg.update().catch(()=>{});}});
   }).catch(()=>{});
+  document.addEventListener('visibilitychange',()=>{
+    if(document.visibilityState!=='visible') return;
+    autoReload(true);touched=false;shownAt=Date.now(); // a pending version reloads before anything is done; else the page counts as fresh again
+  });
   swVersion(sw.controller).then(v=>{APPV=v;showVersion();});
-  sw.addEventListener('controllerchange',()=>{
+  sw.addEventListener('controllerchange',async()=>{
     if(!had||NEWV){if(!had) swVersion(sw.controller).then(v=>{APPV=v;showVersion();});return;} // the first install serves this same version
     NEWV=true;showVersion();
+    PENDV=(await swVersion(sw.controller))||'?';
+    if(autoReload(false)) return;
     toast('A new version of own-shelf is ready',{label:'Reload',run:()=>location.reload()});toastWait(60000);
   });
 }
