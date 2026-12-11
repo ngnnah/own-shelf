@@ -214,7 +214,7 @@ import {fileURLToPath} from 'node:url';
 import {launch,quit} from './lib.mjs';
 
 const here=dirname(fileURLToPath(import.meta.url));
-const files=['smoke.mjs','notebook.mjs','search.mjs','notefilter.mjs','join.mjs','deletes.mjs','trash.mjs','undo.mjs','length.mjs','finish.mjs','shelf.mjs','shelves.mjs','grid.mjs','kindle.mjs','words.mjs','wordbox.mjs','notesheet.mjs','wordsheet.mjs','fastscroll.mjs','wordcard.mjs','study.mjs','progress.mjs','sort.mjs','migrate.mjs','linkimport.mjs','paste.mjs','setup.mjs','colours.mjs','signin.mjs','dialogs.mjs','overflow.mjs','looks.mjs','looks-personal.mjs','commonplace.mjs','links.mjs','libsearch.mjs','libsearch-speed.mjs','pictures.mjs','pages.mjs','pager.mjs','pagepen.mjs','bookplates.mjs','series.mjs','swipe.mjs','trashbin.mjs','export-pick.mjs','contents.mjs','shelfgrid.mjs','bookmarks.mjs','bookmark-counts.mjs','searchexit.mjs','marksync.mjs','restoreprogress.mjs','scenes.mjs','scores.mjs','anime.mjs','anime-words.mjs','moments-many.mjs','downloads.mjs','shelfdownloads.mjs','chapterpicks.mjs','chapterload.mjs','autoupdate.mjs'];
+const files=['smoke.mjs','notebook.mjs','search.mjs','notefilter.mjs','join.mjs','deletes.mjs','trash.mjs','undo.mjs','length.mjs','finish.mjs','shelf.mjs','shelves.mjs','grid.mjs','kindle.mjs','words.mjs','wordbox.mjs','notesheet.mjs','wordsheet.mjs','fastscroll.mjs','wordcard.mjs','study.mjs','progress.mjs','sort.mjs','migrate.mjs','linkimport.mjs','paste.mjs','setup.mjs','colours.mjs','signin.mjs','dialogs.mjs','overflow.mjs','looks.mjs','looks-personal.mjs','commonplace.mjs','links.mjs','libsearch.mjs','libsearch-speed.mjs','libsearch-nosave.mjs','pictures.mjs','pages.mjs','pager.mjs','pagepen.mjs','bookplates.mjs','series.mjs','swipe.mjs','trashbin.mjs','export-pick.mjs','contents.mjs','shelfgrid.mjs','bookmarks.mjs','bookmark-counts.mjs','searchexit.mjs','marksync.mjs','restoreprogress.mjs','scenes.mjs','scores.mjs','anime.mjs','anime-words.mjs','moments-many.mjs','downloads.mjs','shelfdownloads.mjs','chapterpicks.mjs','chapterload.mjs','autoupdate.mjs'];
 const jobs=Math.max(1,Math.floor(Number(process.env.TEST_JOBS))||4),live=jobs===1;
 // Every file serves on its own port: two on one port fail when they run at once, as bookmarks and contents did in one
 // shard (2026-12-08). Checked before anything starts.
@@ -235,9 +235,9 @@ const repo=resolve(args[0]||join(here,'..','..'));
 // and from what each file imports. app.js and index.html are the app itself, so they map to everything.
 const sel=(...f)=>f.map(x=>x+'.mjs');
 const covers=[
-  ['app.js','*'],['index.html','*'],['tests/browser/lib.mjs','*'],['tests/browser/fakefirebase.mjs',sel('libsearch','libsearch-speed','marksync','paste','pages','downloads','shelfdownloads','chapterpicks','chapterload')],['downloads.js',sel('downloads','shelfdownloads','chapterpicks','chapterload','pages')],['tests/browser/run.mjs','*'],
+  ['app.js','*'],['index.html','*'],['tests/browser/lib.mjs','*'],['tests/browser/fakefirebase.mjs',sel('libsearch','libsearch-speed','libsearch-nosave','marksync','paste','pages','downloads','shelfdownloads','chapterpicks','chapterload')],['downloads.js',sel('downloads','shelfdownloads','chapterpicks','chapterload','pages')],['tests/browser/run.mjs','*'],
   ['parse.js',sel('bookmark-counts','linkimport','kindle','paste','smoke','commonplace','pages','pager','pagepen')],
-  ['store.js',sel('restoreprogress','pages','pager','smoke','trash','shelves','commonplace','migrate','libsearch','libsearch-speed','bookplates','trashbin','marksync','scores','downloads','shelfdownloads','chapterpicks','chapterload')],
+  ['store.js',sel('restoreprogress','pages','pager','smoke','trash','shelves','commonplace','migrate','libsearch','libsearch-speed','libsearch-nosave','bookplates','trashbin','marksync','scores','downloads','shelfdownloads','chapterpicks','chapterload')],
   ['vocab.js',sel('words','wordcard','wordsheet','study','progress','sort','notesheet','join','undo')],
   ['sw.js',sel('smoke','autoupdate')],['update.js',sel('autoupdate')],['manifest.webmanifest',sel('smoke')],
   ['config.js',sel('setup','signin','paste')],

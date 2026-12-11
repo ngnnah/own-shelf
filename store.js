@@ -217,11 +217,14 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
   // running needs no wait: IndexedDB runs a later read of the same store after it.)
   // from: where a chapter was last read from ('device' or 'server'); unreached: chapters whose last read got no answer.
   const flights = new Map(), from = new Map(), unreached = new Set();
-  function pagesDoc(id, head) {
-    if (!flights.has(id)) flights.set(id, pagesRead(id, head).finally(() => flights.delete(id)));
-    return flights.get(id);
+  // keep false (a library search: get(k, { keep: false })): read the book without saving it; its own flight, so an open that
+  // arrives meanwhile still saves.
+  function pagesDoc(id, head, keep = true) {
+    const fk = keep ? id : id + '#nokeep';
+    if (!flights.has(fk)) flights.set(fk, pagesRead(id, head, keep).finally(() => flights.delete(fk)));
+    return flights.get(fk);
   }
-  async function pagesRead(id, head) {
+  async function pagesRead(id, head, keep = true) {
     const { nChunks, ...rest } = head, want = nChunks || 1;
     const build = parts => ({ ...rest, blocks: parts.slice(0, nChunks || parts.length).flatMap(p => p.blocks || []) });
     const byI = list => list.sort((a, b) => a.i - b.i);
@@ -230,7 +233,7 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
     if (snap && !snap.empty && snap.docs.length >= want) {   // already in Firebase's store: opened before downloads, or added here
       from.set(id, 'device');
       const doc = build(byI(snap.docs.map(d => d.data())));
-      if (head.words) pages.save(id, doc);   // a text book counts as on this device from now on (a book of pages stays where it is)
+      if (head.words && keep) pages.save(id, doc);   // a text book counts as on this device from now on (a book of pages stays where it is)
       return doc;
     }
     if (!pages.online()) return null;
@@ -239,8 +242,7 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
     if (!parts || parts.length < want) return null;   // empty or partial: read it the normal way, never "not found"
     const doc = build(byI(parts));
     if (!head.words && !pages.is(doc)) return null;
-    from.set(id, 'server');
-    pages.save(id, doc);   // not waited for
+    if (keep) { from.set(id, 'server'); pages.save(id, doc); }   // not waited for
     return doc;
   }
   // The header of a book: the cache first, then the server, twice at most (8 s, then 15 s): a stream that has just woken after
@@ -361,7 +363,9 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
         return !!(await pagesDoc(id, head));
       } catch (e) { return false; }
     },
-    async get(k) {
+    // opts.keep === false: a read that only looks (the library search) and saves nothing on this device; a copy already here is used
+    async get(k, opts) {
+      const keep = !(opts && opts.keep === false);
       const [kind, id] = split(k);
       if (kind === 'state') {
         const w = watched.get(id);
@@ -376,9 +380,9 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
         if (own) { from.set(id, 'device'); return own.doc; }
         const { head, unreached: no } = await headerOf(id);
         if (!head) { if (no) unreached.add(id); return undefined; }
-        from.set(id, 'server');   // unless the chunks are in Firebase's store (pagesRead says so)
+        if (keep) from.set(id, 'server');   // unless the chunks are in Firebase's store (pagesRead says so)
         if (pages) {
-          const got = await pagesDoc(id, head);
+          const got = await pagesDoc(id, head, keep);
           if (got) return got;
           if (!pages.online()) return undefined;
         }

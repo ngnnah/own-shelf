@@ -2653,7 +2653,7 @@ const FOLD=new Map();
 // Lower case, no accents, đ→d, straight quotes, plain spaces. a[k]..z[k] is the original span of folded char k.
 function foldCh(ch){let f=FOLD.get(ch);if(f===undefined){f=ch.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d').replace(/[‘’]/g,"'").replace(/[“”]/g,'"').replace(/\s/g,' ');FOLD.set(ch,f);}return f;}
 // fold(s).t alone, without the offset maps: the index folds every paragraph of every book and needs only the text
-const foldT=s=>s.replace(/[^\x00-\x7f]/gu,foldCh).toLowerCase().replace(/\s/g,' ');
+const foldT=s=>/[^\x20-\x7e]/.test(s)?s.replace(/[^\x00-\x7f]/gu,foldCh).toLowerCase().replace(/\s/g,' '):s.toLowerCase();   // plain printable ASCII: lower case only
 function fold(s){
   let t='',i=0;const a=[],z=[];
   for(const ch of s){
@@ -2750,27 +2750,32 @@ const libTodo=()=>META.filter(m=>{const x=LIB.ix.get(m.id);return !x||x.sig!==li
 // A book's searchable parts: its blocks in reading order (with the section the in-book search shows), then its notes,
 // each folded once into f, joined by newlines (no word holds one); at[i] is where part i starts in f.
 async function libRead(m){
-  const [d,st]=await Promise.all([DB.get('doc:'+m.id),m.hl?DB.get('state:'+m.id):null]);
+  // A book of pages (words 0: manga, comics) has no text; a Kindle notebook's highlights count as words, so they are read.
+  // A search only looks: { keep: false } reads a book that is not on the device without saving it there (store.js get).
+  const [d,st]=await Promise.all([m.words===0?null:DB.get('doc:'+m.id,{keep:false}),m.hl?DB.get('state:'+m.id):null]);
   const parts=[],S=(d&&d.sections)||[];
   for(const b of (d&&d.blocks)||[]) if(b.text) parts.push({pid:b.id,text:b.text,sec:b.sec===-1?'Notes':S.length>1&&S[b.sec]?`${b.sec+1}. ${S[b.sec].title}`:''});
   for(const h of (st&&st.hl)||[]) if(h.note) parts.push({hl:h.id,text:h.note,sec:'Your note'});
-  let f='';const at=parts.map(p=>{const i=f.length;f+=foldT(p.text)+'\n';return i;});
-  return {v:LIX_V,id:m.id,sig:libSig(m),f,at,parts};
+  return libFoldIx({v:LIX_V,id:m.id,sig:libSig(m),parts});
 }
+// The folded text f and the part offsets at are made from parts when an entry is made or loaded, never stored: the device copy
+// keeps each text once (libPack). An entry from before (v1 with f) is used as it is and rewritten without f on load.
+function libFoldIx(x){let f='';x.at=x.parts.map(p=>{const i=f.length;f+=foldT(p.text)+'\n';return i;});x.f=f;return x;}
+const libPack=({f,at,...rest})=>rest;
 // Loads the device copy once (title and author matches show meanwhile), then reads the books missing from the index or
 // changed, LIB_PAR at a time, and redraws the results as each comes in. A book that can't be read (offline, never
 // cached) counts as empty until the box is cleared, then is tried again.
 function libFill(){
   if(LIB.db!==DB){ // another account, or local mode
     LIB.db=DB;LIB.ix=new Map();LIB.wip=new Set();LIB.ready=false;
-    const db=DB;lixLoad(lixNs()).then(l=>{if(LIB.db!==db) return;l.forEach(x=>LIB.ix.set(x.id,x));LIB.ready=true;libFill();libSoon();});
+    const db=DB;lixLoad(lixNs()).then(l=>{if(LIB.db!==db) return;l.forEach(x=>{if(typeof x.f==='string'&&Array.isArray(x.at)) lixPut(lixNs(),libPack(x)); else libFoldIx(x); LIB.ix.set(x.id,x);});LIB.ready=true;libFill();libSoon();});
   }
   if(!LIB.ready) return;
   const ids=new Set(META.map(m=>m.id)),db=DB;LIB.ix.forEach((x,id)=>{if(!ids.has(id)){LIB.ix.delete(id);lixDel(lixNs(),id);}});
   for(const m of libTodo()){
     if(LIB.wip.size>=LIB_PAR) break;if(LIB.wip.has(m.id)) continue;
     LIB.wip.add(m.id);
-    libRead(m).catch(()=>({id:m.id,sig:libSig(m),f:'',at:[],parts:[],err:1})).then(x=>{if(LIB.db!==db) return;LIB.wip.delete(m.id);LIB.ix.set(m.id,x);if(!x.err) lixPut(lixNs(),x);libFill();libSoon();});
+    libRead(m).catch(()=>({id:m.id,sig:libSig(m),f:'',at:[],parts:[],err:1})).then(x=>{if(LIB.db!==db) return;LIB.wip.delete(m.id);LIB.ix.set(m.id,x);if(!x.err) lixPut(lixNs(),libPack(x));libFill();libSoon();});
   }
 }
 function libSoon(){if(!LIB.draw) LIB.draw=setTimeout(()=>{LIB.draw=0;if(onShelf()&&$('#q').value.trim()) libRender();},150);}
