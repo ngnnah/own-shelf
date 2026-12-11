@@ -1,7 +1,7 @@
 // own-shelf app (formerly Upwind). Started as a Claude artifact (Upwind); all data goes through the store.js adapters.
 import {MARKS_VERSION,makeLocal,makeCloud,clearDeviceCopy,exportShelf,importShelf,BOOKPLATE_MAX,PLATE_BYTES,validPlates,plateRefs,movePlates} from './store.js';
 import {firebaseConfig,WORKER_URL} from './config.js';
-import {makeDownloads,clearDownloads,expiredIds,sweepDue,agoLabel,totalBytes,dlDaysOf,DL_CHOICES} from './downloads.js';
+import {makeDownloads,clearDownloads,expiredIds,sweepDue,agoLabel,totalBytes,dlDaysOf,DL_CHOICES,aheadWanted,lastChapterLine} from './downloads.js';
 import * as AN from './anime.js';
 import {wordId,normTerm,termKey,sentenceAround,isDue,schedule,nextLabel,dayStart,progress,dueByDay,LOG_DAYS,logReview,newOn,pruneLog,reviewsByDay,streak,cloze,datamuseUrl,parseDatamuse,wiktionaryUrl,parseWiktionary,baseForms,isFact,factId,factCloze,wordsIn,snapWords,
   datamuseRelUrl,parseDatamuseWords,wikitextUrl,parseWikitext,cleanText,parseList,parseExamples,mergeExtras} from './vocab.js';
@@ -1201,12 +1201,16 @@ async function openBook(id,opts){
   if(nbShown()) history.replaceState(Object.assign({},history.state,{y:scrollY}),''); // the Notebook's scroll, for Back (applyRoute)
   if(fromShelf&&shelfOnly) shelfBack={id:shelfOnly,y:scrollY};
   $('#busy').classList.remove('hidden');
-  const d=await DB.get('doc:'+id);
+  const t0=performance.now();
+  let d,thrown=false;
+  try{d=await DB.get('doc:'+id);}catch(e){console.warn('Opening a book',e);thrown=true;} // a read that throws must not leave "Reading…" on screen
   if(!d){
     $('#busy').classList.add('hidden');
     // a chapter taken off this device to save space (Settings, Downloads on this device), opened with no connection
     const gone=DB.kind==='cloud'&&navigator.onLine===false&&(META.find(x=>x.id===id)||{}).words===0;
-    toast(gone?'This chapter was removed from this device to save space. Connect to the internet to download it again.':"Couldn't find that text");if(gone) toastWait(9000);
+    // no answer from the server (a read that failed or timed out, twice) is not the same as the book being missing
+    const lost=thrown||!!(DB.unreached&&DB.unreached(id));
+    toast(gone?'This chapter was removed from this device to save space. Connect to the internet to download it again.':lost?'No answer from the server for that text. Check the connection and open it again.':"Couldn't find that text");if(gone||lost) toastWait(9000);
     if(!DOC&&$('#reader').classList.contains('hidden')&&!onShelf()){show('shelf');renderShelf();} // opened at start (the last book): never a blank screen
     return;
   }
@@ -1224,6 +1228,8 @@ async function openBook(id,opts){
   // from another device, once its snapshot comes, is taken (adoptFields)
   DOC=d;ST=st;ST.done=ST.done||[];if(ST.pos===undefined) ST.pos=0;HL=ST.hl||[];if(!ST.bm) ST.bm=[];MARKED={hl:markMap(HL),bm:markMap(ST.bm)};SENT=fieldsOf(ST);serverSeen=w.state!==undefined||!w.fromCache;ST.opened=Date.now();landSeen=false;lastTick=Date.now();
   pgStart(d,opts);show('reader');buildReader();holdPos=PAGES&&!PGON;document.body.classList.remove('pgbars');$('#busy').classList.add('hidden');
+  if(DB.kind==='cloud'&&PAGES&&DB.docFrom){prefs.lastCh={ms:Math.round(performance.now()-t0),from:DB.docFrom(id)==='device'?'device':'server'};savePrefs();} // Settings, Downloads: how the last chapter opened
+  pgAhead();
   ls.set('last',id);
   if(nav!=='none'&&new URLSearchParams(location.search).get('book')!==id){
     if(nav==='replace') history.replaceState(history.state,'',appUrl('book',id)); // the entry keeps its mark (shelf-book), so Back and the reader's shelf button still step back to where reading began
@@ -1893,7 +1899,18 @@ function pgSettle(){
   }
   const i=s.hasAttribute('data-end')?DOC.blocks.length:+s.dataset.i;
   if(i===PGI) return;
-  PGI=i;pgFill();pgSeen(true);pgBars(false);
+  PGI=i;pgFill();pgSeen(true);pgBars(false);pgAhead();
+}
+// The next chapter of a series of manga chapters, read into this device's store while this one is read in page view, a few
+// pages before its end: on line, never with the browser's data saver on, one chapter, and only a book of pages (its shelf
+// entry has no words). The chapter after is read ahead once this one has been opened, in turn.
+let aheadId='';
+function pgAhead(){
+  if(!DOC||!PAGES||!DB||!DB.prefetch) return;
+  const sr=seriesOf(DOC.id),to=sr&&sr.next;if(!to||aheadId===to.id) return;
+  if(!aheadWanted({pageView:PGON,online:navigator.onLine!==false,saveData:!!(navigator.connection&&navigator.connection.saveData),n:DOC.blocks.length,at:PGI,next:META.find(x=>x.id===to.id)})) return;
+  aheadId=to.id;
+  DB.prefetch(to.id).then(ok=>{if(!ok&&aheadId===to.id) aheadId='';}); // a failed read may be tried again from the next page
 }
 async function pgSide(side){
   if(pgLeaving) return;
@@ -3880,6 +3897,7 @@ async function dlRender(){
   const now=Date.now();list.sort((a,b)=>(b.opened||0)-(a.opened||0));
   $('#dlList').innerHTML=list.map(r=>{const m=META.find(x=>x.id===r.id),t=(m&&m.title)||r.title||'Untitled';
     return `<li class="dl-row" data-id="${esc(r.id)}"><div class="dl-t"><b>${esc(t)}</b><small>${mbOne(r.bytes||0)} · last read ${esc(agoLabel(r.opened,now))}</small></div><button type="button" class="btn ghost dl-rm" aria-label="Remove ${esc(t)} from this device">Remove</button></li>`;}).join('');
+  $('#dlLast').textContent=lastChapterLine(prefs.lastCh);
   $('#dlTotal').textContent=list.length?`${plural(list.length,'chapter')} on this device · ${mbOne(totalBytes(list))}`:'No chapters are saved on this device.';
 }
 $('#dlDays').onclick=e=>{const b=e.target.closest('button');if(!b) return;prefs.dlDays=+b.dataset.d;savePrefs();dlRender();dlSweep(true);};
@@ -4422,11 +4440,28 @@ async function loadFirebase(){
 // A book of pages is read around Firebase's persistent store: a second Firebase app of the same project whose Firestore keeps
 // nothing (memoryLocalCache), signed in as the same user. The SDK writes every server read into its persistent store, which can
 // only be emptied whole; the pictures are kept in the app's own store instead (downloads.js, store.js `pages`).
-let pagesApp=null,pagesUser=null;
+// Signed in once per launch and account, as soon as the device signs in (startCloud), not on the first chapter: Auth for this app
+// has no popup/redirect resolver and keeps its user in memory, so it loads no sign-in iframe (on iOS the default Auth loads
+// the iframe and gapi first, and updateCurrentUser waits behind it) and touches no IndexedDB. A failed or slow (8 s) sign-in
+// is not remembered: the next read tries again, and the book falls back to the normal read meanwhile.
+let pagesApp=null,pagesSign=null;
+function pagesSignIn(){
+  const u=fb&&fb.auth.currentUser;if(!u) return Promise.reject(new Error('not signed in'));
+  if(pagesSign&&pagesSign.uid===u.uid) return pagesSign.p;
+  const p=(async()=>{
+    if(!pagesApp){
+      let a;try{a=fb.app.initializeApp(firebaseConfig,'pages');}catch(e){a=fb.app.getApp('pages');}
+      let au;try{au=fb.A.initializeAuth(a,{persistence:fb.A.inMemoryPersistence});}catch(e){au=fb.A.getAuth(a);}
+      pagesApp={auth:au,db:fb.F.initializeFirestore(a,{localCache:fb.F.memoryLocalCache()})};
+    }
+    let t;await Promise.race([fb.A.updateCurrentUser(pagesApp.auth,u),new Promise((_,rej)=>{t=setTimeout(()=>rej(new Error('pages sign-in timed out')),8000);})]).finally(()=>clearTimeout(t));
+  })();
+  pagesSign={uid:u.uid,p};p.catch(()=>{if(pagesSign&&pagesSign.p===p) pagesSign=null;});
+  return p;
+}
 async function pagesFetch(uid,id){
   const u=fb&&fb.auth.currentUser;if(!u||u.uid!==uid) throw new Error('not signed in');
-  if(!pagesApp){const a=fb.app.initializeApp(firebaseConfig,'pages');pagesApp={auth:fb.A.getAuth(a),db:fb.F.initializeFirestore(a,{localCache:fb.F.memoryLocalCache()})};}
-  if(pagesUser!==uid){await fb.A.updateCurrentUser(pagesApp.auth,u);pagesUser=uid;}
+  await pagesSignIn();
   const s=await fb.F.getDocs(fb.F.collection(pagesApp.db,'users',uid,'books',id,'chunks'));
   return s.docs.map(d=>d.data());
 }
@@ -4458,6 +4493,7 @@ function startCloud(user){
   start(makeCloud(fb.F,fb.db,user.uid,{onError:syncError,marks:MARKS_VERSION,pages:{
     get:id=>DL.get(id),save:(id,d)=>DL.save(id,d),refresh:(id,d)=>DL.refresh(id,d),drop:id=>DL.del(id),
     fetch:id=>pagesFetch(user.uid,id),is:isPages,online:()=>navigator.onLine!==false}}));
+  setTimeout(()=>{if(DB&&DB.uid===user.uid) pagesSignIn().catch(e=>console.warn('Second Firestore sign-in',e));},800); // after the shelf is drawn
 }
 const siErr=m=>{$('#siErr').textContent=m||'';$('#siErr').classList.toggle('hidden',!m);};
 function showSignin(msg){

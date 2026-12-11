@@ -21,7 +21,8 @@ export const FAKE={
   app:'export const initializeApp=(c,name)=>({options:c,name:name||"[DEFAULT]"});',
   auth:`const user={uid:'u1',email:'reader@example.com',getIdToken:async()=>'test-token'};
 const auths=new Map();export const getAuth=a=>{const k=a&&a.name||'[DEFAULT]';if(!auths.has(k)) auths.set(k,{currentUser:k==='[DEFAULT]'?user:null,name:k});return auths.get(k);};
-export const updateCurrentUser=async(a,u)=>{a.currentUser=u;localStorage.setItem('__pagesauth',u?u.uid:'');};export class GoogleAuthProvider{setCustomParameters(){}}
+export const updateCurrentUser=async(a,u)=>{const L=Number(localStorage.getItem('__authlat')||0);if(L) await new Promise(r=>setTimeout(r,L));if(localStorage.getItem('__authfail')) throw Object.assign(new Error('auth/invalid-auth'),{code:'auth/invalid-auth'});a.currentUser=u;localStorage.setItem('__pagesauth',u?u.uid:'');window.__pagesSignIns=(window.__pagesSignIns||0)+1;};
+export const initializeAuth=a=>getAuth(a),inMemoryPersistence={type:'NONE'};export class GoogleAuthProvider{setCustomParameters(){}}
 export const getRedirectResult=()=>Promise.resolve(null);
 export const onAuthStateChanged=(a,cb)=>{setTimeout(()=>cb(localStorage.getItem('__signedout')?null:user));return()=>{};};   // __signedout: a visit that is not signed in (the sign-in screen, local mode)
 export const signInWithPopup=()=>new Promise(()=>{});export const signInWithRedirect=signInWithPopup;export const signOut=()=>Promise.resolve();`,
@@ -74,13 +75,16 @@ export const doc=(db,...p)=>({path:p.join('/')}),collection=(db,...p)=>({path:p.
 ${SEMANTICS}
 export async function setDoc(r,v,o){docs.set(r.path,applySet(docs.get(r.path),v,o));cache.add(r.path);save();notify();}
 export async function deleteDoc(r){docs.delete(r.path);cache.delete(r.path);save();notify();}
-export async function getDoc(r){window.__reads++;await wait(LAT);if(docs.has(r.path)){cache.add(r.path);save();}return snap(r.path);}
+export async function getDoc(r){window.__reads++;await wait(LAT);if(localStorage.getItem('__docfail')==='1'&&r.path.split('/').length===4&&r.path.split('/')[2]==='books'){localStorage.setItem('__docfail','0');throw Object.assign(new Error('Failed to get document because the client is offline.'),{code:'unavailable'});}   // __docfail=1: the next read of a book's header fails once
+  if(docs.has(r.path)){cache.add(r.path);save();}return snap(r.path);}
 export async function getDocFromCache(r){await wait(CLAT);if(!cache.has(r.path)) throw Object.assign(new Error('Failed to get document from cache.'),{code:'unavailable'});return snap(r.path);}
 export async function getDocs(c){
   if(c.mem){if(!navigator.onLine) throw Object.assign(new Error('Failed to get documents from server. Client is offline.'),{code:'unavailable'});
     if(!localStorage.getItem('__pagesauth')||localStorage.getItem('__memfail')) throw Object.assign(new Error('boom'),{code:'permission-denied'});
-    await wait(LAT);const k=under(c.path);window.__memReads=(window.__memReads||0)+Math.max(1,k.length);return query(k);}   // server only: nothing enters the cache
-  await wait(LAT);const k=under(c.path);window.__reads+=Math.max(1,k.length);k.forEach(p=>cache.add(p));save();return query(k);}
+    await wait(LAT);if(localStorage.getItem('__memempty')) return query([]);   // what the SDK answers when it decides it is offline: its cache, which is empty (no error)
+    const k=under(c.path);window.__memReads=(window.__memReads||0)+Math.max(1,k.length);return query(k);}   // server only: nothing enters the cache
+  await wait(LAT);if(localStorage.getItem('__chunkfail')&&c.path.endsWith('/chunks')) throw Object.assign(new Error('Failed to get documents from server.'),{code:'unavailable'});
+  const k=under(c.path);window.__reads+=Math.max(1,k.length);k.forEach(p=>cache.add(p));save();return query(k);}
 export async function getDocsFromCache(c){await wait(CLAT);return query(under(c.path).filter(p=>cache.has(p)));}
 const isDocPath=p=>p.split('/').length%2===0;
 const notify2=s=>isDocPath(s.path)?snap(s.path):query(under(s.path));

@@ -39,6 +39,18 @@ export function agoLabel(t, now) {
   return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(y ? { year: 'numeric' } : {}) });
 }
 
+// Read the next chapter ahead? n: the open chapter's pages, at: the page shown (0-based), next: the next chapter's shelf entry
+// or null, in page view, on line, data saver off. Only a book of pages (its shelf entry has no words), a few pages from the end.
+export const AHEAD_PAGES = 3;
+export function aheadWanted({ pageView, online, saveData, n, at, next }) {
+  return !!pageView && !!online && !saveData && !!next && next.words === 0 && n > 0 && at >= n - AHEAD_PAGES;
+}
+// "Last chapter: 0.4 s, from this device" (Settings → Downloads on this device); '' when there is none yet. last: { ms, from }
+export function lastChapterLine(last) {
+  if (!last || !(last.ms >= 0)) return '';
+  return `Last chapter: ${(last.ms / 1000).toFixed(1)} s, from ${last.from === 'device' ? 'this device' : 'the server'}`;
+}
+
 const NAME = 'own-shelf-downloads';
 let shared = null;
 const open = () => shared || (shared = new Promise(res => {

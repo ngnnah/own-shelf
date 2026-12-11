@@ -209,22 +209,52 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
   }
   // A book with no words may be a book of pages (a manga chapter): its pictures are read around Firebase's persistent store and
   // kept in the app's own (pages), where one chapter can be removed alone. → the book, or null to read it as any other book:
-  // not a book of pages, or the read failed. Offline with no copy it is null too, and get('doc:') answers undefined.
-  async function pagesDoc(id, head) {
+  // not a book of pages, or the read failed or came back empty (the SDK answers an empty snapshot, not an error, when it has
+  // decided it is offline). Offline with no copy it is null too, and get('doc:') answers undefined.
+  // One read per chapter at a time (flights): the open and a prefetch of the same chapter share it. (A save that is still
+  // running needs no wait: IndexedDB runs a later read of the same store after it.)
+  // from: where a chapter was last read from ('device' or 'server'); unreached: chapters whose last read got no answer.
+  const flights = new Map(), from = new Map(), unreached = new Set();
+  function pagesDoc(id, head) {
+    if (!flights.has(id)) flights.set(id, pagesRead(id, head).finally(() => flights.delete(id)));
+    return flights.get(id);
+  }
+  async function pagesRead(id, head) {
     const { nChunks, ...rest } = head, want = nChunks || 1;
     const build = parts => ({ ...rest, blocks: parts.slice(0, nChunks || parts.length).flatMap(p => p.blocks || []) });
     const byI = list => list.sort((a, b) => a.i - b.i);
     let snap = null;
     try { snap = await fs.getDocsFromCache(col('books', id, 'chunks')); } catch (e) {}
-    if (snap && !snap.empty && snap.docs.length >= want) return build(byI(snap.docs.map(d => d.data())));   // already in Firebase's store: opened before downloads, or added here
+    if (snap && !snap.empty && snap.docs.length >= want) { from.set(id, 'device'); return build(byI(snap.docs.map(d => d.data()))); }   // already in Firebase's store: opened before downloads, or added here
     if (!pages.online()) return null;
     let parts;
     try { parts = await pages.fetch(id); } catch (e) { return null; }
-    if (!parts || parts.length < want) return null;
+    if (!parts || parts.length < want) return null;   // empty or partial: read it the normal way, never "not found"
     const doc = build(byI(parts));
     if (!pages.is(doc)) return null;
+    from.set(id, 'server');
     pages.save(id, doc);   // not waited for
     return doc;
+  }
+  // The header of a book: the cache first, then the server, twice at most (8 s, then 15 s): a stream that has just woken after
+  // the app was in the background answers late or fails once. → { head } | { gone: true } (the server says there is none)
+  // | { unreached: true } (no answer, which is not the same as missing).
+  async function headerOf(id) {
+    const r = ref('books', id);
+    try { const s = await fs.getDocFromCache(r); if (s.exists()) return { head: s.data() }; } catch (e) {}
+    for (const ms of [8000, 15000]) {
+      let timer, snap = null;
+      try {
+        snap = await Promise.race([fs.getDoc(r), new Promise(res => { timer = setTimeout(() => res('timeout'), ms); })]);
+      } catch (e) { snap = null; }
+      clearTimeout(timer);
+      if (snap && snap !== 'timeout') {
+        if (snap.exists()) return { head: snap.data() };
+        if (!(snap.metadata && snap.metadata.fromCache)) return { gone: true };
+      }
+      if (pages && !pages.online()) break;
+    }
+    return { unreached: true };
   }
   async function chunkDocs(id) {
     let snap = null;
@@ -307,6 +337,21 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
   return {
     kind: 'cloud', uid,
     async open() {},
+    // Where get('doc:<id>') last read a book from: 'device' (the app's store or Firebase's) or 'server'; and whether it got no
+    // answer (a failed or timed-out read), as against the book not being there
+    docFrom: id => from.get(id) || '',
+    unreached: id => unreached.has(id),
+    // Read a book of pages into the app's store ahead of its being opened. → true when this device holds it after, false when it
+    // is not a book of pages, the device is offline, or the read failed. Never throws; an open of the same chapter shares the read.
+    async prefetch(id) {
+      try {
+        if (!pages || !pages.online()) return false;
+        if (await pages.get(id)) return true;
+        const { head } = await headerOf(id);
+        if (!head || head.words) return false;
+        return !!(await pagesDoc(id, head));
+      } catch (e) { return false; }
+    },
     async get(k) {
       const [kind, id] = split(k);
       if (kind === 'state') {
@@ -317,22 +362,25 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
       }
       if (pending.has(k)) return plain(pending.get(k).v);
       if (kind === 'doc') {
+        unreached.delete(id);
         const own = pages ? await pages.get(id) : null;
-        if (own) return own.doc;
-        const h = await cacheFirst(ref('books', id));
-        if (!h || !h.exists()) return undefined;
-        const head = h.data();
+        if (own) { from.set(id, 'device'); return own.doc; }
+        const { head, unreached: no } = await headerOf(id);
+        if (!head) { if (no) unreached.add(id); return undefined; }
+        from.set(id, 'server');   // unless the chunks are in Firebase's store (pagesRead says so)
         if (pages && !head.words) {
           const got = await pagesDoc(id, head);
           if (got) return got;
           if (!pages.online()) return undefined;
         }
         const snap = await chunkDocs(id);
-        const parts = snap.docs.map(d => d.data()).sort((a, b) => a.i - b.i);
+        let parts = snap.docs.map(d => d.data()).sort((a, b) => a.i - b.i);
         if (parts.length < (head.nChunks || 0)) {
           const s2 = await fs.getDocs(col('books', id, 'chunks'));
-          parts.splice(0, parts.length, ...s2.docs.map(d => d.data()).sort((a, b) => a.i - b.i));
+          parts = s2.docs.map(d => d.data()).sort((a, b) => a.i - b.i);
         }
+        // a book of pages short of its chunks is not the book: say there was no answer, don't show a part
+        if (parts.length < (head.nChunks || 0) && pages && !head.words && pages.online()) { unreached.add(id); return undefined; }
         const { nChunks, ...rest } = head;
         return { ...rest, blocks: parts.slice(0, nChunks || parts.length).flatMap(p => p.blocks || []) };
       }

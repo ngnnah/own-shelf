@@ -1,5 +1,5 @@
 // downloads.js: the cleanup rule, the setting, the labels. (The IndexedDB side is tested in tests/browser/downloads.mjs.)
-import {expiredIds,sweepDue,agoLabel,totalBytes,recordBytes,dlDaysOf,DAY,SWEEP_EVERY,DL_CHOICES} from './downloads.js';
+import {expiredIds,sweepDue,agoLabel,totalBytes,recordBytes,dlDaysOf,DAY,SWEEP_EVERY,DL_CHOICES,aheadWanted,lastChapterLine} from './downloads.js';
 import {ok,done} from './test-util.mjs';
 
 const now=new Date(2026,11,10,15,0).getTime();
@@ -18,4 +18,11 @@ ok('the setting: 7 by default, 0, 7 and 30 kept, anything else back to 7',dlDays
 ok('last read: today, yesterday, n days ago, then the date',agoLabel(ago(0),now)==='today'&&agoLabel(now-3*3600e3,now)==='today'&&agoLabel(ago(1),now)==='yesterday'&&agoLabel(ago(3),now)==='3 days ago'&&agoLabel(ago(13),now)==='13 days ago'&&/\d/.test(agoLabel(ago(20),now))&&!/ago/.test(agoLabel(ago(20),now)));
 ok('a date from another year carries the year; never opened says so',/2025/.test(agoLabel(new Date(2025,2,3).getTime(),now))&&!/2026/.test(agoLabel(ago(20),now))&&agoLabel(0,now)==='not opened');
 ok('sizes: the blocks\' own JSON length, summed',recordBytes({blocks:[{src:'x'.repeat(100)}]})>100&&recordBytes({})===2&&totalBytes([{bytes:3},{bytes:4},{}])===7);
+const A={pageView:true,online:true,saveData:false,n:20,at:17,next:{id:'x',words:0}};
+ok('read ahead: page view, on line, 3 pages from the end of a book of pages, the next one a book of pages',aheadWanted(A)&&aheadWanted({...A,at:19})&&aheadWanted({...A,n:3,at:0}));
+ok('not before the last three pages',!aheadWanted({...A,at:16})&&!aheadWanted({...A,at:0}));
+ok('not offline, not with the data saver on, not in scroll view',!aheadWanted({...A,online:false})&&!aheadWanted({...A,saveData:true})&&!aheadWanted({...A,pageView:false}));
+ok('not when no chapter follows, or the next book is text (words), or the book is empty',!aheadWanted({...A,next:null})&&!aheadWanted({...A,next:{id:'t',words:40}})&&!aheadWanted({...A,next:{id:'u'}})&&!aheadWanted({...A,n:0,at:0}));
+ok('the last-chapter line: seconds to one decimal, and where it came from',lastChapterLine({ms:400,from:'device'})==='Last chapter: 0.4 s, from this device'&&lastChapterLine({ms:2840,from:'server'})==='Last chapter: 2.8 s, from the server'&&lastChapterLine({ms:0,from:'device'})==='Last chapter: 0.0 s, from this device');
+ok('no line before a chapter was opened here',lastChapterLine(undefined)===''&&lastChapterLine({})===''&&lastChapterLine({ms:-1,from:'server'})==='');
 done();
