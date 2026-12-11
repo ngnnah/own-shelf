@@ -4,7 +4,7 @@
 // DevTools protocol) stops a swipe turning; no end page between chapters (a swipe past the last page opens the next chapter), the end page kept on a chapter with nothing after it; a swipe
 // back from page 1 opening the chapter before at its last page; a chapter beyond opening only once the finger lifts, and
 // not when the strip is carried onto an outer slide just as a chapter opens; the place (ST.pg) surviving a reload and a mode switch;
-// progress and finishing; the bar's bookmark button in Page view (shown only there, follows the page, add, remove, Undo, disabled on the end page, 390 and 320 px); the mini bar (Shelf, the page number, the view switch) while the full bar is hidden; a bookmark on a page and its jump; Scroll mode and a book with text unchanged.
+// a swipe moving exactly one page (slow or a flick, right to left and left to right), never leaving the chapter from a middle page, and leaving it once and only from the last (first) page; chapter moves replacing the history entry, so Back goes to the shelf in one step; progress and finishing; the bar's bookmark button in Page view (shown only there, follows the page, add, remove, Undo, disabled on the end page, 390 and 320 px); the mini bar (Shelf, the page number, the view switch) while the full bar is hidden; a bookmark on a page and its jump; Scroll mode and a book with text unchanged.
 // Usage: node tests/browser/pager.mjs [repo dir]
 // Screenshots: out/pager-*.png, and manga-paged-*.png in $SHOTS_DIR when it is set.
 import {writeFileSync} from 'node:fs';
@@ -724,5 +724,52 @@ await t.run(async()=>{
     await page.emulateMediaFeatures([{name:'prefers-color-scheme',value:'light'}]);
     await saved('c2',s=>s.pg>=0);await page.setViewport({width:896,height:414,deviceScaleFactor:2,isMobile:true,hasTouch:true});await sleep(900);
     await t.reader();await sleep(400);await sh('pager-minibar-landscape-light.png');
+  }
+
+  // ---- a swipe moves one page; only the last page's swipe (first page's, backward) leaves the chapter, once; moving between
+  // chapters replaces the history entry, so Back goes to where reading started (Nhat, 2026-12-11: "swiping left and right sometimes
+  // jump to a different chapter or pages or just jump out back to homepage ... works for just tap either edges")
+  {
+    await page.setViewport({width:390,height:844,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+    if(await vis('#pager')||await vis('#reader')) await page.evaluate(()=>document.querySelector('#bHome').click());
+    await page.waitForSelector('#shelf:not(.hidden)');
+    const setDir=d=>page.evaluate(d=>localStorage.setItem('upwind:pgdir',JSON.stringify(d)),d);
+    // a finger drag by dx in a few steps: slow (10 steps, 8 ms apart) or a flick (3 steps, 6 ms), both lifting while moving
+    const drag=async(dx,flick)=>{const y=420,x0=dx>0?45:345,n=flick?3:10,gap=flick?6:8;await page.touchscreen.touchStart(x0,y);for(let i=1;i<=n;i++){await page.touchscreen.touchMove(x0+dx*i/n,y);await sleep(gap);}await page.touchscreen.touchEnd();await sleep(450);};
+    const nav=()=>page.evaluate(()=>window.__nav.slice());
+    const chap=()=>page.$eval('.hero h1',h=>h.textContent.replace(/^.*·\s*\d+\.\s*/,'').trim()).catch(()=>'');
+    const hook=()=>page.evaluate(()=>{window.__nav=[];for(const k of ['pushState','replaceState']){const f=history[k].bind(history);history[k]=(s,t,u)=>{window.__nav.push(k+' '+u);return f(s,t,u);};}});
+    for(const dir of ['rtl','ltr']){
+      const fwd=dir==='rtl'?250:-250,bwd=-fwd; // the swipe toward the next page, and back
+      await setDir(dir);if(dir==='rtl') await hook();
+      await openBook('Test Manga · 2');
+      await until(()=>/^\d \/ 4$/.test(document.querySelector('#barTitle small').textContent));
+      while((await where())!=='1 / 4'){await tapAt(dir==='rtl'?.88:.12);} // it reopens where it was left
+      const tag=dir.toUpperCase();
+      await page.evaluate(()=>{window.__nav=[];}); // opening from the shelf pushes its entry; what follows is page view's
+      await drag(fwd);ok(`${tag}: a swipe forward moves exactly one page`,await at('2 / 4'));
+      await drag(fwd,true);ok(`${tag}: a flick forward moves exactly one page (no skipping)`,await at('3 / 4'));
+      await drag(bwd,true);ok(`${tag}: a flick back moves exactly one page`,await at('2 / 4'));
+      for(let k=0;k<3;k++){await drag(fwd,k%2===0);await drag(bwd,k%2===1);}
+      ok(`${tag}: swipes to and fro on middle pages never change chapter`,(await chap())==='Two'&&(await nav()).length===0&&await at('2 / 4'));
+      await drag(fwd);await drag(fwd);
+      ok(`${tag}: the swipe onto the last page stays in the chapter`,(await at('4 / 4'))&&(await chap())==='Two'&&(await nav()).length===0);
+      await drag(fwd);
+      ok(`${tag}: the next swipe forward opens the next chapter at its first page`,(await until(()=>/Three/.test(document.querySelector('.hero h1').textContent)))&&await at('1 / 2'));
+      await sleep(900);
+      ok(`${tag}: …once, and by replacing the history entry: ${JSON.stringify(await nav())}`,(await nav()).length===1&&/^replaceState/.test((await nav())[0]));
+      await drag(bwd);
+      ok(`${tag}: a swipe back from page 1 opens the chapter before at its last page`,(await until(()=>/Two/.test(document.querySelector('.hero h1').textContent)))&&await at('4 / 4'));
+      await sleep(900);
+      await tapAt(dir==='rtl'?.12:.88);
+      ok(`${tag}: a tap on the forward edge of the last page opens the next chapter, as before`,(await until(()=>/Three/.test(document.querySelector('.hero h1').textContent)))&&await at('1 / 2'));
+      await sleep(900);
+      ok(`${tag}: three chapter moves, no push: ${JSON.stringify(await nav())}`,(await nav()).length===3&&(await nav()).every(n=>/^replaceState/.test(n)));
+      // Back from the third chapter goes to the shelf in one step, where reading started
+      await page.evaluate(()=>history.back());
+      ok(`${tag}: Back after moving through chapters returns to the shelf in one step`,await until(()=>!document.querySelector('#shelf').classList.contains('hidden')&&!/book=/.test(location.search)));
+      await sleep(300);
+    }
+    await setDir('rtl');
   }
 });

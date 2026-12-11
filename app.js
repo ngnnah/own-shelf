@@ -1226,7 +1226,7 @@ async function openBook(id,opts){
   pgStart(d,opts);show('reader');buildReader();holdPos=PAGES&&!PGON;document.body.classList.remove('pgbars');$('#busy').classList.add('hidden');
   ls.set('last',id);
   if(nav!=='none'&&new URLSearchParams(location.search).get('book')!==id){
-    if(nav==='replace') history.replaceState(null,'',appUrl('book',id));
+    if(nav==='replace') history.replaceState(history.state,'',appUrl('book',id)); // the entry keeps its mark (shelf-book), so Back and the reader's shelf button still step back to where reading began
     else history.pushState({own:fromShelf?'shelf-book':'book'},'',appUrl('book',id));
   }
   const h=opts&&opts.hl&&HL.find(x=>x.id===opts.hl);
@@ -1353,7 +1353,7 @@ function seriesHTML(){
     top:sr.series?`<p class="seriesline">${sr.prev?`<a href="${esc(appUrl('book',sr.prev.id))}" data-seq="${esc(sr.prev.id)}" aria-label="Previous: ${esc(seqTitle(sr.pre,sr.prev.title))}">‹</a>`:'<span class="off">‹</span>'}<span><a class="sl-link" href="${esc(appUrl('shelf',sr.shelf))}" data-contents="${esc(sr.shelf)}">${ICO_LIST}<span>${esc(sr.name)}</span></a><span class="tail"> · ${sr.pos} of ${sr.total}</span></span>${sr.next?`<a href="${esc(appUrl('book',sr.next.id))}" data-seq="${esc(sr.next.id)}" aria-label="Next: ${esc(seqTitle(sr.pre,sr.next.title))}">›</a>`:'<span class="off">›</span>'}</p>`:'',
     end:`<nav class="seq" aria-label="${esc(sr.name)}">${sr.prev?a(sr.prev,'prev',`<span aria-hidden="true">←</span> ${t(sr.prev)}`):'<span></span>'}<a class="btn ghost ct-link" href="${esc(appUrl('shelf',sr.shelf))}" data-contents="${esc(sr.shelf)}">${ICO_LIST}Contents</a>${sr.next?a(sr.next,'next',`${t(sr.next)} <span aria-hidden="true">→</span>`):'<span></span>'}</nav>`};
 }
-document.addEventListener('click',e=>{const c=e.target.closest('a[data-contents]');if(c&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.button){e.preventDefault();closeDrawers();openContents(c.dataset.contents);return;}const a=e.target.closest('a[data-seq]');if(!a||e.metaKey||e.ctrlKey||e.shiftKey||e.button) return;e.preventDefault();(async()=>{if(DOC){keepPos();await saveState(true);}openBook(a.dataset.seq);})();}); // this book's place is kept first, as leaving for the shelf does
+document.addEventListener('click',e=>{const c=e.target.closest('a[data-contents]');if(c&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.button){e.preventDefault();closeDrawers();openContents(c.dataset.contents);return;}const a=e.target.closest('a[data-seq]');if(!a||e.metaKey||e.ctrlKey||e.shiftKey||e.button) return;e.preventDefault();(async()=>{const pgm=PGON;if(DOC){keepPos();await saveState(true);}openBook(a.dataset.seq,pgm?{nav:'replace'}:undefined);})();}); // this book's place is kept first, as leaving for the shelf does
 function buildReader(){
   const col=$('#col');blockIndex={};order={};secOf={};picIndex={};
   PAGES=isPages(DOC);PGON=PAGES&&pgMode();col.classList.toggle('paged',PAGES);col.classList.toggle('one',PAGES&&DOC.sections.length<2);
@@ -1898,7 +1898,7 @@ function pgSettle(){
 async function pgSide(side){
   if(pgLeaving) return;
   const sr=seriesOf(DOC.id),to=sr&&sr[side==='next'?'next':'prev'];if(!to) return;
-  pgLeaving=true;keepPos();await saveState(true);openBook(to.id,{pg:side==='next'?0:'last'});
+  pgLeaving=true;keepPos();await saveState(true);openBook(to.id,{pg:side==='next'?0:'last',nav:'replace'}); // a chapter is the same reading: its entry replaces this one, so Back (the edge swipe included) leaves for where reading began, not through every chapter (Nhat, 2026-12-11)
 }
 function pgGo(i){ // to page i (the end page is DOC.blocks.length), as a swipe would
   const pg=$('#pager'),s=pgSlide(i);if(!s) return;
