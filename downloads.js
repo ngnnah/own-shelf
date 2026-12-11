@@ -81,6 +81,21 @@ export function firstChapters({ shelf, parts, have, handled, count = FIRST_CHAPT
   if (!part || part.books.some(b => !(b.words > 0))) return [];
   return part.books.slice(0, count).map(b => b.id);
 }
+// Choose chapters (the select bar). ids: the chapters as a page shows them; the ids from `a` to `b`, both in, whichever comes
+// first; [] when either is not there.
+export function rangeBetween(ids, a, b) {
+  const i = ids.indexOf(a), j = ids.indexOf(b);
+  return i < 0 || j < 0 ? [] : ids.slice(Math.min(i, j), Math.max(i, j) + 1);
+}
+// The picks in reading order: `at` is a Map id → position; picks it doesn't know keep their order, after the rest.
+export function inOrder(ids, at) {
+  return ids.map((id, i) => [id, i]).sort((x, y) => (at.has(x[0]) ? at.get(x[0]) : Infinity) - (at.has(y[0]) ? at.get(y[0]) : Infinity) || x[1] - y[1]).map(x => x[0]);
+}
+// The bar's status: "12 selected · 8 on this device"; on is -1 when there is no device store (local mode).
+export function pickLine(n, on) {
+  if (!n) return 'Tap books to select';
+  return on >= 0 ? `${n} selected · ${on} on this device` : `${n} selected`;
+}
 // Settings rows: a shelf with more than one book on the device is one row (name, count, size, its own Remove); the rest stay
 // one row each. info: saved records, shelfOf(id) → shelf id or '', nameOf(shelfId) → name. Newest opened first.
 export function groupDownloads(info, shelfOf, nameOf) {

@@ -1,5 +1,5 @@
 // downloads.js: the cleanup rule, the setting, the labels. (The IndexedDB side is tested in tests/browser/downloads.mjs.)
-import {expiredIds,sweepDue,agoLabel,totalBytes,recordBytes,dlDaysOf,DAY,SWEEP_EVERY,DL_CHOICES,aheadWanted,lastChapterLine,shelfSummary,toFetch,estimateBytes,needsAsk,progressLine,firstChapters,groupDownloads,sizeText,CHUNK_MAX,BIG_DOWNLOAD} from './downloads.js';
+import {expiredIds,sweepDue,agoLabel,totalBytes,recordBytes,dlDaysOf,DAY,SWEEP_EVERY,DL_CHOICES,aheadWanted,lastChapterLine,shelfSummary,toFetch,estimateBytes,needsAsk,progressLine,firstChapters,groupDownloads,sizeText,CHUNK_MAX,BIG_DOWNLOAD,rangeBetween,inOrder,pickLine} from './downloads.js';
 import {ok,done} from './test-util.mjs';
 
 const now=new Date(2026,11,10,15,0).getTime();
@@ -46,4 +46,13 @@ const infos=[{id:'a',bytes:3e6,opened:5},{id:'b',bytes:1e6,opened:9},{id:'c',byt
 const g=groupDownloads(infos,shOf,x=>'Shelf '+x);
 ok('Settings rows: two books of one shelf are one row with count, size and its own ids; a lone book of a shelf and a loose book stay single',g.length===3&&g[0].kind==='shelf'&&g[0].name==='Shelf s1'&&g[0].n===2&&g[0].bytes===4e6&&g[0].ids.join()==='a,b'&&g[1].kind==='book'&&g[1].id==='c'&&g[2].id==='d');
 ok('Settings rows: newest opened first, and nothing is lost',groupDownloads([],shOf,String).length===0&&g.reduce((a,r)=>a+(r.n||1),0)===4);
+
+// Choose chapters
+const ids=['a','b','c','d','e','f'];
+ok('a range runs from the anchor to the target, both in',rangeBetween(ids,'b','e').join()==='b,c,d,e');
+ok('a range runs either way (the target before the anchor)',rangeBetween(ids,'e','b').join()==='b,c,d,e');
+ok('a range of one is that one; a missing end gives none',rangeBetween(ids,'c','c').join()==='c'&&rangeBetween(ids,'x','c').length===0&&rangeBetween(ids,'c','x').length===0&&rangeBetween([],'a','b').length===0);
+ok('the picks come in reading order; those the page does not know follow, in the order picked',inOrder(['d','z','a','y','c'],new Map(ids.map((x,i)=>[x,i]))).join()==='a,c,d,z,y');
+ok('the bar says how many are picked and how many are on this device',pickLine(12,8)==='12 selected · 8 on this device'&&pickLine(1,0)==='1 selected · 0 on this device');
+ok('with no device store (on is -1) it only counts; with none picked it invites a tap',pickLine(3,-1)==='3 selected'&&pickLine(0,5)==='Tap books to select'&&pickLine(0,-1)==='Tap books to select');
 done();

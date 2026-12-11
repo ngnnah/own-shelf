@@ -162,6 +162,10 @@
 //                   sheet: "8 of 12 chapters on this device · size", Download all (progress, stops offline, keeps what came), Remove from this
 //                   device, a manga estimate and the question over 200 MB; a novel shelf's first three chapters on their own (once, never manga,
 //                   not offline, not with the data saver); a restore file leaves only those three; Settings groups a shelf; 44 px at 390 and 320
+//   chapterpicks.mjs Choose chapters (v66): a download mark on every chapter this device holds (Grid, Contents, Covers; none in local mode), the
+//                   shelf sheet's Choose chapters opening the page in select mode, a tap, a press-and-hold or Shift-click picking a range, a series
+//                   heading picking its series, the bar's Download (only the missing, a question over 200 MB, Stop) and Remove from device, Delete
+//                   still to the Trash; 320, 390 and 1280 px fit; screenshots chapter-picks-*.png
 //   chapterload.mjs Chapter to chapter, signed in: the second Firestore is signed in at start; it failing, answering empty, or a header read
 //                   failing once, still opens the chapter; no answer says so and never leaves "Reading…"; the next chapter is read ahead a few
 //                   pages from the end (not offline, not with the data saver on, books of pages only) and then opens from this device;
@@ -210,7 +214,7 @@ import {fileURLToPath} from 'node:url';
 import {launch,quit} from './lib.mjs';
 
 const here=dirname(fileURLToPath(import.meta.url));
-const files=['smoke.mjs','notebook.mjs','search.mjs','notefilter.mjs','join.mjs','deletes.mjs','trash.mjs','undo.mjs','length.mjs','finish.mjs','shelf.mjs','shelves.mjs','grid.mjs','kindle.mjs','words.mjs','wordbox.mjs','notesheet.mjs','wordsheet.mjs','fastscroll.mjs','wordcard.mjs','study.mjs','progress.mjs','sort.mjs','migrate.mjs','linkimport.mjs','paste.mjs','setup.mjs','colours.mjs','signin.mjs','dialogs.mjs','overflow.mjs','looks.mjs','looks-personal.mjs','commonplace.mjs','links.mjs','libsearch.mjs','libsearch-speed.mjs','pictures.mjs','pages.mjs','pager.mjs','pagepen.mjs','bookplates.mjs','series.mjs','swipe.mjs','trashbin.mjs','export-pick.mjs','contents.mjs','shelfgrid.mjs','bookmarks.mjs','bookmark-counts.mjs','searchexit.mjs','marksync.mjs','restoreprogress.mjs','scenes.mjs','scores.mjs','anime.mjs','anime-words.mjs','moments-many.mjs','downloads.mjs','shelfdownloads.mjs','chapterload.mjs','autoupdate.mjs'];
+const files=['smoke.mjs','notebook.mjs','search.mjs','notefilter.mjs','join.mjs','deletes.mjs','trash.mjs','undo.mjs','length.mjs','finish.mjs','shelf.mjs','shelves.mjs','grid.mjs','kindle.mjs','words.mjs','wordbox.mjs','notesheet.mjs','wordsheet.mjs','fastscroll.mjs','wordcard.mjs','study.mjs','progress.mjs','sort.mjs','migrate.mjs','linkimport.mjs','paste.mjs','setup.mjs','colours.mjs','signin.mjs','dialogs.mjs','overflow.mjs','looks.mjs','looks-personal.mjs','commonplace.mjs','links.mjs','libsearch.mjs','libsearch-speed.mjs','pictures.mjs','pages.mjs','pager.mjs','pagepen.mjs','bookplates.mjs','series.mjs','swipe.mjs','trashbin.mjs','export-pick.mjs','contents.mjs','shelfgrid.mjs','bookmarks.mjs','bookmark-counts.mjs','searchexit.mjs','marksync.mjs','restoreprogress.mjs','scenes.mjs','scores.mjs','anime.mjs','anime-words.mjs','moments-many.mjs','downloads.mjs','shelfdownloads.mjs','chapterpicks.mjs','chapterload.mjs','autoupdate.mjs'];
 const jobs=Math.max(1,Math.floor(Number(process.env.TEST_JOBS))||4),live=jobs===1;
 // Every file serves on its own port: two on one port fail when they run at once, as bookmarks and contents did in one
 // shard (2026-12-08). Checked before anything starts.
@@ -231,15 +235,15 @@ const repo=resolve(args[0]||join(here,'..','..'));
 // and from what each file imports. app.js and index.html are the app itself, so they map to everything.
 const sel=(...f)=>f.map(x=>x+'.mjs');
 const covers=[
-  ['app.js','*'],['index.html','*'],['tests/browser/lib.mjs','*'],['tests/browser/fakefirebase.mjs',sel('libsearch','libsearch-speed','marksync','paste','pages','downloads','shelfdownloads','chapterload')],['downloads.js',sel('downloads','shelfdownloads','chapterload','pages')],['tests/browser/run.mjs','*'],
+  ['app.js','*'],['index.html','*'],['tests/browser/lib.mjs','*'],['tests/browser/fakefirebase.mjs',sel('libsearch','libsearch-speed','marksync','paste','pages','downloads','shelfdownloads','chapterpicks','chapterload')],['downloads.js',sel('downloads','shelfdownloads','chapterpicks','chapterload','pages')],['tests/browser/run.mjs','*'],
   ['parse.js',sel('bookmark-counts','linkimport','kindle','paste','smoke','commonplace','pages','pager','pagepen')],
-  ['store.js',sel('restoreprogress','pages','pager','smoke','trash','shelves','commonplace','migrate','libsearch','libsearch-speed','bookplates','trashbin','marksync','scores','downloads','shelfdownloads','chapterload')],
+  ['store.js',sel('restoreprogress','pages','pager','smoke','trash','shelves','commonplace','migrate','libsearch','libsearch-speed','bookplates','trashbin','marksync','scores','downloads','shelfdownloads','chapterpicks','chapterload')],
   ['vocab.js',sel('words','wordcard','wordsheet','study','progress','sort','notesheet','join','undo')],
   ['sw.js',sel('smoke','autoupdate')],['update.js',sel('autoupdate')],['manifest.webmanifest',sel('smoke')],
   ['config.js',sel('setup','signin','paste')],
   ['textures/',sel('looks')],
   ['art/',sel('looks-personal','scenes')],
-  ['styles.css',sel('restoreprogress','pages','pager','pagepen','searchexit','contents','shelfgrid','overflow','looks','looks-personal','wordbox','notesheet','wordsheet','fastscroll','grid','shelves','colours','length','progress','libsearch','pictures','bookplates','trashbin','scores','scenes','downloads','shelfdownloads','chapterload')],
+  ['styles.css',sel('restoreprogress','pages','pager','pagepen','searchexit','contents','shelfgrid','overflow','looks','looks-personal','wordbox','notesheet','wordsheet','fastscroll','grid','shelves','colours','length','progress','libsearch','pictures','bookplates','trashbin','scores','scenes','downloads','shelfdownloads','chapterpicks','chapterload')],
   ['tests/fixtures/artifact-backup.json',sel('migrate')],
   ['tests/fixtures/rich-paste.html',sel('smoke','notebook','join','undo','words','wordcard','wordbox','notesheet','wordsheet','sort','paste','signin','setup','study')],
   ['tests/fixtures/kindle-notebook.html',sel('kindle','grid','colours','overflow','shelves','shelf')],

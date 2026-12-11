@@ -69,7 +69,7 @@
     <button type="button" role="menuitem" data-bm="pick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="4"/><path d="M8 12.5l3 3 5-6"/></svg>Select books</button>
     <button type="button" role="menuitem" data-bm="trash"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M5.5 7l1 12a2 2 0 002 2h7a2 2 0 002-2l1-12M9 7V4h6v3"/></svg>Open Trash</button>
   </div>
-  <div class="pick-bar hidden" id="pickBar" role="toolbar" aria-label="Selected books"><span id="pickN" role="status"></span><button class="btn ghost" id="pickCancel" type="button">Cancel</button><button class="btn danger" id="pickDel" type="button" disabled>Delete</button></div>
+  <div class="pick-bar hidden" id="pickBar" role="toolbar" aria-label="Selected books"><span id="pickN" role="status"></span><button class="btn ghost" id="pickCancel" type="button">Cancel</button><button class="btn ghost hidden" id="pickDl" type="button" disabled>Download</button><button class="btn ghost hidden" id="pickRm" type="button" disabled>Remove from device</button><button class="btn danger" id="pickDel" type="button" disabled>Delete</button></div>
 </section>
 <!-- ================= NOTEBOOK ================= -->
 <section id="notebook" class="hidden">
@@ -250,7 +250,7 @@
     <label class="fl">Name<input class="f" id="shName" maxlength="40" autocomplete="off" enterkeyhint="done"></label>
     <p class="err hidden" id="shErr"></p>
     <div class="set-row lnk" id="shLink"><span>Link to this shelf</span><span class="lnk-btns"><button class="btn ghost" id="shContents" type="button">Contents</button><button class="btn ghost" id="shCopy" type="button">Copy link</button></span></div>
-    <div class="sh-dev hidden" id="shDev"><b class="sh-dev-h">On this device</b><p class="sub" id="shDevLine"></p><p class="sub hidden" id="shDevProg" role="status"></p><div class="set-row"><button class="btn ghost" id="shDevAll" type="button">Download all</button><button class="btn ghost" id="shDevRm" type="button">Remove from this device</button></div></div>
+    <div class="sh-dev hidden" id="shDev"><b class="sh-dev-h">On this device</b><p class="sub" id="shDevLine"></p><p class="sub hidden" id="shDevProg" role="status"></p><div class="set-row"><button class="btn ghost" id="shDevPick" type="button">Choose chapters</button><button class="btn ghost" id="shDevAll" type="button">Download all</button><button class="btn ghost" id="shDevRm" type="button">Remove from this device</button></div></div>
     <div class="set-row sh-move" id="shMove"><button class="btn ghost" id="shUp">Move up</button><button class="btn ghost" id="shDown">Move down</button></div>
     <div class="sh-delpick hidden" id="shDelPick"><p id="shDelText"></p><button class="btn danger" id="shDelAll" type="button"></button></div>
     <div class="dlg-acts"><button class="btn danger sp" id="shDel">Delete shelf</button><button class="btn ghost" data-cancel>Cancel</button><button class="btn" id="shSave">Save</button></div>

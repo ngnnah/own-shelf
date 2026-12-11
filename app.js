@@ -1,7 +1,7 @@
 // own-shelf app (formerly Upwind). Started as a Claude artifact (Upwind); all data goes through the store.js adapters.
 import {MARKS_VERSION,makeLocal,makeCloud,clearDeviceCopy,exportShelf,importShelf,BOOKPLATE_MAX,PLATE_BYTES,validPlates,plateRefs,movePlates} from './store.js';
 import {firebaseConfig,WORKER_URL} from './config.js';
-import {makeDownloads,clearDownloads,expiredIds,sweepDue,agoLabel,totalBytes,dlDaysOf,DL_CHOICES,aheadWanted,lastChapterLine,shelfSummary,toFetch,estimateBytes,needsAsk,progressLine,firstChapters,groupDownloads,sizeText} from './downloads.js';
+import {makeDownloads,clearDownloads,expiredIds,sweepDue,agoLabel,totalBytes,dlDaysOf,DL_CHOICES,aheadWanted,lastChapterLine,shelfSummary,toFetch,estimateBytes,needsAsk,progressLine,firstChapters,groupDownloads,sizeText,rangeBetween,pickLine,inOrder} from './downloads.js';
 import * as AN from './anime.js';
 import {reloadNow,FRESH_MS} from './update.js';
 import {wordId,normTerm,termKey,sentenceAround,isDue,schedule,nextLabel,dayStart,progress,dueByDay,LOG_DAYS,logReview,newOn,pruneLog,reviewsByDay,streak,cloze,datamuseUrl,parseDatamuse,wiktionaryUrl,parseWiktionary,baseForms,isFact,factId,factCloze,wordsIn,snapWords,
@@ -670,6 +670,33 @@ $('#shSave').onclick=()=>{
 };
 /* ----- A shelf on this device (the shelf dialog): Download all, Remove from this device, and the first chapters of a novel
    shelf on their own. Signed in only. The app's own store (downloads.js) holds the books; the account is never touched. ----- */
+// The marks: a small download mark on every chapter this device holds, on a shelf's page (Grid tiles, Contents rows, Covers),
+// signed in only. DLC caches id → bytes (one list per change, never per item); the stores that change what's held (save, del,
+// Remove downloaded books) call dlDirty, which reads it again and redraws the marks and the select bar's count.
+let DLC=new Map(),dlLoaded=false,dlT=0;
+const DLM='<svg class="dlm" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5v10M8 9.8l4 4 4-4M5 19.5h14"/></svg>';
+const dlOn=()=>!!(DL&&DB&&DB.kind==='cloud');
+const DLSAY=', on this device';
+function markDl(){
+  const on=dlOn()&&!!shelfOnly;
+  document.querySelectorAll('#shelfBody .ct-row,#shelfBody .cg-t,#shelfBody .cover').forEach(el=>{
+    const has=on&&DLC.has(el.dataset.open);if(el.classList.contains('dl')===has) return;
+    el.classList.toggle('dl',has);
+    const l=el.getAttribute('aria-label')||'';
+    if(has){
+      (el.querySelector('.ct-m')||el).insertAdjacentHTML('afterbegin',DLM);
+      el.setAttribute('aria-label',l+DLSAY);
+    }else{
+      el.querySelectorAll('.dlm').forEach(x=>x.remove());
+      el.setAttribute('aria-label',l.endsWith(DLSAY)?l.slice(0,-DLSAY.length):l);
+    }
+  });
+}
+function dlDirty(){clearTimeout(dlT);dlT=setTimeout(dlSync,120);}
+async function dlSync(){
+  const d=DL;DLC=d?await dlHave():new Map();if(d!==DL) return;
+  dlLoaded=true;markDl();if(PICK) markPicks();if(!$('#shelfM').classList.contains('hidden')) shDevRender();
+}
 const dlHave=async()=>new Map((DL?await DL.list():[]).map(r=>[r.id,r.bytes||0]));
 const dlHandled=()=>ls.get('dlAuto',[]);
 function dlHandle(sh){const l=dlHandled();if(sh&&!l.includes(sh)) ls.set('dlAuto',[...l,sh].slice(-300));}
@@ -685,23 +712,24 @@ async function shDevRender(){
   $('#shDevAll').textContent=running?'Stop':'Download all';
   $('#shDevAll').disabled=!running&&!toFetch(books,have).length;
   $('#shDevRm').disabled=running||!books.some(b=>have.has(b.id));
+  $('#shDevPick').disabled=!books.length;
 }
 const setMClosed=()=>$('#setM').classList.contains('hidden');
-$('#shDevAll').onclick=async()=>{
-  if(shJob&&!shJob.done&&shJob.shelf===shId){shJob.stop=true;return;}
-  if(!DL||!DB||DB.kind!=='cloud') return;
-  const id=shId,books=shelfBooks(id),ids=toFetch(books,await dlHave());if(!ids.length) return;
-  const job=shJob={shelf:id,done:false,stop:false,msg:''},show=()=>{if(shId===id) shDevRender();};
-  const end=msg=>{job.done=true;job.msg=msg;show();if(!setMClosed()) dlRender();};
-  if(navigator.onLine===false){end('You’re offline. Connect, then try again.');return;}
-  if(books.some(b=>b.words===0)){ // a manga shelf: what it would take, from the chapters' sizes, and ask when it is a lot
+// One download job for both Download all and the select bar: ids in reading order (the ones not on this device), a job
+// {done, stop, msg} the caller made, and show() to redraw its status. A manga pick first estimates its size from the headers
+// and asks above BIG_DOWNLOAD. Sets job.done and job.msg (the reason it stopped, or ''); → how many came.
+async function dlRun(ids,job,show){
+  let n=0;
+  const end=msg=>{job.done=true;job.msg=msg;show();if(!setMClosed()) dlRender();return n;};
+  if(navigator.onLine===false) return end('You’re offline. Connect, then try again.');
+  if(ids.some(x=>{const m=META.find(b=>b.id===x);return m&&m.words===0;})){ // a manga job: what it would take, from the chapters' sizes, and ask when it is a lot
     job.msg='Checking the size…';show();
     const heads=new Map();
     for(let i=0;i<ids.length&&!job.stop;i+=8) await Promise.all(ids.slice(i,i+8).map(async x=>{const h=await DB.header(x);heads.set(x,(h&&h.nChunks)||1);}));
     const est=estimateBytes(ids,heads);
-    if(job.stop||(needsAsk(est)&&!await confirmTyped(`Download ${plural(ids.length,'chapter')}?`,`About ${sizeText(est)} at most (an estimate). It uses space on this device, and mobile data away from Wi-Fi.`,'Download',true))){end('');return;}
+    if(job.stop||(needsAsk(est)&&!await confirmTyped(`Download ${plural(ids.length,'chapter')}?`,`About ${sizeText(est)} at most (an estimate). It uses space on this device, and mobile data away from Wi-Fi.`,'Download',true))) return end('');
   }
-  let n=0,why='';
+  let why='';
   for(const x of ids){
     if(job.stop){why='Stopped.';break;}
     if(navigator.onLine===false){why='Stopped: no connection.';break;}
@@ -709,8 +737,20 @@ $('#shDevAll').onclick=async()=>{
     if(!await DB.prefetch(x)){why=navigator.onLine===false?'Stopped: no connection.':'Stopped: a chapter could not be downloaded.';break;}
     n++;
   }
-  if(n) dlHandle(id);
-  end(why?`${why} ${n} of ${ids.length} downloaded.`:'');
+  return end(why?`${why} ${n} of ${ids.length} downloaded.`:'');
+}
+$('#shDevAll').onclick=async()=>{
+  if(shJob&&!shJob.done&&shJob.shelf===shId){shJob.stop=true;return;}
+  if(!DL||!DB||DB.kind!=='cloud') return;
+  const id=shId,books=shelfBooks(id),ids=toFetch(books,await dlHave());if(!ids.length) return;
+  const job=shJob={shelf:id,done:false,stop:false,msg:''};
+  if(await dlRun(ids,job,()=>{if(shId===id) shDevRender();})) dlHandle(id);
+};
+// Choose chapters: the shelf's page, in select mode (the bar's Download and Remove from device act on the picks)
+$('#shDevPick').onclick=async()=>{
+  if(!shId) return;const id=shId;closeModal('#shelfM');
+  if(shelfOnly!==id) await openContents(id);
+  startPick();
 };
 $('#shDevRm').onclick=async()=>{
   const id=shId,have=await dlHave(),ids=shelfBooks(id).map(b=>b.id).filter(x=>have.has(x));if(!ids.length||!DL) return;
@@ -860,7 +900,7 @@ $('#shelf').addEventListener('click',e=>{if(dragClick){dragClick=false;e.stopPro
 // its books (again: none of them); nothing drags. The bar's Delete moves them all to the Trash with one Undo; Cancel or
 // Escape ends it, and so does leaving the shelf. The picks are ids, so they survive a search or a redraw.
 const bin=$('#bin'),binMenu=$('#binMenu');
-let PICK=null,binHeld=false; // PICK: the picked ids in select mode, else null. binHeld: a long press opened the menu
+let PICK=null,PICKAT=null,PJOB=null,binHeld=false; // PICK: the picked ids in select mode, else null. binHeld: a long press opened the menu
 // Removes books from the shelf: only their shelf entries go; content and state stay until the Trash lets go of them.
 // Any with highlights: "yes" typed first (ask: that question's title and button). → their Trash entries, or null.
 async function trashBooks(ids,ask){
@@ -893,34 +933,86 @@ binMenu.addEventListener('keydown',e=>{
 });
 binMenu.addEventListener('focusout',e=>{if(!binMenu.contains(e.relatedTarget)&&e.relatedTarget!==bin) binMenuClose();});
 document.addEventListener('pointerdown',e=>{if(!binMenu.contains(e.target)&&!bin.contains(e.target)) binMenuClose();},true);
-function startPick(){PICK=new Set();document.body.classList.add('picking');$('#pickBar').classList.remove('hidden');markPicks();}
-function endPick(){if(!PICK) return;PICK=null;document.body.classList.remove('picking');$('#pickBar').classList.add('hidden');markPicks();}
+function startPick(){PICK=new Set();PICKAT=null;PJOB=null;document.body.classList.add('picking');$('#pickBar').classList.remove('hidden');markPicks();}
+function endPick(){if(!PICK) return;if(PJOB&&!PJOB.done) PJOB.stop=true;PICK=null;PICKAT=null;PJOB=null;document.body.classList.remove('picking');$('#pickBar').classList.add('hidden');markPicks();}
 // the checks follow PICK; renderShelf redraws #shelfBody, which this observer catches
 function markPicks(){
   document.querySelectorAll('#shelfBody [data-open]').forEach(el=>{
     const on=!!PICK&&PICK.has(el.dataset.open),a=el.tagName==='TR'?'aria-selected':'aria-pressed';(el.closest('.book')||el).classList.toggle('picked',on);
     if(PICK) el.setAttribute(a,on); else el.removeAttribute(a);
   });
-  const n=PICK?PICK.size:0;$('#pickN').textContent=n?`${n} selected`:'Tap books to select';$('#pickDel').disabled=!n;
+  const n=PICK?PICK.size:0,dl=dlOn(),on=PICK?[...PICK].filter(x=>DLC.has(x)):[],run=!!(PJOB&&!PJOB.done);
+  $('#pickN').textContent=PJOB&&PJOB.msg?PJOB.msg:pickLine(n,dl?on.length:-1);$('#pickDel').disabled=!n||run;
+  $('#pickDl').classList.toggle('hidden',!dl);$('#pickRm').classList.toggle('hidden',!dl);
+  $('#pickDl').textContent=run?'Stop':'Download';$('#pickDl').disabled=!run&&!(n&&on.length<n);$('#pickRm').disabled=run||!on.length;
 }
-new MutationObserver(()=>{if(PICK) markPicks();}).observe(shelfBody,{childList:true});
+// the picks changed by hand: a finished download's message gives way to the count again
+const pickChanged=()=>{if(PJOB&&PJOB.done) PJOB=null;markPicks();};
+new MutationObserver(()=>{if(dlLoaded) markDl(); else if(dlOn()) dlSync();if(PICK) markPicks();}).observe(shelfBody,{childList:true});
+// a page's chapters as it shows them (what a range runs over): the visible rows, tiles and covers
+const PICKABLE='.ct-row,.cg-t,.cover';
+const shownItems=()=>[...shelfBody.querySelectorAll(PICKABLE)].filter(el=>el.offsetParent!==null);
+// from the last picked chapter to this one, both ends in, in the order the page shows them; no anchor picks just this one
+function pickRange(id){
+  const ids=shownItems().map(el=>el.dataset.open),r=PICKAT&&rangeBetween(ids,PICKAT,id);
+  (r&&r.length?r:[id]).forEach(x=>PICK.add(x));PICKAT=id;pickChanged();
+}
+// a press-and-hold (~500 ms, cancelled by a move of more than 10 px, so scrolling works) picks the range; its click is swallowed
+let rangeHold=null,rangeHeld=false;
+shelfBody.addEventListener('touchstart',e=>{
+  if(rangeHold){clearTimeout(rangeHold.t);rangeHold=null;}rangeHeld=false;
+  const el=PICK&&e.touches.length===1&&e.target.closest(PICKABLE),p=e.touches[0];if(!el||!el.dataset.open) return;
+  rangeHold={x:p.clientX,y:p.clientY,t:setTimeout(()=>{rangeHeld=true;pickRange(el.dataset.open);},500)};
+},{passive:true});
+document.addEventListener('touchmove',e=>{const p=rangeHold&&e.touches[0];if(p&&Math.hypot(p.clientX-rangeHold.x,p.clientY-rangeHold.y)>10){clearTimeout(rangeHold.t);rangeHold=null;}},{passive:true});
+['touchend','touchcancel'].forEach(t=>document.addEventListener(t,e=>{if(!rangeHold) return;clearTimeout(rangeHold.t);rangeHold=null;if(rangeHeld&&e.cancelable) e.preventDefault();}));
+shelfBody.addEventListener('contextmenu',e=>{if(PICK&&e.target.closest(PICKABLE)) e.preventDefault();}); // Android's long-press menu
+addEventListener('pointerdown',()=>{rangeHeld=false;},true); // a hold whose click never came (touchend cancelled it) doesn't swallow the next press
 // in select mode a tap picks: a cover, a List row or a search result (its snippets too), or a shelf's name (the Grid
 // tray's too) for all its books
 $('#shelf').addEventListener('click',e=>{
   if(!PICK||!shelfBody.contains(e.target)) return;
-  const o=e.target.closest('[data-open],[data-at]'),h=!o&&!e.target.closest('[data-fold],[data-tile]')&&e.target.closest('.shelf-label');if(!o&&!h) return;
+  if(rangeHeld){rangeHeld=false;e.stopPropagation();e.preventDefault();return;} // the click that ends a hold
+  const o=e.target.closest('[data-open],[data-at]'),sr=!o&&e.target.closest('.ct-h'),h=!o&&!sr&&!e.target.closest('[data-fold],[data-tile]')&&e.target.closest('.shelf-label');if(!o&&!sr&&!h) return;
   e.stopPropagation();e.preventDefault();
-  if(o){const id=o.dataset.open||o.dataset.at;PICK.has(id)?PICK.delete(id):PICK.add(id);}
+  if(o){
+    const id=o.dataset.open||o.dataset.at;
+    if(e.shiftKey&&o.matches(PICKABLE)) pickRange(id);
+    else if(PICK.has(id)) PICK.delete(id); else{PICK.add(id);PICKAT=id;} // the anchor is the last chapter picked
+  }
+  else if(sr){ // a series heading: all of that series on the page (again: none of them)
+    const l=[...sr.parentElement.querySelectorAll(PICKABLE)].filter(el=>el.offsetParent!==null).map(el=>el.dataset.open),all=l.every(id=>PICK.has(id));
+    l.forEach(id=>all?PICK.delete(id):PICK.add(id));
+  }
   else{
     const sec=h.closest('.shelf-row,.g-tray'),sh=sec&&(sec.dataset.shelf??sec.dataset.pick);if(!sec) return;
     const l=sh!=null?META.filter(m=>shelfOf(m)===sh).map(m=>m.id):[...sec.querySelectorAll('[data-open]')].map(x=>x.dataset.open),all=l.every(id=>PICK.has(id));
     l.forEach(id=>all?PICK.delete(id):PICK.add(id));
   }
-  markPicks();
+  pickChanged();
 },true);
 $('#shelf').addEventListener('keydown',e=>{if(PICK&&e.key==='Enter'&&e.target.matches('tr[data-open]')){e.stopPropagation();e.target.click();}},true);
 addEventListener('keydown',e=>{if(e.key==='Escape'&&PICK&&!document.querySelector('.modal:not(.hidden)')&&binMenu.classList.contains('hidden')) endPick();},true);
 $('#pickCancel').onclick=endPick;
+// The picks in reading order: the shelf page's order first, then any others as picked
+function pickOrder(){
+  const at=new Map(),o=shelfOnly?shelfParts(shelfOnly).flatMap(p=>p.books):[];o.forEach((m,i)=>at.set(m.id,i));
+  return inOrder([...PICK],at);
+}
+$('#pickDl').onclick=async()=>{
+  if(PJOB&&!PJOB.done){PJOB.stop=true;return;}
+  if(!PICK||!dlOn()) return;
+  const have=await dlHave(),ids=pickOrder().filter(x=>!have.has(x));if(!ids.length) return;
+  const job=PJOB={done:false,stop:false,msg:''};
+  if(await dlRun(ids,job,()=>{if(PJOB===job) markPicks();})) new Set(ids.map(x=>{const m=META.find(b=>b.id===x);return m&&shelfOf(m);})).forEach(dlHandle);
+};
+$('#pickRm').onclick=async()=>{
+  if(!PICK||!dlOn()||(PJOB&&!PJOB.done)) return;
+  const have=await dlHave(),ids=pickOrder().filter(x=>have.has(x));if(!ids.length) return;
+  for(const x of ids) await DL.del(x);
+  new Set(ids.map(x=>{const m=META.find(b=>b.id===x);return m&&shelfOf(m);})).forEach(dlHandle);
+  toast(`Removed ${plural(ids.length,'book')} from this device`);await dlSync();if(!setMClosed()) dlRender();
+};
 $('#pickDel').onclick=async()=>{
   const trs=PICK&&await trashBooks([...PICK]);if(!trs) return; // a "yes" refused keeps the picks
   endPick();renderShelf();movedToTrash(trs.length>1?trs:trs[0],trs.length>1?`Moved ${trs.length} books to Trash`:undefined);
@@ -4008,7 +4100,7 @@ $('#devClear').onclick=async e=>{
     if(DOC){keepPos();await saveState(true);}
     syFlush();
     const r=await clearDeviceCopy({db:fb.db,F:fb.F,flush:()=>DB.flush(),online:()=>navigator.onLine!==false,
-      after:async()=>{await clearDownloads();const d=await lixDb();if(d) d.close();LIX.p=null;await new Promise(res=>{const q=indexedDB.deleteDatabase('own-shelf-libix');q.onsuccess=q.onerror=q.onblocked=()=>res();});}});
+      after:async()=>{await clearDownloads();dlDirty();const d=await lixDb();if(d) d.close();LIX.p=null;await new Promise(res=>{const q=indexedDB.deleteDatabase('own-shelf-libix');q.onsuccess=q.onerror=q.onblocked=()=>res();});}});
     if(r.ok){location.reload();return;}
     setErr(DEV_WHY[r.why]||DEV_WHY.error);
     if(r.dead){b.textContent='Reload';b.dataset.reload='1';} // Firestore was shut down for the attempt: this page can't write until it reloads
@@ -4586,7 +4678,8 @@ const startLocal=()=>start(makeLocal({marks:MARKS_VERSION,onError:e=>toast(e&&e.
 function startCloud(user){
   if(DB&&DB.kind==='cloud'&&DB.uid===user.uid) return;
   ls.set('mode',null);siNote='';
-  DL=makeDownloads(user.uid);
+  DL=makeDownloads(user.uid);DLC=new Map();dlLoaded=false;
+  for(const k of ['save','del']){const f=DL[k];DL[k]=async(...a)=>{const r=await f(...a);dlDirty();return r;};} // every change to what's on this device redraws the marks
   start(makeCloud(fb.F,fb.db,user.uid,{onError:syncError,marks:MARKS_VERSION,pages:{
     get:id=>DL.get(id),save:(id,d)=>DL.save(id,d),refresh:(id,d)=>DL.refresh(id,d),drop:id=>DL.del(id),
     fetch:id=>pagesFetch(user.uid,id),write:(id,parts)=>pagesWrite(user.uid,id,parts),is:isPages,online:()=>navigator.onLine!==false}}));
