@@ -375,7 +375,7 @@ await t.run(async()=>{
   await until(()=>document.querySelectorAll('#anStrip .an-mi').length===2);
   a=await byTitle('Lantern Tide');
   const mk=await keys('moment:'),m1=await idb('get',mk[0]);
-  ok('two moments: pictures are their own records, the show holds a small index',mk.length===2&&a.moments.length===2&&a.moments.every(m=>Object.keys(m).sort().join()==='at,cap,ep,id')&&m1.animeId===a.id&&m1.src.startsWith('data:image/jpeg')&&m1.src.length<1024*1024&&JSON.stringify(a).length<20000);
+  ok('two moments: pictures are their own records, the show holds a small index',mk.length===2&&a.moments.length===2&&a.moments.every(m=>Object.keys(m).sort().join()==='at,cap,ep,h,id')&&m1.animeId===a.id&&m1.src.startsWith('data:image/jpeg')&&m1.src.length<1024*1024&&JSON.stringify(a).length<20000);
   const dim=await page.evaluate(src=>new Promise(r=>{const i=new Image();i.onload=()=>r([i.width,i.height]);i.src=src;}),m1.src);
   ok('each picture is shrunk to 1280 px wide at most',Math.max(...dim)===1280);
   ok('the Moments grid shows 4:3 tiles, oldest first, after the Add tile',(await page.$$eval('#anStrip .mom',l=>l.every(m=>Math.abs(m.getBoundingClientRect().width/m.getBoundingClientRect().height-4/3)<.02)))&&(await text('#anMomN'))==='2 pictures');

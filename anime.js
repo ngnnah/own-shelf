@@ -514,21 +514,44 @@ function addMomentsTap() { const f = $('#anFile'); if (f) f.click(); }
    record, and 500 of them stay near 135 KB of Firestore's 1 MiB document. */
 const MAX_MOMENTS = 500;
 const BATCH = 10;   // a big pick is made ten at a time: each moment is saved as soon as it is made, so a stop keeps what is done
-const UP = { q: [], total: 0, nb: 0, done: 0, bad: 0, over: 0, id: null, busy: false, fin: false };
+const UP = { q: [], total: 0, nb: 0, done: 0, bad: 0, over: 0, dup: 0, id: null, busy: false, fin: false, seen: null };
+/* The same picture twice: a pick is checked against the show's moments by the hash (`h`, SHA-256 hex) of the small copy. Moments
+   made before v58 have none: theirs is made from their small copy (the grid loads it anyway) once and kept in the index. */
+async function hashOf(str) {
+  try { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
+  catch (e) { let h = 5381; for (let i = 0; i < str.length; i++) h = ((h * 33) ^ str.charCodeAt(i)) >>> 0; return 'x' + str.length + '-' + h.toString(16); }   // no crypto.subtle (plain http)
+}
+async function knownHashes(id) {
+  const seen = new Set(), a = A.get(id); if (!a) return seen;
+  let changed = false;
+  for (const e of a.moments || []) {
+    if (!e.h) {
+      try {
+        let src = T.get(e.id); if (!src) { const t = await db().get('momentthumb:' + e.id); if (validMomentThumb(t)) src = t.src; }
+        if (!src) { const m = M.get(e.id) || await db().get('moment:' + e.id); if (m) src = await makeThumb(m.src); }
+        if (src) { e.h = await hashOf(src); changed = true; }
+      } catch (x) {}
+    }
+    if (e.h) seen.add(e.h);
+  }
+  if (changed) { const cur = A.get(id); if (cur) save(cur); }
+  return seen;
+}
+const pageShown = () => new Promise(res => { if (!document.hidden) return res(); const f = () => { if (!document.hidden) { document.removeEventListener('visibilitychange', f); res(); } }; document.addEventListener('visibilitychange', f); });
 function drawProg() {
   const el = $('#anProg'); if (!el) return;
   const mine = S.open && UP.id === S.open.rec.id && UP.total > 0;
   el.classList.toggle('hidden', !mine); if (!mine) return;
-  const pct = Math.round(100 * (UP.done + UP.bad + UP.over) / UP.total);
+  const pct = Math.round(100 * (UP.done + UP.bad + UP.over + UP.dup) / UP.total);
   let msg;
-  const tot = UP.total - UP.over, nbat = Math.ceil(tot / BATCH), cur = Math.min(nbat, Math.floor((UP.done + UP.bad) / BATCH) + 1);
-  if (!UP.fin) msg = `Adding moments · ${nbat > 1 ? `batch ${cur} of ${nbat} · ` : ''}${UP.done + UP.bad} of ${tot}`;
+  const tot = UP.total - UP.over, nbat = Math.ceil(tot / BATCH), cur = Math.min(nbat, Math.floor((UP.done + UP.bad + UP.dup) / BATCH) + 1);
+  if (!UP.fin) msg = `Adding moments · ${nbat > 1 ? `batch ${cur} of ${nbat} · ` : ''}${UP.done + UP.bad + UP.dup} of ${tot}`;
   else {
     msg = `${plural(UP.done, 'moment')} added`;
-    const no = [UP.bad ? `${UP.bad} couldn’t be read` : '', UP.over ? `${UP.over} over the ${MAX_MOMENTS} a show keeps` : ''].filter(Boolean).join(', ');
-    if (no) msg = `${UP.done} added, ${no}`;
+    const no = [UP.dup ? `${UP.dup} already here, skipped` : '', UP.bad ? `${UP.bad} couldn’t be read` : '', UP.over ? `${UP.over} over the ${MAX_MOMENTS} a show keeps` : ''].filter(Boolean).join(', ');
+    if (no) msg = `${plural(UP.done, 'moment')} added · ${no}`;
   }
-  el.innerHTML = `<span class="t">${esc(msg)}</span><span class="an-bar" role="progressbar" aria-label="Adding moments" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><i style="width:${pct}%"></i></span>`;
+  el.innerHTML = `<span class="t">${esc(msg)}</span><span class="an-bar" role="progressbar" aria-label="Adding moments" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><i style="width:${pct}%"></i></span>${UP.fin ? '' : '<span class="an-keep">Keep the app open until this finishes</span>'}`;
 }
 let stripAt = 0;
 function stripSoon(force) {
@@ -539,7 +562,7 @@ async function addMoments(files) {
   const base = await ensureSaved(); if (!base) return;
   const id0 = base.id;
   if (UP.busy && UP.id !== id0) { ctx.toast('Still adding moments to another show'); return; }
-  if (!UP.busy) Object.assign(UP, { q: [], total: 0, done: 0, bad: 0, over: 0, fin: false });
+  if (!UP.busy) Object.assign(UP, { q: [], total: 0, done: 0, bad: 0, over: 0, dup: 0, fin: false, seen: null });
   UP.id = id0;
   const room = Math.max(0, MAX_MOMENTS - ((A.get(id0) || {}).moments || []).length - UP.q.length);
   UP.total += files.length; UP.over += Math.max(0, files.length - room);
@@ -548,27 +571,34 @@ async function addMoments(files) {
   if (UP.busy) return;
   UP.busy = true;
   let n = 0;
+  UP.seen = await knownHashes(id0);
   while (UP.q.length) {
+    if (document.hidden) await pageShown();   // sent to the background: the queue waits, nothing is lost, it carries on when the page is back
     const f = UP.q.shift();
     try {
       const src = await ctx.shrinkImage(f, 1280, .85);
       if (!src || src.length > MOMENT_BYTES) { UP.bad++; }
       else {
-        const at = Date.now() + n++, m = { id: newId('m'), animeId: id0, src, at };
-        M.set(m.id, m); db().put('moment:' + m.id, m);                 // the picture first, then the index that names it
-        const ts = await makeThumb(src); if (ts) { T.set(m.id, ts); TSEEN.add(m.id); db().put('momentthumb:' + m.id, { id: m.id, animeId: id0, src: ts }); }   // its small copy
-        const cur = A.get(id0); if (!cur) { UP.q.length = 0; UP.bad++; break; }
-        cur.moments = [...(cur.moments || []), { id: m.id, cap: '', ep: '', at }]; save(cur);
-        if (S.open && S.open.rec.id === id0) S.open.rec.moments = cur.moments;
-        UP.done++;
+        const ts = await makeThumb(src), h = ts ? await hashOf(ts) : '';
+        if (h && UP.seen.has(h)) { UP.dup++; }
+        else {
+          if (h) UP.seen.add(h);
+          const at = Date.now() + n++, m = { id: newId('m'), animeId: id0, src, at };
+          M.set(m.id, m); db().put('moment:' + m.id, m);                 // the picture first, then the index that names it
+          if (ts) { T.set(m.id, ts); TSEEN.add(m.id); db().put('momentthumb:' + m.id, { id: m.id, animeId: id0, src: ts }); }   // its small copy
+          const cur = A.get(id0); if (!cur) { UP.q.length = 0; UP.bad++; break; }
+          cur.moments = [...(cur.moments || []), { id: m.id, cap: '', ep: '', at, ...(h ? { h } : {}) }]; save(cur);
+          if (S.open && S.open.rec.id === id0) S.open.rec.moments = cur.moments;
+          UP.done++;
+        }
       }
     } catch (e) { UP.bad++; }
     drawProg(); if (S.open && S.open.rec.id === id0) stripSoon();
-    await new Promise(r => setTimeout(r, (UP.done + UP.bad) % BATCH === 0 ? 60 : 0));   // a breath between pictures, a longer one between batches
+    await new Promise(r => setTimeout(r, (UP.done + UP.bad + UP.dup) % BATCH === 0 ? 60 : 0));   // a breath between pictures, a longer one between batches
   }
   UP.busy = false; UP.fin = true;
   drawProg(); stripSoon(true); if (visible()) render();
-  if (!S.open || S.open.rec.id !== id0) ctx.toast(UP.bad || UP.over ? `${plural(UP.done, 'moment')} added, ${UP.bad + UP.over} not` : `${plural(UP.done, 'moment')} added`);
+  if (!S.open || S.open.rec.id !== id0) ctx.toast(UP.bad || UP.over || UP.dup ? `${plural(UP.done, 'moment')} added, ${UP.bad + UP.over + UP.dup} not${UP.dup ? ` (${UP.dup} already here)` : ''}` : `${plural(UP.done, 'moment')} added`);
 }
 async function fillStrip() {
   const o = S.open; if (!o) return;
