@@ -300,7 +300,7 @@ await t.run(async()=>{
   /* ---------- search inside a show: note, moment caption, synopsis, place, year; ranking; where it matched ---------- */
   // one more show, removed again below so the later counts stay as they were
   const now0=Date.now();
-  await idb('put','anime:sbrine',{id:'sbrine',title:'Brine Opera',titleJa:'塩の歌劇',type:'TV',eps:12,aired:'2019-04-02',year:2019,synopsis:'A lighthouse keeper trains a choir of gulls.',source:'Hulu',started:'2026-02-01',finished:'2026-03-01',tags:['Great ending'],note:'Rewatched the salt marsh scene twice, café music.',moments:[{id:'mbrine',cap:'Fog over the pier at dusk',ep:'3',at:now0}],added:now0-9e5,up:now0});
+  await idb('put','anime:sbrine',{id:'sbrine',title:'Brine Opera',titleJa:'塩の歌劇',type:'TV',eps:12,aired:'2019-04-02',year:2019,synopsis:'A lighthouse keeper trains a choir of gulls.',source:'Hulu',started:'2026-02-01',finished:'2026-03-01',tags:['Great ending',"Twists I didn't see coming"],note:'Rewatched the salt marsh scene twice, café music.',moments:[{id:'mbrine',cap:'Fog over the pier at dusk',ep:'3',at:now0}],added:now0-9e5,up:now0});
   await idb('put','anime:sreef',{id:'sreef',title:'Old Reef',type:'TV',eps:24,aired:'2015',year:2015,synopsis:'Divers, a pier and a harbour wall.',source:'Netflix',started:'2024-05-01',dropped:true,tags:[],moments:[],added:now0-8e5,up:now0});
   await page.reload({waitUntil:'networkidle0'});await t.landed();
   if(!(await vis('#anime'))) await openView();
@@ -308,11 +308,13 @@ await t.run(async()=>{
   const cardNames=()=>page.$$eval('.an-card .an-name',l=>l.map(x=>x.textContent));
   const find=async q=>{await page.$eval('#anQ',e=>{e.value='';});await page.type('#anQ',q);return cardNames();};   // no wait: the filter runs on the keystroke
   const hitOf=ti=>page.evaluate(ti=>{const c=[...document.querySelectorAll('.an-card')].find(c=>c.querySelector('.an-name').textContent===ti);const h=c&&c.querySelector('.an-hit');return h?h.textContent:null;},ti);
-  ok('search a note: the show, and its card says "in your note: …"',(await find('marsh')).join()==='Brine Opera'&&/^in your note: .*marsh/.test(await hitOf('Brine Opera')));
+  ok('search his own words: the show, and its card says "in your take: …"',(await find('marsh')).join()==='Brine Opera'&&/^in your take: .*marsh/.test(await hitOf('Brine Opera')));
+  ok('search a picked phrase: the show, and its card says "in your take: …" (a curly apostrophe typed on a phone is no obstacle)',(await find('twists didn’t')).join()==='Brine Opera'&&(await hitOf('Brine Opera'))==="in your take: Twists I didn't see coming");
   ok('search a note, accents folded: "cafe" finds "café"',(await find('cafe')).join()==='Brine Opera');
   ok('search a moment caption: the show, and its card says "in a moment: …"',(await find('pier dusk')).join()==='Brine Opera'&&/^in a moment: Fog over the pier/.test(await hitOf('Brine Opera')));
   await touch(390,844);
-  const lookShot=async n=>{const o=await page.evaluate(()=>{const d=document.documentElement,o=[d.dataset.look,d.dataset.theme];d.dataset.look='classic';d.dataset.theme='light';document.querySelector('#anime .an-row').scrollIntoView();return o;});await sleep(150);await page.screenshot({path:join(shots,n)});await page.evaluate(o=>{const d=document.documentElement;o[0]?d.dataset.look=o[0]:delete d.dataset.look;o[1]?d.dataset.theme=o[1]:delete d.dataset.theme;},o);};   // light theme for the desk's screenshots
+  const lookShot=async (n,sel='#anime .an-row')=>{const o=await page.evaluate(sel=>{const d=document.documentElement,o=[d.dataset.look,d.dataset.theme];d.dataset.look='classic';d.dataset.theme='light';const e=document.querySelector(sel);e.scrollIntoView(sel==='#anime .an-row'?undefined:{block:'end'});return o;},sel);await sleep(150);await page.screenshot({path:join(shots,n)});await page.evaluate(o=>{const d=document.documentElement;o[0]?d.dataset.look=o[0]:delete d.dataset.look;o[1]?d.dataset.theme=o[1]:delete d.dataset.theme;},o);};   // light theme for the desk's screenshots
+  await find('marsh');await lookShot('anime-search-take-390.png','#anime .an-hit');await find('pier dusk');
   await lookShot('anime-search-note-390.png');
   ok('search the synopsis, and a place',(await find('gulls')).join()==='Brine Opera'&&(await find('hulu')).join()==='Brine Opera');
   ok('ranking: a caption match (Brine Opera) is not above a title match; the synopsis-only show follows',(await find('pier')).join()==='Brine Opera,Old Reef'&&(await hitOf('Old Reef'))==='in the synopsis: Divers, a pier and a harbour wall.');

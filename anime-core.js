@@ -56,12 +56,13 @@ export function groupFinished(list) {
   return out;
 }
 // accents and case folded, so "Tōmei" matches "tomei"
-export const fold = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+// curly quotes (what a phone keyboard types) fold to straight ones, so "didn’t" finds "Didn't"
+export const fold = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[‘’ʼ′]/g, "'").replace(/[“”]/g, '"').toLowerCase();
 // ---- search ----
 // Every text a show is remembered by, folded once and kept with the record (a WeakMap keyed by the record and checked
 // against its `up`, which every save bumps), so a keystroke only does substring tests on ready strings.
-// Fields and their weights: titles 4 (5 at a word's start), phrases and places 3, your note and moment captions 2, synopsis 1.
-const FIELDS = [['titles', 4, 'in the title'], ['tags', 3, 'in your phrases'], ['place', 3, 'where you watch'], ['note', 2, 'in your note'], ['moms', 2, 'in a moment'], ['syn', 1, 'in the synopsis']];
+// Fields and their weights: titles 4 (5 at a word's start), picked phrases (My take) and places 3, your own words (the note) and moment captions 2, synopsis 1.
+const FIELDS = [['titles', 4, 'in the title'], ['tags', 3, 'in your take'], ['place', 3, 'where you watch'], ['note', 2, 'in your take'], ['moms', 2, 'in a moment'], ['syn', 1, 'in the synopsis']];
 const textOf = (a, f) => f === 'titles' ? [a.title, a.titleEn, a.titleJa] : f === 'tags' ? a.tags || [] : f === 'place' ? [a.source] : f === 'note' ? [a.note] : f === 'moms' ? (a.moments || []).map(m => m && m.cap) : [a.synopsis];
 const keys = new WeakMap();
 export function searchKey(a) {
@@ -108,7 +109,7 @@ export function search(list, q, today = ymd()) {
   return out.sort((x, y) => y.score - x.score);
 }
 export const matches = (a, q) => search([a], q).length > 0;
-// A short piece of the field's own text around the word, for the card's "in your note: …" line; '' for a year hit
+// A short piece of the field's own text around the word, for the card's "in your take: …" line; '' for a year hit
 export function snippet(a, hit, max = 44) {
   if (!hit || !hit.field) return '';
   for (const t of textOf(a, hit.field).filter(Boolean).map(String)) {
