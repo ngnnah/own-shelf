@@ -1125,7 +1125,7 @@ body.picking .lib-b.picked{background:color-mix(in srgb,var(--sea) 10%,transpare
 body.picking #shelf{padding-bottom:calc(8.5rem + env(safe-area-inset-bottom,0px))}
 @media (max-width:360px){.pick-bar{padding:.4rem;gap:.3rem}.pick-bar #pickN{padding-left:.6rem;font-size:.92rem}.pick-bar .btn{padding:.5rem .5rem;font-size:.84rem}}
 /* a picked Contents row (the covers, tiles and List rows have their own marks) */
-body.picking #shelfBody .ct-row.picked{background:color-mix(in srgb,var(--sea) 14%,transparent);box-shadow:inset 4px 0 0 var(--sea)}
+body.picking #shelfBody .ct-row.picked{background:color-mix(in srgb,var(--sea) 14%,transparent)}
 body.picking #shelfBody .ct-row.picked .ct-t::before{content:"✓ ";color:var(--sea);font-weight:700}
 /* select mode: no iOS callout or text selection on a press-and-hold (it picks a range) */
 body.picking #shelfBody .ct-row,body.picking #shelfBody .cg-t,body.picking #shelfBody .cover,body.picking #shelfBody .ct-h{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
