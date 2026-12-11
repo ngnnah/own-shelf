@@ -12,6 +12,7 @@ import {start,sleep,enterLocalMode} from './lib.mjs';
 
 const t=await start('contents',8197);
 const {page,ok,must,vis,until}=t;
+const extra=process.env.SHOTS_DIR;if(extra) mkdirSync(extra,{recursive:true});
 const shots=join(dirname(fileURLToPath(import.meta.url)),'out','contents');mkdirSync(shots,{recursive:true});
 const reach=join(dirname(fileURLToPath(import.meta.url)),'out','contents-reach');mkdirSync(reach,{recursive:true});
 const PHONE={width:390,height:844,deviceScaleFactor:2};
@@ -327,4 +328,46 @@ await t.run(async()=>{
   await page.setViewport(PHONE);
   await visit('?shelf=saga');await page.evaluate(()=>scrollTo(0,document.documentElement.scrollHeight));await sleep(200);
   ok('scrolled to the end on a phone, the last row clears the bin',await page.evaluate(()=>{const r=[...document.querySelectorAll('#shelfBody .ct-row')].pop().getBoundingClientRect(),b=document.querySelector('#bin').getBoundingClientRect();return r.bottom<=b.top||r.right<=b.left||r.top>=b.bottom;}));
+
+  /* ---------- the page's title is a button that opens the shelf dialog ---------- */
+  await setPrefs({look:null,theme:null});await page.setViewport(PHONE);await scheme('light');
+  const mid=sel=>page.$eval(sel,e=>e.scrollIntoView({block:'center'}));
+  const dlg=async()=>({open:await vis('#shelfM'),name:await page.$eval('#shName',e=>e.value)});
+  const tbtn=()=>page.$eval('#shH1 button',b=>({tag:b.tagName,label:b.getAttribute('aria-label'),text:b.textContent,h:b.getBoundingClientRect().height,edit:b.dataset.shelfEdit}));
+  for(const m of ['contents','grid','covers']){
+    await setPrefs({shelfPage:m});await visit('?shelf=fantasy');
+    const b=await tbtn();
+    ok(`${m}: the title is a button named "Fantasy: rename, copy link or delete", 44 px tall`,b.tag==='BUTTON'&&b.text==='Fantasy'&&b.label==='Fantasy: rename, copy link or delete'&&b.edit==='fantasy'&&b.h>=44&&(await hero())==='Fantasy');
+    await mid('#shH1 button');await page.click('#shH1 button');await until(()=>!document.querySelector('#shelfM').classList.contains('hidden'));
+    ok(`${m}: a click opens the shelf dialog with that shelf's name`,(await dlg()).name==='Fantasy'&&await page.$eval('#shH',e=>e.textContent)==='Shelf');
+    await page.keyboard.press('Escape');await until(()=>document.querySelector('#shelfM').classList.contains('hidden'));
+    ok(`${m}: Escape closes it`,!(await vis('#shelfM')));
+    await page.focus('#shH1 button');await page.keyboard.press('Enter');await until(()=>!document.querySelector('#shelfM').classList.contains('hidden'));
+    ok(`${m}: Enter on the focused title opens it`,(await dlg()).name==='Fantasy');
+    await page.click('#shelfM [data-cancel]');await until(()=>document.querySelector('#shelfM').classList.contains('hidden'));
+    ok(`${m}: Cancel closes it`,!(await vis('#shelfM')));
+    await page.focus('#shH1 button');await page.keyboard.press('Space');await until(()=>!document.querySelector('#shelfM').classList.contains('hidden'));
+    ok(`${m}: Space opens it too`,(await dlg()).name==='Fantasy');
+    await page.keyboard.press('Escape');await until(()=>document.querySelector('#shelfM').classList.contains('hidden'));
+    for(const w of [320,390]){await view(w);ok(`${m} ${w} px: no sideways scroll with the title button`,await noSide());}
+    await view(390);
+  }
+  await setPrefs({shelfPage:'contents'});await visit('?shelf=fantasy');
+  ok('the title shows a focus ring on keyboard focus',await (async()=>{await page.focus('#shH1 button');await page.keyboard.press('Shift');return page.$eval('#shH1 button',b=>b.matches(':focus-visible')&&getComputedStyle(b).outlineStyle!=='none');})());
+  if(extra){await page.evaluate(()=>scrollTo(0,0));await page.screenshot({path:join(extra,'shelf-title-heading-390.png')});}
+  await mid('#shH1 button');await page.click('#shH1 button');await until(()=>!document.querySelector('#shelfM').classList.contains('hidden'));
+  if(extra) await page.screenshot({path:join(extra,'shelf-title-dialog-390.png')});
+  await page.click('#shelfM [data-cancel]');await until(()=>document.querySelector('#shelfM').classList.contains('hidden'));
+  // a rename through it
+  await page.evaluate(()=>scrollTo(0,0));await page.click('#shH1 button');await until(()=>!document.querySelector('#shelfM').classList.contains('hidden'));
+  await page.$eval('#shName',e=>{e.value='Fantasy Worlds';});await page.click('#shSave');await until(()=>document.querySelector('#shelfM').classList.contains('hidden'));
+  await sleep(150);
+  ok('a rename through the dialog updates the heading, its label and the document title; the address keeps the id',
+    (await hero())==='Fantasy Worlds'&&(await tbtn()).label==='Fantasy Worlds: rename, copy link or delete'&&(await page.title())==='Fantasy Worlds · own-shelf'&&(await search())==='?shelf=fantasy');
+  await page.evaluate(()=>scrollTo(0,0));await page.click('#shH1 button');await until(()=>!document.querySelector('#shelfM').classList.contains('hidden'));
+  ok('the dialog now carries the new name',(await dlg()).name==='Fantasy Worlds');
+  // Delete from the page goes back to all shelves
+  await page.click('#shDel');await sleep(100);await page.click('#shDel');
+  await until(()=>document.querySelector('#shelfM').classList.contains('hidden'));await sleep(200);
+  ok('Delete from the shelf page goes back to all shelves',(await search())===''&&(await hero())==='Your shelf'&&!(await page.$('#shH1 button')));
 });

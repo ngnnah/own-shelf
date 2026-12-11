@@ -372,7 +372,10 @@ function renderShelf(){
   const shown=shelfOnly&&shelves().some(x=>x.id===shelfOnly)?all.filter(m=>shelfOf(m)===shelfOnly):all; // a shelf shown alone counts its own books
   const hl=shown.reduce((a,m)=>a+m.hl,0), fin=shown.filter(m=>m.finished).length;
   const so=shelfOnly&&shelves().find(x=>x.id===shelfOnly); // a shelf's own page: the hero is that shelf
-  $('#shH1').textContent=so?so.name:'Your shelf';
+  // A shelf's own page: its name is a button that opens the shelf dialog (the board's name does the same); the icon is CSS.
+  if(so) $('#shH1').innerHTML=`<button type="button" class="sh-title" data-shelf-edit="${esc(so.id)}" aria-label="${esc(so.name)}${shScoreAria(so)}: rename, copy link or delete">${esc(so.name)}</button>`;
+  else $('#shH1').textContent='Your shelf';
+  if(!$('#shelf').classList.contains('hidden')) document.title=so?so.name+' · own-shelf':'own-shelf';
   $('#stats').innerHTML=so?`<b>${plural(shown.length,'book')}</b> · <b>${fin}</b> finished`:all.length?`<b>${shown.length}</b> ${shown.length===1?'text':'texts'} · <b>${hl}</b> highlights · <b>${fin}</b> finished`:'Nothing here yet';
   const cont=[...all].filter(m=>!m.finished&&m.progress>0.01).sort((a,b)=>b.opened-a.opened)[0];
   $('#contWrap').innerHTML=cont?`<div class="cont"><span class="cv" style="background:${cover(cont.id)[0]}"></span><div class="ct"><small>Continue reading</small><b>${esc(cont.title)}</b><span>${Math.round(cont.progress*100)}%${cont.words?` · about ${Math.max(1,Math.round(cont.words*(1-cont.progress)/230))} min left`:''}</span></div><button class="btn" data-open="${cont.id}">Continue</button></div>`:'';
