@@ -282,7 +282,7 @@ function dock() {
     sh.style.bottom = kb > 80 ? kb + 'px' : ''; if (!sh.classList.contains('an-page')) sh.style.maxHeight = kb > 80 ? Math.round(vv.height * .94) + 'px' : '';
   });
 }
-if (window.visualViewport) { visualViewport.addEventListener('resize', dock); visualViewport.addEventListener('scroll', dock); }
+if (window.visualViewport) { visualViewport.addEventListener('resize', dock); visualViewport.addEventListener('resize', () => growNote()); visualViewport.addEventListener('scroll', dock); }
 const sheetHTML = (id, label, title, body, foot) => `<div class="an-scrim" data-close></div><div class="an-sheet wide" role="dialog" aria-modal="true" aria-label="${esc(label)}" id="${id}"><div class="an-grab"></div><div class="an-head"><h2>${esc(title)}</h2><button class="an-x" type="button" aria-label="Close" data-close>${XI(20)}</button></div><div class="an-body">${body}</div>${foot ? `<div class="an-foot">${foot}</div>` : ''}</div>`;
 
 /* ---------- add ---------- */
@@ -368,6 +368,7 @@ function sheetBody(a) {
   return `<div class="an-show">${a.poster ? `<div class="an-pos"><img src="${esc(a.poster)}" alt=""></div>` : plainPoster(a)}<div style="min-width:0"><h3>${esc(a.title)}${malBadge(a)}</h3>${alt ? `<p class="an-jp">${esc(alt)}</p>` : ''}<p class="an-facts">${esc(facts || 'No details yet')}</p></div></div>
   ${a.synopsis ? `<p class="an-syn" id="anSyn">${esc(a.synopsis)}</p>` : ''}
   ${a.url ? `<div class="an-linkrow"><a class="an-link" href="${esc(a.url)}" target="_blank" rel="noopener">${/anilist/.test(a.url) ? 'AniList' : 'MyAnimeList'} ↗</a></div>` : ''}
+  <label class="an-words"><span class="lb">In my own words</span><textarea id="anNote" class="an-note" placeholder="What stayed with you?" rows="1" enterkeyhint="enter"></textarea></label>
   <div class="an-mh"><h4>Moments</h4><span id="anMomN"></span></div><div class="an-prog hidden" id="anProg" role="status"></div><div class="an-strip" id="anStrip"></div>
   <input type="file" id="anFile" accept="image/*" multiple hidden>
   <div class="an-yours"><h4>Yours</h4>
@@ -378,13 +379,12 @@ function sheetBody(a) {
     <div class="an-f"><div class="an-sw"><div><span class="lb" id="anDropLb">Dropped</span></div><button class="an-swb" type="button" role="switch" id="anDrop" aria-checked="false" aria-labelledby="anDropLb"></button></div></div>
     <div class="an-f"><span class="lb">My score<span class="d-note" id="anScoreNote"></span></span><div class="sc-pick" id="anScore" role="radiogroup" aria-label="My score"><span class="sc-stars"></span><button type="button" class="sc-clear" data-score="0">Clear</button></div></div>
     <div class="an-f" id="take"><span class="lb">My take</span><div class="an-picked" id="anPicked"></div><div id="anGroups"></div><button class="an-more" type="button" id="anMoreBtn"></button></div>
-    <label class="an-f"><span class="lb">In my own words</span><textarea id="anNote" placeholder="What stayed with you?" rows="3"></textarea></label>
   </div>
   ${S.open && S.open.isNew ? '' : `<div class="an-rm"><button class="btn danger" type="button" id="anRemove">Remove from my list</button></div>`}`;
 }
 function drawAll() {
   const r = S.open.rec;
-  $('#anStarted').value = r.started || ''; $('#anFinished').value = r.finished || ''; $('#anNote').value = r.note || '';
+  $('#anStarted').value = r.started || ''; $('#anFinished').value = r.finished || ''; $('#anNote').value = r.note || ''; growNote();
   drawPlaces(); drawStatus(); drawScore(); drawTake();
 }
 function placeList(r) {   // links never become chips; a place being typed in the Other box isn't one until Enter
@@ -406,6 +406,22 @@ function drawPlaces() {
 function grow(ta) {   // one row to start, then as tall as its text: nothing is cut off
   if (!ta || !ta.offsetParent) return;
   ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + (ta.offsetHeight - ta.clientHeight) + 'px';
+}
+// The note grows with its text, never scrolling inside (Nhat, 2026-12-11). CSS field-sizing:content does it where the browser
+// has it; elsewhere (iOS Safari before 26) the height is set from scrollHeight. The page's scroller keeps its place while
+// the box collapses and regrows, and a caret at the end of the text is kept above the keyboard (the page is docked above it).
+const FS = !!(window.CSS && CSS.supports && CSS.supports('field-sizing', 'content'));
+function growNote(typing) {
+  const ta = $('#anNote'), sc = ta && ta.closest('.an-body');
+  if (!ta || !ta.offsetParent) return;
+  const top = sc ? sc.scrollTop : 0;
+  if (!FS) { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + (ta.offsetHeight - ta.clientHeight) + 'px'; }
+  if (sc) sc.scrollTop = top;
+  if (typing && sc && document.activeElement === ta && ta.selectionEnd === ta.value.length) {
+    const vv = window.visualViewport, floor = Math.min(sc.getBoundingClientRect().bottom, vv ? vv.offsetTop + vv.height : innerHeight) - 16;
+    const over = ta.getBoundingClientRect().bottom - floor;
+    if (over > 0) sc.scrollTop += over;
+  }
 }
 function drawOpen() {   // a valid address in the box gets an Open link beside it (linkHref: http and https, a host with a dot)
   const a = $('#anOtherOpen'), o = S.open, h = o && o.fromOther ? linkHref(o.rec.source) : '';
@@ -446,7 +462,7 @@ function drawTake() {
 function sheetInput(e) {
   const r = S.open && S.open.rec; if (!r) return;
   if (e.target.id === 'anStarted' || e.target.id === 'anFinished') { r[e.target.id === 'anStarted' ? 'started' : 'finished'] = e.target.value; drawStatus(); }
-  else if (e.target.id === 'anNote') r.note = e.target.value;
+  else if (e.target.id === 'anNote') { r.note = e.target.value; growNote(true); }
   else if (e.target.id === 'anOtherIn') { if (e.type === 'input') otherInput(e.target); }   // not its change on blur: that redraws the chips between a chip's press and its click, and the tap is lost
   else if (e.target.id === 'anFile') { const f = [...e.target.files]; e.target.value = ''; if (f.length) addMoments(f); }
 }
