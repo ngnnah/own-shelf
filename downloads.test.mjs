@@ -1,5 +1,5 @@
 // downloads.js: the cleanup rule, the setting, the labels. (The IndexedDB side is tested in tests/browser/downloads.mjs.)
-import {expiredIds,sweepDue,agoLabel,totalBytes,recordBytes,dlDaysOf,DAY,SWEEP_EVERY,DL_CHOICES,aheadWanted,lastChapterLine} from './downloads.js';
+import {expiredIds,sweepDue,agoLabel,totalBytes,recordBytes,dlDaysOf,DAY,SWEEP_EVERY,DL_CHOICES,aheadWanted,lastChapterLine,shelfSummary,toFetch,estimateBytes,needsAsk,progressLine,firstChapters,groupDownloads,sizeText,CHUNK_MAX,BIG_DOWNLOAD} from './downloads.js';
 import {ok,done} from './test-util.mjs';
 
 const now=new Date(2026,11,10,15,0).getTime();
@@ -25,4 +25,25 @@ ok('not offline, not with the data saver on, not in scroll view',!aheadWanted({.
 ok('not when no chapter follows, or the next book is text (words), or the book is empty',!aheadWanted({...A,next:null})&&!aheadWanted({...A,next:{id:'t',words:40}})&&!aheadWanted({...A,next:{id:'u'}})&&!aheadWanted({...A,n:0,at:0}));
 ok('the last-chapter line: seconds to one decimal, and where it came from',lastChapterLine({ms:400,from:'device'})==='Last chapter: 0.4 s, from this device'&&lastChapterLine({ms:2840,from:'server'})==='Last chapter: 2.8 s, from the server'&&lastChapterLine({ms:0,from:'device'})==='Last chapter: 0.0 s, from this device');
 ok('no line before a chapter was opened here',lastChapterLine(undefined)===''&&lastChapterLine({})===''&&lastChapterLine({ms:-1,from:'server'})==='');
+// ---- a shelf's downloads (v62)
+ok('a downloaded text book stays when its shelf entry has words, however old; a book of pages still goes',expiredIds([{id:'t',opened:ago(90)},{id:'a',opened:ago(90)}],[{id:'t',words:900,finished:true},{id:'a',words:0,finished:true}],7,now).join()==='a');
+ok('a text book whose entry left the shelf goes too',expiredIds([{id:'t',opened:now}],[{id:'x',words:3}],7,now).join()==='t');
+const bk=n=>Array.from({length:n},(_,i)=>({id:'c'+(i+1),words:900}));
+ok('summary: "8 of 12 chapters on this device · 1.4 MB"',shelfSummary(bk(12),new Map([...Array(8)].map((_,i)=>['c'+(i+1),183500])))==='8 of 12 chapters on this device · 1.4 MB');
+ok('summary: none on the device has no size; one chapter is singular; books off the shelf are not counted',shelfSummary(bk(12),new Map())==='0 of 12 chapters on this device'&&shelfSummary(bk(1),new Map([['c1',2048]]))==='1 of 1 chapter on this device · 2 KB'&&shelfSummary(bk(2),new Map([['zz',9e9]]))==='0 of 2 chapters on this device');
+ok('what to fetch: the shelf\'s books not on the device, in shelf order',toFetch(bk(5),new Map([['c2',1],['c4',1]])).join()==='c1,c3,c5'&&toFetch(bk(2),new Map([['c1',1],['c2',1]])).length===0);
+ok('the progress line',progressLine(3,12)==='Downloading 3 of 12');
+ok('estimate: each chunk at most 700 KB; a book with no nChunks counts one; ask above 200 MB',estimateBytes(['a','b'],new Map([['a',3]]))===4*CHUNK_MAX&&!needsAsk(BIG_DOWNLOAD)&&needsAsk(BIG_DOWNLOAD+1)&&needsAsk(estimateBytes(Array.from({length:160},(_,i)=>'m'+i),new Map(Array.from({length:160},(_,i)=>['m'+i,10])))));
+ok('sizes in words: KB, MB with a decimal under 10 MB, GB',sizeText(500)==='1 KB'&&sizeText(1.5*1048576)==='1.5 MB'&&sizeText(30*1048576)==='30 MB'&&sizeText(2.5*1073741824)==='2.5 GB');
+const part=(series,n,w=900)=>({series,books:Array.from({length:n},(_,i)=>({id:series+(i+1),words:w}))});
+const F=o=>firstChapters({shelf:'s1',parts:[part('Novel',12)],have:new Map(),handled:[],...o});
+ok('first chapters: the first three of a novel shelf, in order',F({}).join()==='Novel1,Novel2,Novel3');
+ok('first chapters: fewer than three chapters gives what there is; a count can be set',F({parts:[part('Novel',2)]}).join()==='Novel1,Novel2'&&F({count:1}).join()==='Novel1');
+ok('first chapters: never a book of pages (words 0), never a shelf of articles (no series)',F({parts:[part('Fable',50,0)]}).length===0&&F({parts:[part('',5)]}).length===0&&F({parts:[part('Novel',1)]}).length===0);
+ok('first chapters: once any book of the shelf is on the device, or the shelf was handled, never again',F({have:new Map([['Novel9',5]])}).length===0&&F({parts:[part('Novel',12),{series:'',books:[{id:'loose',words:50}]}],have:new Map([['loose',5]])}).length===0&&F({handled:['s0','s1']}).length===0&&F({handled:['s0']}).length===3);
+ok('first chapters: no shelf, no answer',firstChapters({shelf:'',parts:[part('Novel',3)],have:new Map(),handled:[]}).length===0);
+const infos=[{id:'a',bytes:3e6,opened:5},{id:'b',bytes:1e6,opened:9},{id:'c',bytes:2e6,opened:7},{id:'d',bytes:1e6,opened:1}],shOf=id=>({a:'s1',b:'s1',c:'s2',d:''})[id];
+const g=groupDownloads(infos,shOf,x=>'Shelf '+x);
+ok('Settings rows: two books of one shelf are one row with count, size and its own ids; a lone book of a shelf and a loose book stay single',g.length===3&&g[0].kind==='shelf'&&g[0].name==='Shelf s1'&&g[0].n===2&&g[0].bytes===4e6&&g[0].ids.join()==='a,b'&&g[1].kind==='book'&&g[1].id==='c'&&g[2].id==='d');
+ok('Settings rows: newest opened first, and nothing is lost',groupDownloads([],shOf,String).length===0&&g.reduce((a,r)=>a+(r.n||1),0)===4);
 done();

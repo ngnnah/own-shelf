@@ -176,7 +176,9 @@ export function chunkBlocks(blocks, limit = CHUNK_BYTES) {
 // fs: the firebase-firestore module namespace (injected so this can be tested without Firebase)
 // pages (optional): the app's own copy of the books of pages, kept out of Firebase's offline store (downloads.js):
 //   { get(id) → {doc}|null, save(id, doc), refresh(id, doc), drop(id), fetch(id) → the chunks' data from the server, read
-//     without the persistent cache, is(doc) → a book of pages, online() }
+//     without the persistent cache, write(id, parts) → the chunks written to the server through the same second app and
+//     acknowledged (rejects when that fails), is(doc) → a book of pages, online() }
+//   Every book, text or pages, is read and written this way, so one shelf's books can leave the device alone (v63); only a restore writes through the second app (put's { lean: true }).
 export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks, pages } = {}) {
   const stale = marks !== MARKS_VERSION;
   let told = false;
@@ -225,13 +227,18 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
     const byI = list => list.sort((a, b) => a.i - b.i);
     let snap = null;
     try { snap = await fs.getDocsFromCache(col('books', id, 'chunks')); } catch (e) {}
-    if (snap && !snap.empty && snap.docs.length >= want) { from.set(id, 'device'); return build(byI(snap.docs.map(d => d.data()))); }   // already in Firebase's store: opened before downloads, or added here
+    if (snap && !snap.empty && snap.docs.length >= want) {   // already in Firebase's store: opened before downloads, or added here
+      from.set(id, 'device');
+      const doc = build(byI(snap.docs.map(d => d.data())));
+      if (head.words) pages.save(id, doc);   // a text book counts as on this device from now on (a book of pages stays where it is)
+      return doc;
+    }
     if (!pages.online()) return null;
     let parts;
     try { parts = await pages.fetch(id); } catch (e) { return null; }
     if (!parts || parts.length < want) return null;   // empty or partial: read it the normal way, never "not found"
     const doc = build(byI(parts));
-    if (!pages.is(doc)) return null;
+    if (!head.words && !pages.is(doc)) return null;
     from.set(id, 'server');
     pages.save(id, doc);   // not waited for
     return doc;
@@ -341,6 +348,8 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
     // answer (a failed or timed-out read), as against the book not being there
     docFrom: id => from.get(id) || '',
     unreached: id => unreached.has(id),
+    // a book's header (nChunks, words, …) without its chunks, or null
+    async header(id) { try { const { head } = await headerOf(id); return head || null; } catch (e) { return null; } },
     // Read a book of pages into the app's store ahead of its being opened. → true when this device holds it after, false when it
     // is not a book of pages, the device is offline, or the read failed. Never throws; an open of the same chapter shares the read.
     async prefetch(id) {
@@ -348,7 +357,7 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
         if (!pages || !pages.online()) return false;
         if (await pages.get(id)) return true;
         const { head } = await headerOf(id);
-        if (!head || head.words) return false;
+        if (!head) return false;
         return !!(await pagesDoc(id, head));
       } catch (e) { return false; }
     },
@@ -368,7 +377,7 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
         const { head, unreached: no } = await headerOf(id);
         if (!head) { if (no) unreached.add(id); return undefined; }
         from.set(id, 'server');   // unless the chunks are in Firebase's store (pagesRead says so)
-        if (pages && !head.words) {
+        if (pages) {
           const got = await pagesDoc(id, head);
           if (got) return got;
           if (!pages.online()) return undefined;
@@ -388,7 +397,7 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
       const s = kind === 'plate' ? await cacheFirst(ref(...p)) : await fresh(ref(...p));
       return s && s.exists() ? s.data() : undefined;
     },
-    async put(k, v) {
+    async put(k, v, opts) {
       const [kind, id] = split(k);
       if (stale) return refuse();
       if (kind === 'state') {   // a whole state adds to what is there: a merge write of its fields, each mark an entry of its own
@@ -402,6 +411,22 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
         const { blocks = [], ...head } = plain(v);
         if (pages) pages.refresh(id, plain(v));
         const parts = chunkBlocks(blocks);
+        // A restore (importShelf passes { lean: true }) brings whole novels: online, a book Firebase's store doesn't hold goes up
+        // through the second app, so it doesn't land in the store, which can't be emptied one book at a time. The chunks are
+        // acknowledged before the header goes. If that fails the book is written the normal way; a book the store already holds
+        // always is, so its copy there never goes stale. Every other write (a paste, a link, an edit, a split) is the normal
+        // one: the persistent cache keeps what was typed if the app closes before the server answers, and it doesn't wait.
+        if (opts && opts.lean && pages && pages.write && pages.online()) {
+          let held = true;
+          try { const c = await fs.getDocsFromCache(col('books', id, 'chunks')); held = !c.empty; } catch (e) {}
+          if (!held) {
+            try {
+              await pages.write(id, parts.map((b, i) => ({ i, blocks: b })));
+              fs.setDoc(ref('books', id), { ...head, nChunks: parts.length }).catch(onError);
+              return;
+            } catch (e) {}
+          }
+        }
         // chunks first, header last: a header always points at chunks that exist
         parts.forEach((b, i) => fs.setDoc(ref('books', id, 'chunks', String(i)), { i, blocks: b }).catch(onError));
         fs.setDoc(ref('books', id), { ...head, nChunks: parts.length }).catch(onError);
@@ -625,7 +650,7 @@ export async function importShelf(db, data, existing, metaFor, shelves = [], opt
       } else {
         doc = { ...b.doc, id }; state = { hl: [], pos: 0, maxP: 0, done: [], ...(b.state || {}) };
         if (state.bm) state.bm = validBookmarks(state.bm);
-        await db.put('doc:' + id, doc); await db.put('state:' + id, state);
+        await db.put('doc:' + id, doc, { lean: true }); await db.put('state:' + id, state);
       }
       const meta = metaFor(doc, state); await db.put('meta:' + id, meta);
       have.add(id); res.metas.push(meta); res.added++;

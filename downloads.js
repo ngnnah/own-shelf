@@ -11,7 +11,7 @@ export const DL_DEFAULT = 7;            // days; 0 is Never
 export const DL_CHOICES = [{ days: 0, label: 'Never' }, { days: 7, label: '7 days' }, { days: 30, label: '30 days' }];
 export const dlDaysOf = prefs => { const d = prefs && prefs.dlDays; return DL_CHOICES.some(c => c.days === d) ? d : DL_DEFAULT; };
 
-// Which saved chapters to remove. info: [{id, opened, saved}], meta: the shelf entries ({id, finished}). A chapter goes when
+// Which saved chapters to remove (books of pages only, text books stay). info: [{id, opened, saved}], meta: the shelf entries ({id, finished}). A chapter goes when
 // the account says it is finished (the reader reached its last page: `finished`) and this device has not opened it for more
 // than `days`. An unfinished chapter stays however old. A chapter whose book is no longer on the shelf goes too, but only
 // when the shelf is known (not empty), so a shelf that failed to load removes nothing.
@@ -21,6 +21,7 @@ export function expiredIds(info, meta, days, now) {
   return info.filter(r => {
     const m = by.get(r.id);
     if (!m) return true;
+    if (m.words > 0) return false;   // a downloaded text book stays until it is removed by hand
     return !!m.finished && now - (r.opened || r.saved || 0) > days * DAY;
   }).map(r => r.id);
 }
@@ -49,6 +50,51 @@ export function aheadWanted({ pageView, online, saveData, n, at, next }) {
 export function lastChapterLine(last) {
   if (!last || !(last.ms >= 0)) return '';
   return `Last chapter: ${(last.ms / 1000).toFixed(1)} s, from ${last.from === 'device' ? 'this device' : 'the server'}`;
+}
+
+/* ---- a shelf's downloads (the shelf settings sheet, Settings → Downloads on this device) ---- */
+export const FIRST_CHAPTERS = 3;
+export const BIG_DOWNLOAD = 200 * 1048576;   // Download all asks first above this many bytes
+export const CHUNK_MAX = 700 * 1024;          // a chunk of a book's blocks is at most this (store.js CHUNK_BYTES)
+const mbText = n => n < 1048576 ? `${Math.max(1, Math.round(n / 1024))} KB` : n < 1073741824 ? `${(n / 1048576).toFixed(n < 1.05e7 ? 1 : 0)} MB` : `${(n / 1073741824).toFixed(1)} GB`;
+export const sizeText = mbText;
+// "8 of 12 chapters on this device · 1.4 MB". books: the shelf's entries in reading order, have: Map id → bytes.
+export function shelfSummary(books, have) {
+  const on = books.filter(b => have.has(b.id)), n = books.length;
+  const line = `${on.length} of ${n} ${n === 1 ? 'chapter' : 'chapters'} on this device`;
+  return on.length ? `${line} · ${mbText(on.reduce((a, b) => a + (have.get(b.id) || 0), 0))}` : line;
+}
+// The ids Download all fetches: the shelf's books not on the device yet, in order.
+export const toFetch = (books, have) => books.filter(b => !have.has(b.id)).map(b => b.id);
+// Estimated size of those books from their headers' nChunks (each chunk is at most CHUNK_MAX): heads is Map id → nChunks.
+export const estimateBytes = (ids, heads) => ids.reduce((a, id) => a + (heads.get(id) || 1) * CHUNK_MAX, 0);
+export const needsAsk = bytes => bytes > BIG_DOWNLOAD;
+export const progressLine = (i, n) => `Downloading ${i} of ${n}`;
+// The first chapters of a novel shelf to download on their own, or []. parts: the shelf's parts as app.js shelfParts gives them
+// ({series, books}); have: Map id → bytes (what this device holds); handled: shelf ids this rule or a reader has already dealt
+// with on this device. Only a series of text books (words > 0), never a book of pages, and only a shelf none of whose books is
+// on the device and that has not been handled.
+export function firstChapters({ shelf, parts, have, handled, count = FIRST_CHAPTERS }) {
+  if (!shelf || (handled || []).includes(shelf)) return [];
+  if (parts.some(p => p.books.some(b => have.has(b.id)))) return [];
+  const part = parts.find(p => p.series && p.books.length >= 2);
+  if (!part || part.books.some(b => !(b.words > 0))) return [];
+  return part.books.slice(0, count).map(b => b.id);
+}
+// Settings rows: a shelf with more than one book on the device is one row (name, count, size, its own Remove); the rest stay
+// one row each. info: saved records, shelfOf(id) → shelf id or '', nameOf(shelfId) → name. Newest opened first.
+export function groupDownloads(info, shelfOf, nameOf) {
+  const by = new Map();
+  for (const r of info) { const s = shelfOf(r.id); if (s) by.set(s, [...(by.get(s) || []), r]); }
+  const out = [], done = new Set();
+  for (const r of info.slice().sort((a, b) => (b.opened || 0) - (a.opened || 0))) {
+    const s = shelfOf(r.id), g = s && by.get(s);
+    if (g && g.length > 1) {
+      if (done.has(s)) continue; done.add(s);
+      out.push({ kind: 'shelf', shelf: s, name: nameOf(s), ids: g.map(x => x.id), n: g.length, bytes: totalBytes(g), opened: Math.max(...g.map(x => x.opened || 0)) });
+    } else out.push({ kind: 'book', ...r });
+  }
+  return out;
 }
 
 const NAME = 'own-shelf-downloads';

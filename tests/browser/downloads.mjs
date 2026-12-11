@@ -87,14 +87,16 @@ await t.run(async()=>{
   ok('the record: title, size in bytes, saved and opened now (got '+JSON.stringify(info)+')',info.title==='Test Manga · 1. One'&&info.bytes>10000&&Math.abs(info.opened-Date.now())<60000&&info.saved<=info.opened);
   await home(p);
 
-  // a text book keeps reading as before: its chunks sit in the persistent cache, and it is not a download
+  // a text book is read the same way since v62 (shelfdownloads.mjs has the rest): through the second Firestore, kept in the app's store
   const m0=await memReads(p);
   await openId(p,'tx1');
-  ok('a text book: read through the persistent cache, no second read',(await memReads(p))===m0&&(await cached(p)).includes('users/u1/books/tx1/chunks/0')&&(await dlIds(p))==='ch1');
+  ok('a text book: read through the second Firestore, kept in the app\'s store, not in the persistent cache',(await memReads(p))>m0&&!(await cached(p)).includes('users/u1/books/tx1/chunks/0')&&await (async()=>{for(let i=0;i<30;i++){if((await dlIds(p))==='ch1,tx1') return true;await sleep(100);}return false;})());
+  await p.evaluate(()=>new Promise(res=>{const r=indexedDB.open('own-shelf-downloads',1);r.onsuccess=()=>{const tx=r.result.transaction(['info','books'],'readwrite');tx.objectStore('info').delete('u1/tx1');tx.objectStore('books').delete('u1/tx1');tx.oncomplete=()=>{r.result.close();res();};};}));   // the rest of this file is about books of pages
   await home(p);
   // a book of pages already in Firebase's store (ch4) reads from it, as today
+  const m0b=await memReads(p);
   await openId(p,'ch4');
-  ok('a book of pages already in Firebase\'s store: read from it, nothing saved, no second read',(await memReads(p))===m0&&(await dlIds(p))==='ch1');
+  ok('a book of pages already in Firebase\'s store: read from it, nothing saved, no second read',(await memReads(p))===m0b&&(await dlIds(p))==='ch1');
   await home(p);
 
   // the second Firestore failing must not stop a book opening

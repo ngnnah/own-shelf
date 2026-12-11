@@ -1,7 +1,7 @@
 // own-shelf app (formerly Upwind). Started as a Claude artifact (Upwind); all data goes through the store.js adapters.
 import {MARKS_VERSION,makeLocal,makeCloud,clearDeviceCopy,exportShelf,importShelf,BOOKPLATE_MAX,PLATE_BYTES,validPlates,plateRefs,movePlates} from './store.js';
 import {firebaseConfig,WORKER_URL} from './config.js';
-import {makeDownloads,clearDownloads,expiredIds,sweepDue,agoLabel,totalBytes,dlDaysOf,DL_CHOICES,aheadWanted,lastChapterLine} from './downloads.js';
+import {makeDownloads,clearDownloads,expiredIds,sweepDue,agoLabel,totalBytes,dlDaysOf,DL_CHOICES,aheadWanted,lastChapterLine,shelfSummary,toFetch,estimateBytes,needsAsk,progressLine,firstChapters,groupDownloads,sizeText} from './downloads.js';
 import * as AN from './anime.js';
 import {reloadNow,FRESH_MS} from './update.js';
 import {wordId,normTerm,termKey,sentenceAround,isDue,schedule,nextLabel,dayStart,progress,dueByDay,LOG_DAYS,logReview,newOn,pruneLog,reviewsByDay,streak,cloze,datamuseUrl,parseDatamuse,wiktionaryUrl,parseWiktionary,baseForms,isFact,factId,factCloze,wordsIn,snapWords,
@@ -652,7 +652,7 @@ function openShelf(id){
   ['#shSub','#shMove','#shLink','#shDel'].forEach(x=>$(x).classList.toggle('hidden',!s));$('#shDelPick').classList.add('hidden');shErr('');
   const del=$('#shDel');if(del.dataset.armed){clearTimeout(+del.dataset.armed);delete del.dataset.armed;del.textContent=del.dataset.orig;} // a first tap doesn't carry over
   $('#shContents').classList.toggle('hidden',shelfOnly===shId); // already on its page
-  shMoves();shWas=$('#shName').value;openModal('#shelfM');
+  shMoves();shWas=$('#shName').value;if(shJob&&shJob.done) shJob=null;shDevRender();openModal('#shelfM');
   if(!s) $('#shName').focus();
 }
 function shMoves(){const l=shelves(),i=l.findIndex(s=>s.id===shId);$('#shUp').disabled=i<=0;$('#shDown').disabled=i<0||i===l.length-1;}
@@ -668,6 +668,76 @@ $('#shSave').onclick=()=>{
   const id='s'+Date.now().toString(36)+Math.random().toString(36).slice(2,5);saveShelves([...l,{id,name}]);
   const row=document.querySelector(`#shelfBody [data-shelf="${id}"]`);if(row) row.scrollIntoView({block:'nearest',behavior:'smooth'});
 };
+/* ----- A shelf on this device (the shelf dialog): Download all, Remove from this device, and the first chapters of a novel
+   shelf on their own. Signed in only. The app's own store (downloads.js) holds the books; the account is never touched. ----- */
+const dlHave=async()=>new Map((DL?await DL.list():[]).map(r=>[r.id,r.bytes||0]));
+const dlHandled=()=>ls.get('dlAuto',[]);
+function dlHandle(sh){const l=dlHandled();if(sh&&!l.includes(sh)) ls.set('dlAuto',[...l,sh].slice(-300));}
+let shJob=null; // Download all: {shelf, done, stop, msg}
+async function shDevRender(){
+  const id=shId,s=id&&shelves().find(x=>x.id===id),on=!!(s&&DB&&DB.kind==='cloud'&&DL);
+  $('#shDev').classList.toggle('hidden',!on);if(!on) return;
+  const books=shelfBooks(id),have=await dlHave();
+  if(shId!==id) return;
+  const job=shJob&&shJob.shelf===id?shJob:null,running=!!(job&&!job.done);
+  $('#shDevLine').textContent=books.length?shelfSummary(books,have):'No books on this shelf yet.';
+  $('#shDevProg').classList.toggle('hidden',!(job&&job.msg));$('#shDevProg').textContent=job&&job.msg||'';
+  $('#shDevAll').textContent=running?'Stop':'Download all';
+  $('#shDevAll').disabled=!running&&!toFetch(books,have).length;
+  $('#shDevRm').disabled=running||!books.some(b=>have.has(b.id));
+}
+const setMClosed=()=>$('#setM').classList.contains('hidden');
+$('#shDevAll').onclick=async()=>{
+  if(shJob&&!shJob.done&&shJob.shelf===shId){shJob.stop=true;return;}
+  if(!DL||!DB||DB.kind!=='cloud') return;
+  const id=shId,books=shelfBooks(id),ids=toFetch(books,await dlHave());if(!ids.length) return;
+  const job=shJob={shelf:id,done:false,stop:false,msg:''},show=()=>{if(shId===id) shDevRender();};
+  const end=msg=>{job.done=true;job.msg=msg;show();if(!setMClosed()) dlRender();};
+  if(navigator.onLine===false){end('You’re offline. Connect, then try again.');return;}
+  if(books.some(b=>b.words===0)){ // a manga shelf: what it would take, from the chapters' sizes, and ask when it is a lot
+    job.msg='Checking the size…';show();
+    const heads=new Map();
+    for(let i=0;i<ids.length&&!job.stop;i+=8) await Promise.all(ids.slice(i,i+8).map(async x=>{const h=await DB.header(x);heads.set(x,(h&&h.nChunks)||1);}));
+    const est=estimateBytes(ids,heads);
+    if(job.stop||(needsAsk(est)&&!await confirmTyped(`Download ${plural(ids.length,'chapter')}?`,`About ${sizeText(est)} at most (an estimate). It uses space on this device, and mobile data away from Wi-Fi.`,'Download',true))){end('');return;}
+  }
+  let n=0,why='';
+  for(const x of ids){
+    if(job.stop){why='Stopped.';break;}
+    if(navigator.onLine===false){why='Stopped: no connection.';break;}
+    job.msg=progressLine(n+1,ids.length);show();
+    if(!await DB.prefetch(x)){why=navigator.onLine===false?'Stopped: no connection.':'Stopped: a chapter could not be downloaded.';break;}
+    n++;
+  }
+  if(n) dlHandle(id);
+  end(why?`${why} ${n} of ${ids.length} downloaded.`:'');
+};
+$('#shDevRm').onclick=async()=>{
+  const id=shId,have=await dlHave(),ids=shelfBooks(id).map(b=>b.id).filter(x=>have.has(x));if(!ids.length||!DL) return;
+  for(const x of ids) await DL.del(x);
+  dlHandle(id);toast(`Removed ${plural(ids.length,'book')} from this device`);
+  if(shId===id) shDevRender();if(!setMClosed()) dlRender();
+};
+// A novel shelf (a series of text books) none of whose books is on this device gets its first chapters, once, in the background:
+// a while after start and when the app comes back on screen, on line with data saver off, one shelf at a time.
+let autoBusy=false,autoAt=0;
+async function dlAuto(){
+  const quiet=()=>navigator.onLine===false||!!(navigator.connection&&navigator.connection.saveData);
+  if(autoBusy||!DL||!DB||DB.kind!=='cloud'||!META.length||quiet()) return;
+  autoBusy=true;autoAt=Date.now();
+  try{
+    const db=DB;
+    for(const s of shelves()){
+      if(DB!==db||quiet()) break;
+      const ids=firstChapters({shelf:s.id,parts:shelfParts(s.id),have:await dlHave(),handled:dlHandled()});
+      let got=0;
+      for(const x of ids){if(DB!==db||quiet()||!await DB.prefetch(x)) break;got++;}
+      if(got) dlHandle(s.id);
+    }
+  }catch(e){console.warn('First chapters',e);}
+  finally{autoBusy=false;}
+}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&Date.now()-autoAt>3e5) setTimeout(dlAuto,3000);});
 $('#shContents').onclick=()=>{if(shId){const id=shId;closeModal('#shelfM');openContents(id);}};
 $('#shCopy').onclick=()=>{if(shId) copyText(fullUrl('shelf',shId),'Link copied');};
 $('#shName').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('#shSave').click();}});
@@ -1212,14 +1282,14 @@ async function openBook(id,opts){
   if(!d){
     $('#busy').classList.add('hidden');
     // a chapter taken off this device to save space (Settings, Downloads on this device), opened with no connection
-    const gone=DB.kind==='cloud'&&navigator.onLine===false&&(META.find(x=>x.id===id)||{}).words===0;
+    const gone=DB.kind==='cloud'&&navigator.onLine===false&&(META.find(x=>x.id===id)||{}).words===0,goneText=DB.kind==='cloud'&&navigator.onLine===false&&(META.find(x=>x.id===id)||{}).words>0;
     // no answer from the server (a read that failed or timed out, twice) is not the same as the book being missing
     const lost=thrown||!!(DB.unreached&&DB.unreached(id));
-    toast(gone?'This chapter was removed from this device to save space. Connect to the internet to download it again.':lost?'No answer from the server for that text. Check the connection and open it again.':"Couldn't find that text");if(gone||lost) toastWait(9000);
+    toast(gone?'This chapter was removed from this device to save space. Connect to the internet to download it again.':goneText?'This book isn’t on this device. Connect to the internet to download it.':lost?'No answer from the server for that text. Check the connection and open it again.':"Couldn't find that text");if(gone||goneText||lost) toastWait(9000);
     if(!DOC&&$('#reader').classList.contains('hidden')&&!onShelf()){show('shelf');renderShelf();} // opened at start (the last book): never a blank screen
     return;
   }
-  if(DB.kind==='cloud'&&DL) DL.touch(id); // this device opened it now (its copy, if it keeps one)
+  if(DB.kind==='cloud'&&DL){DL.touch(id);const om=META.find(x=>x.id===id);if(om&&shelfOf(om)) dlHandle(shelfOf(om));} // this device opened it now (its copy, if it keeps one); a shelf read from is no longer for the first-chapters rule
   resetFind(id);
   closeStateWatch();const tok=++openTok;
   // read first: the save timers expect DOC and ST together. The read is the state's first snapshot; the ones after it
@@ -3899,8 +3969,10 @@ async function dlRender(){
   $('#dlDays').innerHTML=DL_CHOICES.map(c=>`<button type="button" data-d="${c.days}" aria-pressed="${c.days===days}">${c.label}</button>`).join('');
   const list=DL?await DL.list():[];
   if(!DL||$('#setM').classList.contains('hidden')) return;
-  const now=Date.now();list.sort((a,b)=>(b.opened||0)-(a.opened||0));
-  $('#dlList').innerHTML=list.map(r=>{const m=META.find(x=>x.id===r.id),t=(m&&m.title)||r.title||'Untitled';
+  const now=Date.now(),metaOf=id=>META.find(x=>x.id===id),rows=groupDownloads(list,id=>{const m=metaOf(id);return m?shelfOf(m):'';},sh=>shelfName(sh));
+  $('#dlList').innerHTML=rows.map(r=>{
+    if(r.kind==='shelf') return `<li class="dl-row" data-shelf="${esc(r.shelf)}"><div class="dl-t"><b>${esc(r.name)}</b><small>${plural(r.n,'book')} · ${mbOne(r.bytes)}</small></div><button type="button" class="btn ghost dl-rm" aria-label="Remove ${esc(r.name)} from this device">Remove</button></li>`;
+    const m=metaOf(r.id),t=(m&&m.title)||r.title||'Untitled';
     return `<li class="dl-row" data-id="${esc(r.id)}"><div class="dl-t"><b>${esc(t)}</b><small>${mbOne(r.bytes||0)} · last read ${esc(agoLabel(r.opened,now))}</small></div><button type="button" class="btn ghost dl-rm" aria-label="Remove ${esc(t)} from this device">Remove</button></li>`;}).join('');
   $('#dlLast').textContent=lastChapterLine(prefs.lastCh);
   $('#dlTotal').textContent=list.length?`${plural(list.length,'chapter')} on this device · ${mbOne(totalBytes(list))}`:'No chapters are saved on this device.';
@@ -3908,7 +3980,10 @@ async function dlRender(){
 $('#dlDays').onclick=e=>{const b=e.target.closest('button');if(!b) return;prefs.dlDays=+b.dataset.d;savePrefs();dlRender();dlSweep(true);};
 $('#dlList').onclick=async e=>{
   const b=e.target.closest('.dl-rm');if(!b||!DL) return;
-  b.disabled=true;await DL.del(b.closest('.dl-row').dataset.id);dlRender();toast('Removed from this device');
+  b.disabled=true;const row=b.closest('.dl-row');
+  if(row.dataset.shelf){const sh=row.dataset.shelf,have=await dlHave(),ids=shelfBooks(sh).map(x=>x.id).filter(x=>have.has(x));for(const x of ids) await DL.del(x);dlHandle(sh);}
+  else await DL.del(row.dataset.id);
+  dlRender();toast('Removed from this device');
 };
 const DEV_WHY={
   offline:'You’re offline. Connect first: changes not yet synced must reach your account before this device is cleared.',
@@ -4012,7 +4087,7 @@ async function restoreOne(f,run){
     run.added+=r.added;run.here+=here;
     $('#rsTxt').textContent=`${pre}${plural(r.added,'book')} added, ${here} already here`;$('#rsBar').classList.add('hidden');
     if(!RS.q.length) closeModal('#setM');
-    renderShelf();
+    renderShelf();if(r.added) setTimeout(dlAuto,5000); // a novel just restored here gets its first chapters on this device
     if(!RS.q.length&&run.files===1){
       const n=(k,one,many=one+'s')=>`${k} ${k===1?one:many}`,parts=[];
       if(r.added) parts.push(n(r.added,'book')); // a merge into books already here adds none
@@ -4470,6 +4545,18 @@ async function pagesFetch(uid,id){
   const s=await fb.F.getDocs(fb.F.collection(pagesApp.db,'users',uid,'books',id,'chunks'));
   return s.docs.map(d=>d.data());
 }
+// A book written through the second app (store.js put('doc:'): the chunks are acknowledged by the server before it resolves,
+// and chunks left from an older, longer version are deleted). Rejects after 25 s, and the book is then written the normal way.
+async function pagesWrite(uid,id,parts){
+  const u=fb&&fb.auth.currentUser;if(!u||u.uid!==uid) throw new Error('not signed in');
+  await pagesSignIn();
+  const F=fb.F,db=pagesApp.db;let t;
+  await Promise.race([(async()=>{
+    await Promise.all(parts.map(c=>F.setDoc(F.doc(db,'users',uid,'books',id,'chunks',String(c.i)),c)));
+    const s=await F.getDocs(F.collection(db,'users',uid,'books',id,'chunks'));
+    s.docs.forEach(d=>{if(+d.id>=parts.length) F.deleteDoc(d.ref).catch(()=>{});});
+  })(),new Promise((_,rej)=>{t=setTimeout(()=>rej(new Error('pages write timed out')),25000);})]).finally(()=>clearTimeout(t));
+}
 async function start(store){
   unwatch();syFlush();if(DB) await DB.flush();
   closeStateWatch();AN.reset();DB=store;await DB.open();DOC=null;ST=null;HL=[];
@@ -4488,7 +4575,7 @@ async function start(store){
   if(!incoming&&/[?&](book|shelf|view)=/.test(location.search)) history.replaceState(null,'',location.pathname);
   if(incoming){show('shelf');renderShelf();runIncoming();}
   else if(last&&META.find(m=>m.id===last)) openBook(last,{nav:'replace'}); else {show('shelf');renderShelf();}
-  dlSweep();
+  dlSweep();setTimeout(dlAuto,ls.get('dlAutoDelay',20000));
 }
 const startLocal=()=>start(makeLocal({marks:MARKS_VERSION,onError:e=>toast(e&&e.stale?'Reload: a newer version is out':'Storage is full — some changes may not be saved')}));
 function startCloud(user){
@@ -4497,7 +4584,7 @@ function startCloud(user){
   DL=makeDownloads(user.uid);
   start(makeCloud(fb.F,fb.db,user.uid,{onError:syncError,marks:MARKS_VERSION,pages:{
     get:id=>DL.get(id),save:(id,d)=>DL.save(id,d),refresh:(id,d)=>DL.refresh(id,d),drop:id=>DL.del(id),
-    fetch:id=>pagesFetch(user.uid,id),is:isPages,online:()=>navigator.onLine!==false}}));
+    fetch:id=>pagesFetch(user.uid,id),write:(id,parts)=>pagesWrite(user.uid,id,parts),is:isPages,online:()=>navigator.onLine!==false}}));
   setTimeout(()=>{if(DB&&DB.uid===user.uid) pagesSignIn().catch(e=>console.warn('Second Firestore sign-in',e));},800); // after the shelf is drawn
 }
 const siErr=m=>{$('#siErr').textContent=m||'';$('#siErr').classList.toggle('hidden',!m);};

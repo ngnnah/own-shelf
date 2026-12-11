@@ -71,10 +71,13 @@ export async function clearIndexedDbPersistence(){
   if(localStorage.getItem('__othertab')) throw Object.assign(new Error('Failed to clear persistence: another tab has it open'),{code:'failed-precondition'});
   note('clear');cache.clear();save();
 }
-export const doc=(db,...p)=>({path:p.join('/')}),collection=(db,...p)=>({path:p.join('/'),mem:!!(db&&db.mem)});
+export const doc=(db,...p)=>({path:p.join('/'),mem:!!(db&&db.mem)}),collection=(db,...p)=>({path:p.join('/'),mem:!!(db&&db.mem)});
 ${SEMANTICS}
-export async function setDoc(r,v,o){docs.set(r.path,applySet(docs.get(r.path),v,o));cache.add(r.path);save();notify();}
-export async function deleteDoc(r){docs.delete(r.path);cache.delete(r.path);save();notify();}
+// the second Firestore writes to the server only (never the cache); offline, or with localStorage.__memwritefail set, it fails;
+// localStorage.__memhang: its writes never answer (the server is slow and the app is closed meanwhile); window.__memWrites counts its writes (shelfdownloads.mjs)
+const memOk=()=>{if(!navigator.onLine||localStorage.getItem('__memwritefail')||!localStorage.getItem('__pagesauth')) throw Object.assign(new Error('boom'),{code:'unavailable'});window.__memWrites=(window.__memWrites||0)+1;};
+export async function setDoc(r,v,o){if(r.mem){if(localStorage.getItem('__memhang')) return new Promise(()=>{});memOk();docs.set(r.path,applySet(docs.get(r.path),v,o));save();notify();return;}docs.set(r.path,applySet(docs.get(r.path),v,o));cache.add(r.path);save();notify();}
+export async function deleteDoc(r){docs.delete(r.path);if(!r.mem) cache.delete(r.path);save();notify();}
 export async function getDoc(r){window.__reads++;await wait(LAT);if(localStorage.getItem('__docfail')==='1'&&r.path.split('/').length===4&&r.path.split('/')[2]==='books'){localStorage.setItem('__docfail','0');throw Object.assign(new Error('Failed to get document because the client is offline.'),{code:'unavailable'});}   // __docfail=1: the next read of a book's header fails once
   if(docs.has(r.path)){cache.add(r.path);save();}return snap(r.path);}
 export async function getDocFromCache(r){await wait(CLAT);if(!cache.has(r.path)) throw Object.assign(new Error('Failed to get document from cache.'),{code:'unavailable'});return snap(r.path);}
@@ -105,6 +108,7 @@ export async function cloud(t,how,o={}){
   await p.evaluate(async(how,o)=>{
     if(how==='new') localStorage.clear();if(how==='device') localStorage.removeItem('__fc');
     if(how!=='session'||o.dropIx) await new Promise(r=>{const q=indexedDB.deleteDatabase('own-shelf-libix');q.onsuccess=q.onerror=q.onblocked=()=>r();});
+    if(how!=='session') await new Promise(r=>{const q=indexedDB.deleteDatabase('own-shelf-downloads');q.onsuccess=q.onerror=q.onblocked=()=>r();});   // a new device holds none of the app's own copies either
     for(const [k,v] of [['__synth',o.synth],['__lat',o.lat],['__clat',o.clat]]) v?localStorage.setItem(k,v):localStorage.removeItem(k);
   },how,o);
   if(o.cpu) await p.emulateCPUThrottling(o.cpu);

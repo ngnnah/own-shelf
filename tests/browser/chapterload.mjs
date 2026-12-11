@@ -178,7 +178,7 @@ await t.run(async()=>{
   ok('a text book comes next: nothing is read ahead',(await dlIds(p))==='m1'&&(await memReads(p))===m4);
   await home(p);
   await p.evaluate(()=>document.querySelector('[data-open="m2"]').click());await t.reader(p);await sleep(1200);
-  ok('a text book open: nothing is read ahead, and nothing is saved in the app\'s store',(await dlIds(p))==='m1'&&(await memReads(p))===m4);
+  ok('a text book open: read when opened (not ahead) and, since v62, saved in the app\'s store like any book',await waitIds(p,'m1,m2')&&(await memReads(p))===m4+1);
 
 
   // ---- a chapter opened while the store is busy saving (IndexedDB held for 2.5 s by another connection, as a 9 MB save holds it)

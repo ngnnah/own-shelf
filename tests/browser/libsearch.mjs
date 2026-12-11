@@ -149,17 +149,17 @@ await t.run(async()=>{
   await t.page.evaluate(()=>{window.__reads=0;});
   ok('signed in: the search finds them',await search('ritual')&&(await titles())==='The Ritual Garden|Harbour Rites|Salt Ledger');
   const here=await reads();
-  await cloud('device');await t.page.evaluate(()=>{window.__reads=0;});
+  await cloud('device');await t.page.evaluate(()=>{window.__reads=0;window.__memReads=0;});
   await search('ritual');
-  const fresh=await reads();
+  const fresh=await reads(),freshMem=await t.page.evaluate(()=>window.__memReads||0);
   await search('harbour');await search('ritual');
   const again=await reads()-fresh;
   ok('a new device: the same results',(await titles())==='The Ritual Garden|Harbour Rites|Salt Ledger');
   await cloud('session');await t.page.evaluate(()=>{window.__reads=0;});
   await search('ritual');
   const next=await reads();
-  console.log(`     reads: added on this device ${here}; a new device's first search ${fresh}; a repeat search ${again}; the next session's first search ${next}`);
-  ok('reads: a new device reads each book once (header and chunk) and the highlighted book\'s state',fresh===3*2+1);
+  console.log(`     reads: added on this device ${here}; a new device's first search ${fresh} (+${freshMem} through the second Firestore); a repeat search ${again}; the next session's first search ${next}`);
+  ok('reads: a new device reads each book once (header, and its chunk through the second Firestore) and the highlighted book\'s state',fresh+freshMem===3*2+1);
   ok('reads: a repeat search in the session reads nothing',again===0);
   ok('reads: the next session reads nothing (the folded index is on the device)',next===0&&here===1);
   // opening a book changes no text, so it stays indexed; a note added to one changes it, and the device copy follows
