@@ -547,7 +547,7 @@ function addMomentsTap() { const f = $('#anFile'); if (f) f.click(); }
    record, and 500 of them stay near 135 KB of Firestore's 1 MiB document. */
 const MAX_MOMENTS = 500;
 const BATCH = 10;   // a big pick is made ten at a time: each moment is saved as soon as it is made, so a stop keeps what is done
-const UP = { q: [], total: 0, nb: 0, done: 0, bad: 0, over: 0, dup: 0, id: null, busy: false, fin: false, seen: null };
+const UP = { q: [], total: 0, nb: 0, done: 0, bad: 0, over: 0, dup: 0, id: null, busy: false, fin: false, seen: null, seenFn: null };
 /* The same picture twice: a pick is checked against the show's moments by the hash (`h`, SHA-256 hex) of the small copy. Moments
    made before v58 have none: theirs is made from their small copy (the grid loads it anyway) once and kept in the index. */
 async function hashOf(str) {
@@ -612,10 +612,13 @@ async function recoverLost() {
     for (const [id, list] of lost) {
       const a = A.get(id), room = Math.max(0, MAX_MOMENTS - (a.moments || []).length);
       if (!a || !room) continue;
-      const add = [];
-      for (const t of list.sort((x, y) => idTime(x.id) - idTime(y.id) || (x.id < y.id ? -1 : 1)).slice(0, room)) {
-        T.set(t.id, t.src); TSEEN.add(t.id);
-        add.push({ id: t.id, cap: '', ep: '', at: idTime(t.id) || Date.now(), h: await hashOf(t.src) });
+      const add = [], seen = await knownHashes(id);   // a lost picture the show already holds (picked again since) or another lost one has is not put back
+      for (const t of list.sort((x, y) => idTime(x.id) - idTime(y.id) || (x.id < y.id ? -1 : 1))) {
+        if (add.length >= room) break;
+        const h = await hashOf(t.src);
+        if (seen.has(h)) continue;
+        seen.add(h); T.set(t.id, t.src); TSEEN.add(t.id);
+        add.push({ id: t.id, cap: '', ep: '', at: idTime(t.id) || Date.now(), h });
       }
       const cur = A.get(id); if (!cur || UP.busy) continue;
       cur.moments = [...(cur.moments || []).filter(m => !add.some(x => x.id === m.id)), ...add].sort((x, y) => x.at - y.at); save(cur);
@@ -627,13 +630,46 @@ async function recoverLost() {
       if (S.open) stripSoon(true);
       if (visible()) render();
     }
+    await cleanDups();
   } catch (e) { recovered = false; }
 }
+/* Duplicates already in a show (the same picture put back by the recovery after it was picked again): moments with the same exact
+   hash. One stays, the one with a caption or an episode, else the earliest; the others go to the Trash like a removed moment
+   (restorable, the pictures stay). Once per sign-in with the recovery, never during a pick. Exact only: consecutive frames of an
+   episode look alike and are different pictures. */
+async function cleanDups() {
+  const my = gen; let n = 0; const shows = [];
+  for (const id of [...A.keys()]) {
+    if (my !== gen || UP.busy) return;
+    if (((A.get(id) || {}).moments || []).length < 2) continue;
+    await knownHashes(id);
+    const a = A.get(id); if (!a || my !== gen || UP.busy) continue;
+    const groups = new Map(), drop = new Set();
+    for (const m of a.moments) if (m.h) { if (!groups.has(m.h)) groups.set(m.h, []); groups.get(m.h).push(m); }
+    for (const g of groups.values()) {
+      if (g.length < 2) continue;
+      const by = g.slice().sort((x, y) => x.at - y.at), keep = by.find(m => m.cap || m.ep) || by[0];
+      for (const m of g) if (m !== keep) drop.add(m);
+    }
+    if (!drop.size) continue;
+    for (const m of drop) ctx.toTrash('moment', { title: a.title, animeId: a.id, moment: { ...m } });
+    a.moments = a.moments.filter(m => !drop.has(m)); save(a);
+    if (S.open && S.open.rec.id === id) S.open.rec.moments = a.moments;
+    n += drop.size; shows.push(a.title);
+  }
+  if (!n) return;
+  ctx.toast(`Moved ${plural(n, 'duplicate picture')} of ${shows.length > 1 ? plural(shows.length, 'show') : shows[0]} to Trash`);
+  if (S.open) stripSoon(true);
+  if (visible()) render();
+}
+/* A picked file is known by its name, size and last-modified time together (`fn` on the moment), never the name alone: a phone
+   calls many pictures image.jpg. Moments made before v69 have none; the hash check catches those. */
+const fileKey = f => (f && (f.name || f.size) ? `${f.name}|${f.size}|${f.lastModified}` : '');
 async function addMoments(files) {
   const base = await ensureSaved(); if (!base) return;
   const id0 = base.id;
   if (UP.busy && UP.id !== id0) { ctx.toast('Still adding moments to another show'); return; }
-  if (!UP.busy) Object.assign(UP, { q: [], total: 0, done: 0, bad: 0, over: 0, dup: 0, fin: false, seen: null });
+  if (!UP.busy) Object.assign(UP, { q: [], total: 0, done: 0, bad: 0, over: 0, dup: 0, fin: false, seen: null, seenFn: null });
   UP.id = id0;
   const room = Math.max(0, MAX_MOMENTS - ((A.get(id0) || {}).moments || []).length - UP.q.length);
   UP.total += files.length; UP.over += Math.max(0, files.length - room);
@@ -643,22 +679,26 @@ async function addMoments(files) {
   UP.busy = true;
   let n = 0;
   UP.seen = await knownHashes(id0);
+  UP.seenFn = new Set(((A.get(id0) || {}).moments || []).map(m => m.fn).filter(Boolean));
   while (UP.q.length) {
     if (document.hidden) await pageShown();   // sent to the background: the queue waits, nothing is lost, it carries on when the page is back
     const f = UP.q.shift();
     try {
-      const src = await ctx.shrinkImage(f, 1280, .85);
-      if (!src || src.length > MOMENT_BYTES) { UP.bad++; }
+      const fn = fileKey(f), known = !!fn && UP.seenFn.has(fn);
+      const src = known ? '' : await ctx.shrinkImage(f, 1280, .85);
+      if (known) { UP.dup++; }
+      else if (!src || src.length > MOMENT_BYTES) { UP.bad++; }
       else {
         const ts = await makeThumb(src), h = ts ? await hashOf(ts) : '';
         if (h && UP.seen.has(h)) { UP.dup++; }
         else {
           if (h) UP.seen.add(h);
+          if (fn) UP.seenFn.add(fn);
           const at = Date.now() + n++, m = { id: newId('m'), animeId: id0, src, at };
           M.set(m.id, m); db().put('moment:' + m.id, m);                 // the picture first, then the index that names it
           if (ts) { T.set(m.id, ts); TSEEN.add(m.id); db().put('momentthumb:' + m.id, { id: m.id, animeId: id0, src: ts }); }   // its small copy
           const cur = A.get(id0); if (!cur) { UP.q.length = 0; UP.bad++; break; }
-          cur.moments = [...(cur.moments || []), { id: m.id, cap: '', ep: '', at, ...(h ? { h } : {}) }]; save(cur);
+          cur.moments = [...(cur.moments || []), { id: m.id, cap: '', ep: '', at, ...(h ? { h } : {}), ...(fn ? { fn } : {}) }]; save(cur);
           if (S.open && S.open.rec.id === id0) S.open.rec.moments = cur.moments;
           UP.done++;
         }

@@ -65,10 +65,10 @@ await t.run(async()=>{
 
   /* ---------- the recovery: a show that lost entries earlier (17 of 51 in its index) ---------- */
   p=await cloudIn(t,'new',{});t.page=p;await p.goto(t.base+'manifest.webmanifest');
-  const PX='data:image/gif;base64,R0lGODlhAQABAIAAAAUEBAAAACwAAAAAAQABAAACAkQBADs=';
+  const PX='data:image/gif;base64,R0lGODlhAQABAIAAAAUEBAAAACwAAAAAAQABAAACAkQBADs=';   // each picture has its own bytes: the same bytes twice would be one picture (v69)
   await p.evaluate(px=>{
     const now=Date.now(),base=now-86400e3,id=i=>'m'+(base+i*1000).toString(36)+'ab'+(i%10)+'c',docs={};
-    const ms=[];for(let i=0;i<51;i++){docs['users/u1/momentthumbs/'+id(i)]={id:id(i),animeId:'cr1',src:px};docs['users/u1/moments/'+id(i)]={id:id(i),animeId:'cr1',src:px,at:base+i*1000};}
+    const ms=[];for(let i=0;i<51;i++){docs['users/u1/momentthumbs/'+id(i)]={id:id(i),animeId:'cr1',src:px+'#'+i};docs['users/u1/moments/'+id(i)]={id:id(i),animeId:'cr1',src:px+'#'+i,at:base+i*1000};}
     for(let i=0;i<51;i+=3) ms.push({id:id(i),cap:i===0?'kept caption':'',ep:'',at:base+i*1000});   // 17 entries survived
     docs['users/u1/anime/cr1']={id:'cr1',title:'Chitose Ramune',type:'TV',eps:12,tags:[],moments:ms,added:now,up:now};
     docs['users/u1/anime/cr2']={id:'cr2',title:'Other Show',type:'TV',eps:12,tags:[],moments:[],added:now,up:now};

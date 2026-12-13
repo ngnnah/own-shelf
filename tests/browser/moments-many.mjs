@@ -52,7 +52,7 @@ await t.run(async()=>{
   ok('the bar moves with it',prog.every(p=>p.v>=0&&p.v<=100)&&prog[prog.length-1].v===100);
   await poll(async()=>(await keys('moment:')).length===12&&(await keys('momentthumb:')).length===12);
   let a=await idb('get','anime:gm1');
-  ok('all 12 are saved: 12 pictures, 12 small copies, 12 in the show\'s index (the 11th and 12th too)',(await keys('moment:')).length===12&&(await keys('momentthumb:')).length===12&&a.moments.length===12&&a.moments.every(m=>Object.keys(m).sort().join()==='at,cap,ep,h,id'));
+  ok('all 12 are saved: 12 pictures, 12 small copies, 12 in the show\'s index (the 11th and 12th too)',(await keys('moment:')).length===12&&(await keys('momentthumb:')).length===12&&a.moments.length===12&&a.moments.every(m=>Object.keys(m).sort().join()==='at,cap,ep,fn,h,id'));
   const recs=await Promise.all((await keys('moment:')).map(k=>idb('get',k)));
   ok('each picture keeps its limits: a JPEG, 1280 px at most on its long side, under 1 MiB',recs.every(m=>m.src.startsWith('data:image/jpeg')&&m.src.length<1024*1024&&m.animeId==='gm1')&&(await page.evaluate(async s=>{const i=new Image();i.src=s;await i.decode();return Math.max(i.naturalWidth,i.naturalHeight);},recs[0].src))===1280);
   const ths=await Promise.all((await keys('momentthumb:')).map(k=>idb('get',k)));
