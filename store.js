@@ -193,9 +193,13 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
   const pathFor = (kind, id) => COLL[kind] ? [COLL[kind], id] : null;
 
   // Read the server copy when it answers quickly, otherwise the offline cache.
+  // The browser says it has no connection: read the cache at once instead of waiting 2.5 s per read for a server that can't answer
+  // (a cold start offline would otherwise wait that long for every record it reads).
+  const offline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
   async function fresh(r, ms = 2500) {
     let timer;
     const cache = () => fs.getDocFromCache(r).catch(() => null);
+    if (offline()) return cache();
     try {
       const snap = await Promise.race([
         fs.getDoc(r),
@@ -499,7 +503,7 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
           if (!fc && !(md && md.base) && l && !(l.metadata && l.metadata.fromCache)) fold(id);   // first time from the server: fold the older marks in
         }, e => { onErr(e); if (first) fromCacheOnly().then(st => done(st, true)); });
         watched.set(id, w);
-        tm = setTimeout(async () => { if (first) { const st = await fromCacheOnly(); done(st, true); } }, 2500);
+        tm = setTimeout(async () => { if (first) { const st = await fromCacheOnly(); done(st, true); } }, offline() ? 0 : 2500);
       });
     },
     async del(k) {
@@ -519,7 +523,7 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
       const name = LISTED[prefix.replace(/:$/, '')];
       if (!name) return [];
       let s = null;
-      try { s = await fs.getDocs(col(name)); } catch (e) { try { s = await fs.getDocsFromCache(col(name)); } catch (e2) {} }
+      try { s = offline() ? await fs.getDocsFromCache(col(name)) : await fs.getDocs(col(name)); } catch (e) { try { s = await fs.getDocsFromCache(col(name)); } catch (e2) {} }
       const list = s ? s.docs.map(d => d.data()) : [];
       // include queued writes (meta is coalesced) so callers see what they just put
       pending.forEach((job, key) => { if (key.startsWith(prefix)) { const i = list.findIndex(x => x.id === job.v.id); if (i >= 0) list[i] = job.v; else list.push(job.v); } });

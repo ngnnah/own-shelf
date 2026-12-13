@@ -70,6 +70,20 @@ export const toFetch = (books, have) => books.filter(b => !have.has(b.id)).map(b
 export const estimateBytes = (ids, heads) => ids.reduce((a, id) => a + (heads.get(id) || 1) * CHUNK_MAX, 0);
 export const needsAsk = bytes => bytes > BIG_DOWNLOAD;
 export const progressLine = (i, n) => `Downloading ${i} of ${n}`;
+// The download queue, kept on the device (app.js `dlQ`): {uid, ids: the chapters still to fetch, in order, total, tries}. A queue cut short
+// (the app closed, the phone locked, the connection gone) resumes by itself the next time the app is open, on screen and online.
+// iOS runs a home-screen app only while it is on screen: nothing downloads while it is closed or the phone is locked.
+export const QUEUE_TRIES = 5;   // a queue whose resumes fetched nothing this many times in a row is dropped
+export const queueMerge = (old, uid, ids) => {
+  const left = [...ids, ...(old && old.uid === uid ? old.ids : []).filter(x => !ids.includes(x))];
+  return { uid, ids: left, total: left.length, tries: 0 };
+};
+export const queueDone = q => q.total - q.ids.length;
+export const queueLine = (q, running) => running
+  ? `Downloading ${Math.min(queueDone(q) + 1, q.total)} of ${q.total} · carries on while the app is open`
+  : `${q.ids.length} of ${q.total} chapters still to download · carries on when the app is open and online`;
+// what a queue still has to fetch: its chapters that are still on the shelf and not yet on the device
+export const queueLeft = (q, known, have) => q.ids.filter(x => known.has(x) && !have.has(x));
 // The first chapters of a novel shelf to download on their own, or []. parts: the shelf's parts as app.js shelfParts gives them
 // ({series, books}); have: Map id → bytes (what this device holds); handled: shelf ids this rule or a reader has already dealt
 // with on this device. Only a series of text books (words > 0), never a book of pages, and only a shelf none of whose books is

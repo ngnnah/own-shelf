@@ -1,5 +1,5 @@
 // downloads.js: the cleanup rule, the setting, the labels. (The IndexedDB side is tested in tests/browser/downloads.mjs.)
-import {expiredIds,sweepDue,agoLabel,totalBytes,recordBytes,dlDaysOf,DAY,SWEEP_EVERY,DL_CHOICES,aheadWanted,lastChapterLine,shelfSummary,toFetch,estimateBytes,needsAsk,progressLine,firstChapters,groupDownloads,sizeText,CHUNK_MAX,BIG_DOWNLOAD,rangeBetween,inOrder,pickLine} from './downloads.js';
+import {queueMerge,queueDone,queueLine,queueLeft,expiredIds,sweepDue,agoLabel,totalBytes,recordBytes,dlDaysOf,DAY,SWEEP_EVERY,DL_CHOICES,aheadWanted,lastChapterLine,shelfSummary,toFetch,estimateBytes,needsAsk,progressLine,firstChapters,groupDownloads,sizeText,CHUNK_MAX,BIG_DOWNLOAD,rangeBetween,inOrder,pickLine} from './downloads.js';
 import {ok,done} from './test-util.mjs';
 
 const now=new Date(2026,11,10,15,0).getTime();
@@ -55,4 +55,14 @@ ok('a range of one is that one; a missing end gives none',rangeBetween(ids,'c','
 ok('the picks come in reading order; those the page does not know follow, in the order picked',inOrder(['d','z','a','y','c'],new Map(ids.map((x,i)=>[x,i]))).join()==='a,c,d,z,y');
 ok('the bar says how many are picked and how many are on this device',pickLine(12,8)==='12 selected · 8 on this device'&&pickLine(1,0)==='1 selected · 0 on this device');
 ok('with no device store (on is -1) it only counts; with none picked it invites a tap',pickLine(3,-1)==='3 selected'&&pickLine(0,5)==='Tap books to select'&&pickLine(0,-1)==='Tap books to select');
+
+// the download queue
+const q0=queueMerge(null,'u1',['a','b','c','d']);
+ok('queue: a new one holds the ids in order, the total, no tries',q0.ids.join()==='a,b,c,d'&&q0.total===4&&q0.tries===0&&queueDone(q0)===0);
+ok('queue: a new start keeps what an older queue of the same account still holds, after its own ids, without doubles',queueMerge({uid:'u1',ids:['c','d','e'],total:5,tries:2},'u1',['b','c']).ids.join()==='b,c,d,e');
+ok('queue: another account\'s old queue is not kept',queueMerge({uid:'u2',ids:['x'],total:1,tries:0},'u1',['a']).ids.join()==='a');
+const q1={uid:'u1',ids:['c','d'],total:4,tries:0};
+ok('queue line: running says which of how many and that it carries on while the app is open',queueLine(q1,true)==='Downloading 3 of 4 · carries on while the app is open');
+ok('queue line: waiting says how many are left and when it resumes',queueLine(q1,false)==='2 of 4 chapters still to download · carries on when the app is open and online');
+ok('queue left: a chapter already on the device, or no longer on the shelf, is dropped',queueLeft(q1,new Set(['c','d']),new Map([['c',1]])).join()==='d'&&queueLeft(q1,new Set(['c']),new Map()).join()==='c');
 done();

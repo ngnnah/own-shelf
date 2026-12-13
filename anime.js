@@ -224,9 +224,26 @@ function row(a, tod) {
 const scoreName = n => n > 5 ? `${n}, all-time favourite` : plural(n, 'star');
 const stars = n => `<span class="mst" role="img" aria-label="${scoreName(n)}">` + [1, 2, 3, 4, 5].map(i => `<i class="${i <= n ? 'on' : ''}">${ctx.STAR}</i>`).join('') + [6, 7].filter(i => i <= n).map(() => `<i class="on h">${ctx.HEART}</i>`).join('') + '</span>';
 const grid = (list, tod) => `<div class="${lay === 'list' ? 'an-list' : 'an-grid' + (lay === 's' || lay === 'l' ? ' ' + lay : '')}">${list.map(a => card(a, tod)).join('')}</div>`;
+// Posters that are still links (their copy into the record failed: offline, slow or refused when the show was saved): tried
+// again once each per page load while the view is open and online, so the record keeps the picture and the list shows it
+// offline (the record is in Firestore's cache). One at a time.
+const retried = new Set();
+let retrying = false;
+async function retryPosters() {
+  if (retrying || navigator.onLine === false) return;
+  retrying = true;
+  try {
+    for (const a of listOf()) {
+      if (!visible() || navigator.onLine === false) break;
+      if (!/^https?:/.test(a.poster || '') || retried.has(a.id + a.poster)) continue;
+      retried.add(a.id + a.poster);
+      await keepPoster(a.id);
+    }
+  } finally { retrying = false; }
+}
 function render() {
   if (!visible()) return;
-  freshenScores();
+  freshenScores(); retryPosters();
   const all = listOf(), tod = today(), cc = chipCounts(all);
   const stat = statsLine(all, tod);
   $('#anStats').innerHTML = stat ? `<b>${esc(stat.slice(0, 5))}</b>${esc(stat.slice(5))}` : '';

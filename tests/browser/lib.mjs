@@ -38,7 +38,7 @@ export async function waitForFile(dir,re,ms=5000){
 // Headless Chrome. Close it with quit(): Chrome's crash reporter (chrome_crashpad_handler) can outlive it by up to
 // ~10 minutes still holding Chrome's stdout and stderr, and Node waits for those pipes before it exits.
 // CHROME_ARGS: extra flags, space-separated (CI sets --no-sandbox: Ubuntu runners block Chrome's user-namespace sandbox).
-export const launch=()=>puppeteer.launch({executablePath:CHROME,headless:true,args:['--no-first-run',...(process.env.CHROME_ARGS||'').split(/\s+/).filter(Boolean)]});
+export const launch=(extra=[])=>puppeteer.launch({executablePath:CHROME,headless:true,args:['--no-first-run',...(process.env.CHROME_ARGS||'').split(/\s+/).filter(Boolean),...extra]});
 export async function quit(browser){const p=browser.process();await browser.close();for(const s of p?.stdio||[]) s?.destroy();}
 
 // Start the server and Chrome for one test file. Returns the test context `t`.
@@ -46,12 +46,13 @@ export async function quit(browser){const p=browser.process();await browser.clos
 // run.mjs passes TEST_CHROME, the address of a Chrome it keeps for several files; alone, a file launches its own.
 // Either way the file gets a fresh browser context (like a new incognito window): its own storage, cache,
 // service workers and downloads, so nothing carries over from one file to the next.
-export async function start(name,port){
+// o.args: extra Chrome flags; the file then gets its own Chrome even under run.mjs's shared one (offline.mjs maps the CDN hosts to a local server).
+export async function start(name,port,o={}){
   port+=Number(process.env.TEST_PORT_OFFSET||0);
   const srv=await serve(port);
-  const shared=process.env.TEST_CHROME;
+  const shared=o.args?'':process.env.TEST_CHROME;
   let browser;
-  try{browser=shared?await puppeteer.connect({browserWSEndpoint:shared}):await launch();}
+  try{browser=shared?await puppeteer.connect({browserWSEndpoint:shared}):await launch(o.args);}
   catch(e){srv.kill();throw e;}
   mkdirSync(out,{recursive:true});
   const tmp=mkdtempSync(join(tmpdir(),'own-shelf-test-')),dl=join(tmp,'downloads');mkdirSync(dl);

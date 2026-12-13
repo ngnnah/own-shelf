@@ -1,7 +1,7 @@
 // own-shelf app (formerly Upwind). Started as a Claude artifact (Upwind); all data goes through the store.js adapters.
 import {MARKS_VERSION,makeLocal,makeCloud,clearDeviceCopy,exportShelf,importShelf,BOOKPLATE_MAX,PLATE_BYTES,validPlates,plateRefs,movePlates} from './store.js';
 import {firebaseConfig,WORKER_URL} from './config.js';
-import {makeDownloads,clearDownloads,expiredIds,sweepDue,agoLabel,totalBytes,dlDaysOf,DL_CHOICES,aheadWanted,lastChapterLine,shelfSummary,toFetch,estimateBytes,needsAsk,progressLine,firstChapters,groupDownloads,sizeText,rangeBetween,pickLine,inOrder} from './downloads.js';
+import {makeDownloads,queueMerge,queueDone,queueLine,queueLeft,QUEUE_TRIES,clearDownloads,expiredIds,sweepDue,agoLabel,totalBytes,dlDaysOf,DL_CHOICES,aheadWanted,lastChapterLine,shelfSummary,toFetch,estimateBytes,needsAsk,progressLine,firstChapters,groupDownloads,sizeText,rangeBetween,pickLine,inOrder} from './downloads.js';
 import * as AN from './anime.js';
 import {reloadNow,FRESH_MS} from './update.js';
 import {wordId,normTerm,termKey,sentenceAround,isDue,schedule,nextLabel,dayStart,progress,dueByDay,LOG_DAYS,logReview,newOn,pruneLog,reviewsByDay,streak,cloze,datamuseUrl,parseDatamuse,wiktionaryUrl,parseWiktionary,baseForms,isFact,factId,factCloze,wordsIn,snapWords,
@@ -288,7 +288,7 @@ function show(view){
   ['#bar','#rail','#reader'].forEach(s=>$(s).classList.toggle('hidden',view!=='reader'));
   if(view!=='reader') document.body.classList.remove('pgon','pgbars'); // the pager belongs to the reader
   hideTool();closeDrawers();
-  if(view!=='shelf'){endPick();binMenuClose();} // select mode and the bin's menu end with the shelf
+  if(view!=='shelf'){endPick(true);binMenuClose();} // select mode and the bin's menu end with the shelf
 }
 // Addresses: the root for the shelf, ?shelf=<id> for one shelf alone, ?book=<id> while reading (ids are base-36 or
 // 's'+base-36, encoded anyway). Opening a book pushes its address, so the browser's Back and Forward move between the
@@ -718,27 +718,72 @@ const setMClosed=()=>$('#setM').classList.contains('hidden');
 // One download job for both Download all and the select bar: ids in reading order (the ones not on this device), a job
 // {done, stop, msg} the caller made, and show() to redraw its status. A manga pick first estimates its size from the headers
 // and asks above BIG_DOWNLOAD. Sets job.done and job.msg (the reason it stopped, or ''); → how many came.
-async function dlRun(ids,job,show){
-  let n=0;
-  const end=msg=>{job.done=true;job.msg=msg;show();if(!setMClosed()) dlRender();return n;};
+let dlJob=null; // the download job that is running (one at a time), whoever started it
+const DLQ_OFF=()=>ls.set('dlQ',null);
+const dlqGet=()=>{const q=ls.get('dlQ',null);return q&&Array.isArray(q.ids)&&q.ids.length?q:null;};
+// The queue is kept on the device (ls dlQ, downloads.js queueMerge): a job takes its next chapter from it and takes each one off as
+// it arrives, so a queue cut short (app closed, phone locked, connection gone) is picked up again by dlqResume. Only the person
+// stops it for good (Stop, here or in Settings). iOS runs a home-screen app only while it is on screen: nothing downloads while it
+// is closed or the phone is locked. resume: the queue's own chapters, no size question (it was asked when the queue started).
+async function dlRun(ids,job,show,resume){
+  let n=0,total=ids.length;
+  const end=msg=>{job.done=true;job.msg=msg;if(dlJob===job) dlJob=null;show();dlqShow();if(!setMClosed()) dlRender();return n;};
+  if(dlJob&&!dlJob.done) return end('Another download is still running. Stop it in Settings first.');
   if(navigator.onLine===false) return end('You’re offline. Connect, then try again.');
-  if(ids.some(x=>{const m=META.find(b=>b.id===x);return m&&m.words===0;})){ // a manga job: what it would take, from the chapters' sizes, and ask when it is a lot
+  if(!resume&&ids.some(x=>{const m=META.find(b=>b.id===x);return m&&m.words===0;})){ // a manga job: what it would take, from the chapters' sizes, and ask when it is a lot
     job.msg='Checking the size…';show();
     const heads=new Map();
     for(let i=0;i<ids.length&&!job.stop;i+=8) await Promise.all(ids.slice(i,i+8).map(async x=>{const h=await DB.header(x);heads.set(x,(h&&h.nChunks)||1);}));
     const est=estimateBytes(ids,heads);
     if(job.stop||(needsAsk(est)&&!await confirmTyped(`Download ${plural(ids.length,'chapter')}?`,`About ${sizeText(est)} at most (an estimate). It uses space on this device, and mobile data away from Wi-Fi.`,'Download',true))) return end('');
   }
-  let why='';
-  for(const x of ids){
-    if(job.stop){why='Stopped.';break;}
+  if(dlJob&&!dlJob.done) return end('Another download is still running. Stop it in Settings first.');
+  const db=DB;
+  if(!resume) ls.set('dlQ',queueMerge(dlqGet(),db.uid,ids));
+  dlJob=job;total=(dlqGet()||{total:total}).total;
+  let why='',cut=false;
+  for(;;){
+    const q=dlqGet(),x=q&&q.uid===db.uid&&q.ids[0];
+    if(!x) break;
+    if(job.stop){why='Stopped.';DLQ_OFF();break;}
+    if(DB!==db){cut=true;break;}
     if(navigator.onLine===false){why='Stopped: no connection.';break;}
-    job.msg=progressLine(n+1,ids.length);show();
-    if(!await DB.prefetch(x)){why=navigator.onLine===false?'Stopped: no connection.':'Stopped: a chapter could not be downloaded.';break;}
+    job.msg=progressLine(queueDone(q)+1,q.total);show();dlqShow();
+    if(!await DB.prefetch(x)){
+      why=navigator.onLine===false?'Stopped: no connection.':'Stopped: a chapter could not be downloaded.';
+      const w=dlqGet();if(w&&document.visibilityState==='visible'&&navigator.onLine!==false) ls.set('dlQ',{...w,tries:(w.tries||0)+1});
+      break;
+    }
     n++;
+    const w=dlqGet();if(w) ls.set('dlQ',{...w,ids:w.ids.filter(y=>y!==x),tries:0});
   }
-  return end(why?`${why} ${n} of ${ids.length} downloaded.`:'');
+  if(cut) return end('');
+  if(!why) DLQ_OFF();   // everything came
+  return end(why?`${why} ${n} of ${total} downloaded.`:'');
 }
+// The Settings line for the queue, while one exists: where it is, and Stop (which clears it)
+function dlqShow(){
+  const q=dlqGet(),on=!!(q&&dlOn()&&q.uid===DB.uid);
+  $('#dlQ').classList.toggle('hidden',!on);if(on) $('#dlQTxt').textContent=queueLine(q,!!(dlJob&&!dlJob.done));
+}
+$('#dlQStop').onclick=()=>{if(dlJob&&!dlJob.done) dlJob.stop=true;DLQ_OFF();dlqShow();};
+// A queue left over (the app was closed, the phone locked, the connection went) carries on by itself, a few seconds after the app
+// is open on screen and online: at start, on coming back to the screen and when the connection returns.
+let dlqT=0;
+function dlqResume(delay){
+  clearTimeout(dlqT);
+  dlqT=setTimeout(async()=>{
+    const q=dlqGet();dlqShow();
+    if(!q||!dlOn()||DB.uid!==q.uid||(dlJob&&!dlJob.done)||document.visibilityState!=='visible'||navigator.onLine===false||!META.length) return;
+    if((q.tries||0)>=QUEUE_TRIES){DLQ_OFF();dlqShow();return;}
+    const have=await dlHave(),left=queueLeft(q,new Set(META.map(b=>b.id)),have);
+    if(!left.length){DLQ_OFF();dlqShow();return;}
+    ls.set('dlQ',{...q,ids:left});
+    dlRun(left,{done:false,stop:false,msg:''},()=>{},true);
+  },delay===undefined?ls.get('dlResumeDelay',4000):delay);
+}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible') dlqResume();});
+addEventListener('online',()=>dlqResume());
 $('#shDevAll').onclick=async()=>{
   if(shJob&&!shJob.done&&shJob.shelf===shId){shJob.stop=true;return;}
   if(!DL||!DB||DB.kind!=='cloud') return;
@@ -934,7 +979,8 @@ binMenu.addEventListener('keydown',e=>{
 binMenu.addEventListener('focusout',e=>{if(!binMenu.contains(e.relatedTarget)&&e.relatedTarget!==bin) binMenuClose();});
 document.addEventListener('pointerdown',e=>{if(!binMenu.contains(e.target)&&!bin.contains(e.target)) binMenuClose();},true);
 function startPick(){PICK=new Set();PICKAT=null;PJOB=null;document.body.classList.add('picking');$('#pickBar').classList.remove('hidden');markPicks();}
-function endPick(){if(!PICK) return;if(PJOB&&!PJOB.done) PJOB.stop=true;PICK=null;PICKAT=null;PJOB=null;document.body.classList.remove('picking');$('#pickBar').classList.add('hidden');markPicks();}
+// carry: the shelf was left, not select mode cancelled: a running download goes on (Cancel and Escape stop it)
+function endPick(carry){if(!PICK) return;if(!carry&&PJOB&&!PJOB.done) PJOB.stop=true;PICK=null;PICKAT=null;PJOB=null;document.body.classList.remove('picking');$('#pickBar').classList.add('hidden');markPicks();}
 // the checks follow PICK; renderShelf redraws #shelfBody, which this observer catches
 function markPicks(){
   document.querySelectorAll('#shelfBody [data-open]').forEach(el=>{
@@ -993,7 +1039,7 @@ $('#shelf').addEventListener('click',e=>{
 },true);
 $('#shelf').addEventListener('keydown',e=>{if(PICK&&e.key==='Enter'&&e.target.matches('tr[data-open]')){e.stopPropagation();e.target.click();}},true);
 addEventListener('keydown',e=>{if(e.key==='Escape'&&PICK&&!document.querySelector('.modal:not(.hidden)')&&binMenu.classList.contains('hidden')) endPick();},true);
-$('#pickCancel').onclick=endPick;
+$('#pickCancel').onclick=()=>endPick();
 // The picks in reading order: the shelf page's order first, then any others as picked
 function pickOrder(){
   const at=new Map(),o=shelfOnly?shelfParts(shelfOnly).flatMap(p=>p.books):[];o.forEach((m,i)=>at.set(m.id,i));
@@ -4067,6 +4113,7 @@ async function dlSweep(force){
 }
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible') dlSweep();});
 async function dlRender(){
+  dlqShow();
   const days=dlDaysOf(prefs);
   $('#dlDays').innerHTML=DL_CHOICES.map(c=>`<button type="button" data-d="${c.days}" aria-pressed="${c.days===days}">${c.label}</button>`).join('');
   const list=DL?await DL.list():[];
@@ -4677,7 +4724,7 @@ async function start(store){
   if(!incoming&&/[?&](book|shelf|view)=/.test(location.search)) history.replaceState(null,'',location.pathname);
   if(incoming){show('shelf');renderShelf();runIncoming();}
   else if(last&&META.find(m=>m.id===last)) openBook(last,{nav:'replace'}); else {show('shelf');renderShelf();}
-  dlSweep();setTimeout(dlAuto,ls.get('dlAutoDelay',20000));
+  dlSweep();setTimeout(dlAuto,ls.get('dlAutoDelay',20000));dlqResume();
 }
 const startLocal=()=>start(makeLocal({marks:MARKS_VERSION,onError:e=>toast(e&&e.stale?'Reload: a newer version is out':'Storage is full — some changes may not be saved')}));
 function startCloud(user){
@@ -4857,6 +4904,8 @@ function swSetup(){
   if(!('serviceWorker' in navigator&&isSecureContext)) return;
   const sw=navigator.serviceWorker,had=!!sw.controller;
   sw.register('sw.js').then(reg=>{
+    const warm=()=>{if(navigator.onLine!==false&&reg.active) reg.active.postMessage('warm');}; // the worker stores the SDK, fonts and scripts not stored yet
+    if(sw.ready) sw.ready.then(warm,()=>{});addEventListener('online',warm);
     let last=Date.now();
     document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&Date.now()-last>60000){last=Date.now();reg.update().catch(()=>{});}});
   }).catch(()=>{});

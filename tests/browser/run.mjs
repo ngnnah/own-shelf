@@ -170,6 +170,11 @@
 //                   failing once, still opens the chapter; no answer says so and never leaves "Reading…"; the next chapter is read ahead a few
 //                   pages from the end (not offline, not with the data saver on, books of pages only) and then opens from this device;
 //                   Settings, Downloads on this device: "Last chapter: 0.4 s, from this device"
+//   offline.mjs     Offline launch and downloads that carry on (v70): the worker stores the Firebase SDK, pdf.js with its worker, Readability, the fonts
+//                   (a Look's latin subset only) and the Looks' textures and ornaments at install; a cold start offline (the CDN hosts are a local HTTPS
+//                   server of the file, the connection cut on the page and the worker) shows the shelf, a downloaded chapter, the Notebook, the Anime list
+//                   with posters and a show's moments' small copies in well under 4 s; a Download all cut by a reload resumes by itself with no question
+//                   (a manga shelf asks once), the select bar's Download goes on after leaving the shelf, Settings shows the queue with Stop
 //   autoupdate.mjs  A new version reloads the app by itself: at once when found within 30 s of opening or returning, before any tap, key or typing; else the pill, and a reload on the next return; blocked by a focused field or an open dialog; once per version; a queued edit survives (local and signed in); the screen comes back (shelf, book, Anime page)
 //   scores.mjs      scores and sizes (from Juice's design): a 1 to 5 star score set in Book details (Save, Clear, Escape saves, Cancel drops;
 //                   in the reading state and the shelf entry, kept over a reload and in a backup), stars on the cover and the List's
@@ -214,11 +219,11 @@ import {fileURLToPath} from 'node:url';
 import {launch,quit} from './lib.mjs';
 
 const here=dirname(fileURLToPath(import.meta.url));
-const files=['smoke.mjs','notebook.mjs','search.mjs','notefilter.mjs','join.mjs','deletes.mjs','trash.mjs','undo.mjs','length.mjs','finish.mjs','shelf.mjs','shelves.mjs','grid.mjs','kindle.mjs','words.mjs','wordbox.mjs','notesheet.mjs','wordsheet.mjs','fastscroll.mjs','wordcard.mjs','study.mjs','progress.mjs','sort.mjs','migrate.mjs','linkimport.mjs','paste.mjs','setup.mjs','colours.mjs','signin.mjs','dialogs.mjs','overflow.mjs','looks.mjs','looks-personal.mjs','commonplace.mjs','links.mjs','libsearch.mjs','libsearch-speed.mjs','libsearch-nosave.mjs','pictures.mjs','pages.mjs','pager.mjs','pagepen.mjs','bookplates.mjs','series.mjs','swipe.mjs','trashbin.mjs','export-pick.mjs','contents.mjs','shelfgrid.mjs','bookmarks.mjs','bookmark-counts.mjs','searchexit.mjs','marksync.mjs','restoreprogress.mjs','scenes.mjs','scores.mjs','anime.mjs','anime-words.mjs','moments-many.mjs','moments-lost.mjs','moments-dups.mjs','downloads.mjs','shelfdownloads.mjs','chapterpicks.mjs','chapterload.mjs','autoupdate.mjs'];
+const files=['smoke.mjs','notebook.mjs','search.mjs','notefilter.mjs','join.mjs','deletes.mjs','trash.mjs','undo.mjs','length.mjs','finish.mjs','shelf.mjs','shelves.mjs','grid.mjs','kindle.mjs','words.mjs','wordbox.mjs','notesheet.mjs','wordsheet.mjs','fastscroll.mjs','wordcard.mjs','study.mjs','progress.mjs','sort.mjs','migrate.mjs','linkimport.mjs','paste.mjs','setup.mjs','colours.mjs','signin.mjs','dialogs.mjs','overflow.mjs','looks.mjs','looks-personal.mjs','commonplace.mjs','links.mjs','libsearch.mjs','libsearch-speed.mjs','libsearch-nosave.mjs','pictures.mjs','pages.mjs','pager.mjs','pagepen.mjs','bookplates.mjs','series.mjs','swipe.mjs','trashbin.mjs','export-pick.mjs','contents.mjs','shelfgrid.mjs','bookmarks.mjs','bookmark-counts.mjs','searchexit.mjs','marksync.mjs','restoreprogress.mjs','scenes.mjs','scores.mjs','anime.mjs','anime-words.mjs','moments-many.mjs','moments-lost.mjs','moments-dups.mjs','downloads.mjs','shelfdownloads.mjs','chapterpicks.mjs','chapterload.mjs','autoupdate.mjs','offline.mjs'];
 const jobs=Math.max(1,Math.floor(Number(process.env.TEST_JOBS))||4),live=jobs===1;
 // Every file serves on its own port: two on one port fail when they run at once, as bookmarks and contents did in one
 // shard (2026-12-08). Checked before anything starts.
-{const at=new Map();for(const f of files){const p=/start\('[^']+',(\d+)\)/.exec(readFileSync(join(here,f),'utf8'))?.[1];
+{const at=new Map();for(const f of files){const p=/start\('[^']+',(\d+)[,)]/.exec(readFileSync(join(here,f),'utf8'))?.[1];
   if(p&&at.has(p)){console.error(`${f} and ${at.get(p)} both use port ${p}; give one its own`);process.exit(1);}if(p) at.set(p,f);}}
 const timesFile=join(here,'times.json'); // committed, so GitHub's shards balance too
 let last={};try{last=JSON.parse(readFileSync(timesFile,'utf8'));}catch{}
@@ -235,14 +240,14 @@ const repo=resolve(args[0]||join(here,'..','..'));
 // and from what each file imports. app.js and index.html are the app itself, so they map to everything.
 const sel=(...f)=>f.map(x=>x+'.mjs');
 const covers=[
-  ['app.js','*'],['anime.js',sel('anime','anime-words','moments-many','moments-lost','moments-dups')],['index.html','*'],['tests/browser/lib.mjs','*'],['tests/browser/fakefirebase.mjs',sel('libsearch','libsearch-speed','libsearch-nosave','marksync','paste','pages','downloads','shelfdownloads','chapterpicks','chapterload','moments-lost','moments-dups')],['downloads.js',sel('downloads','shelfdownloads','chapterpicks','chapterload','pages')],['tests/browser/run.mjs','*'],
+  ['app.js','*'],['anime.js',sel('offline','anime','anime-words','moments-many','moments-lost','moments-dups')],['index.html','*'],['tests/browser/lib.mjs','*'],['tests/browser/fakefirebase.mjs',sel('offline','libsearch','libsearch-speed','libsearch-nosave','marksync','paste','pages','downloads','shelfdownloads','chapterpicks','chapterload','moments-lost','moments-dups')],['downloads.js',sel('offline','downloads','shelfdownloads','chapterpicks','chapterload','pages')],['tests/browser/run.mjs','*'],
   ['parse.js',sel('bookmark-counts','linkimport','kindle','paste','smoke','commonplace','pages','pager','pagepen')],
-  ['store.js',sel('restoreprogress','pages','pager','smoke','trash','shelves','commonplace','migrate','libsearch','libsearch-speed','libsearch-nosave','bookplates','trashbin','marksync','scores','downloads','shelfdownloads','chapterpicks','chapterload')],
+  ['store.js',sel('offline','restoreprogress','pages','pager','smoke','trash','shelves','commonplace','migrate','libsearch','libsearch-speed','libsearch-nosave','bookplates','trashbin','marksync','scores','downloads','shelfdownloads','chapterpicks','chapterload')],
   ['vocab.js',sel('words','wordcard','wordsheet','study','progress','sort','notesheet','join','undo')],
-  ['sw.js',sel('smoke','autoupdate')],['update.js',sel('autoupdate')],['manifest.webmanifest',sel('smoke')],
+  ['sw.js',sel('smoke','autoupdate','offline')],['update.js',sel('autoupdate')],['manifest.webmanifest',sel('smoke')],
   ['config.js',sel('setup','signin','paste')],
-  ['textures/',sel('looks')],
-  ['art/',sel('looks-personal','scenes')],
+  ['textures/',sel('looks','offline')],
+  ['art/',sel('looks-personal','scenes','offline')],
   ['styles.css',sel('restoreprogress','pages','pager','pagepen','searchexit','contents','shelfgrid','overflow','looks','looks-personal','wordbox','notesheet','wordsheet','fastscroll','grid','shelves','colours','length','progress','libsearch','pictures','bookplates','trashbin','scores','scenes','downloads','shelfdownloads','chapterpicks','chapterload')],
   ['tests/fixtures/artifact-backup.json',sel('migrate')],
   ['tests/fixtures/rich-paste.html',sel('smoke','notebook','join','undo','words','wordcard','wordbox','notesheet','wordsheet','sort','paste','signin','setup','study')],

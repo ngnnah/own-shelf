@@ -370,7 +370,7 @@ await t.run(async()=>{
   const sw=await W.evaluate(async()=>{await navigator.serviceWorker.ready;await new Promise(r=>setTimeout(r,800));
     const names=await caches.keys(),out={names};for(const n of names){out[n]=(await (await caches.open(n)).keys()).map(r=>new URL(r.url).pathname.split('/').pop()||'./');}return out;});
   const shellCache=Object.keys(sw).find(k=>k.startsWith('own-shelf-v'));
-  ok('the service worker\'s shell is one versioned cache holding app.js, store.js, parse.js, vocab.js, index.html and styles.css ('+sw.names.join()+')',sw.names.length===1&&/^own-shelf-v\d+/.test(shellCache)&&['app.js','store.js','parse.js','vocab.js','index.html','styles.css'].every(f=>sw[shellCache].includes(f)));
+  ok('the service worker\'s shell is one versioned cache (beside the unversioned extras cache) holding app.js, store.js, parse.js, vocab.js, index.html and styles.css ('+sw.names.join()+')',sw.names.filter(n=>/^own-shelf-v/.test(n)).length===1&&sw.names.every(n=>/^own-shelf-v\d+/.test(n)||n==='own-shelf-ext')&&/^own-shelf-v\d+/.test(shellCache)&&['app.js','store.js','parse.js','vocab.js','index.html','styles.css'].every(f=>sw[shellCache].includes(f)));
   await W.close();
 
   /* ---------------- review s7: a slow first read must not set the place back ---------------- */
