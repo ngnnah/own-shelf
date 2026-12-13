@@ -54,7 +54,12 @@ const save=()=>{if(!SYN) localStorage.setItem('__fs',JSON.stringify(Object.fromE
 const snap=p=>({id:p.split('/').pop(),ref:{path:p},metadata:{fromCache:false},exists:()=>docs.has(p),data:()=>docs.has(p)?structuredClone(docs.get(p)):undefined});
 const under=p=>[...docs.keys()].filter(k=>k.startsWith(p+'/')&&!k.slice(p.length+1).includes('/'));
 const query=keys=>{const d=keys.map(snap);return {empty:!d.length,docs:d,metadata:{fromCache:false}};};
-const notify=()=>setTimeout(()=>subs.forEach(s=>s.cb(isDocPath(s.path)?snap(s.path):query(under(s.path)))));
+// __wlat: a listener's snapshot of a local write reaches it that many ms late, and shows the documents as they were when the write was made (the SDK
+// raises its local events only once its offline store has saved the write, which on a phone takes long behind big pictures; the app has gone on meanwhile)
+const WLAT=Number(localStorage.getItem('__wlat')||0);
+const frozen=q=>({...q,docs:q.docs.map(x=>{const v=x.data();return {...x,data:()=>structuredClone(v)};})});
+const notify=()=>{if(!WLAT) return setTimeout(()=>subs.forEach(s=>s.cb(isDocPath(s.path)?snap(s.path):query(under(s.path)))));
+  subs.forEach(s=>{const sn=isDocPath(s.path)?snap(s.path):frozen(query(under(s.path)));setTimeout(()=>s.cb(sn),WLAT);});};
 // A second Firestore (app.js reads books of pages around the persistent cache, downloads.mjs) is made with memoryLocalCache:
 // its reads are counted in window.__memReads and never enter the cache; it needs the user copied across (updateCurrentUser),
 // and, offline (navigator.onLine false), a read fails as the SDK's does.

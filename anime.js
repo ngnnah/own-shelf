@@ -44,8 +44,25 @@ async function lookup() {
 
 /* ---------- loading and live updates ---------- */
 export function reset() {   // the store changed (sign in or out): forget everything
-  unwatch(); unwatch = () => {}; A = new Map(); M = new Map(); T = new Map(); TQ.length = 0; TSEEN.clear(); loaded = null; gen++;
+  unwatch(); unwatch = () => {}; A = new Map(); mine.clear(); recovered = false; M = new Map(); T = new Map(); TQ.length = 0; TSEEN.clear(); loaded = null; gen++;
   closeLayers();
+}
+/* A snapshot of the list can arrive late: the SDK raises the event for a local write only once its offline store has saved the
+   write, which behind the big pictures of a pick takes long, and the page has gone on meanwhile (2026-12-13: 51 pictures
+   added, 17 shown). Taking it whole put an older copy of the show over the newer one, and the next picture was appended to that
+   older list: the entries in between were lost, their pictures kept. `mine` holds the `up` of this device's latest save of
+   each show (save() makes it rise with every save); a snapshot whose copy is older than that is that write's earlier echo, so
+   the show stays as this device has it, until an echo that shows the write comes (or two minutes pass: a show deleted
+   elsewhere must not stay for good). */
+const mine = new Map(), STALE_MS = 120000;
+function mergeSnap(list) {
+  const next = new Map(list.filter(a => a && a.id).map(a => [a.id, a]));
+  for (const [id, up] of mine) {
+    const own = A.get(id), s = next.get(id);
+    if (!own || Date.now() - up > STALE_MS) { mine.delete(id); continue; }
+    if (!s || (s.up || 0) < up) next.set(id, own); else mine.delete(id);
+  }
+  return next;
 }
 function load() {
   if (!db()) return Promise.resolve();
@@ -55,8 +72,8 @@ function load() {
     let first = true;
     unwatch = db().watch('anime:', list => {
       if (my !== gen) return;
-      A = new Map(list.filter(a => a && a.id).map(a => [a.id, a]));
-      if (first) { first = false; res(); }
+      A = mergeSnap(list);
+      if (first) { first = false; res(); if (!UP.busy) recoverLost(); }
       else { if (visible()) render(); if (S.open) sheetSeen(); }
     }, () => { if (first) { first = false; res(); } });
   });
@@ -103,7 +120,7 @@ async function thumbPump() {
 async function makeThumb(src) {   // a full picture's data URL → its small copy
   try { return await ctx.shrinkImage(await (await fetch(src)).blob(), THUMB_PX, THUMB_Q); } catch (e) { return null; }
 }
-const save = a => { a.up = Date.now(); A.set(a.id, a); db().put('anime:' + a.id, JSON.parse(JSON.stringify(a))); };
+const save = a => { a.up = Math.max(Date.now(), (mine.get(a.id) || 0) + 1); mine.set(a.id, a.up); A.set(a.id, a); db().put('anime:' + a.id, JSON.parse(JSON.stringify(a))); };
 
 /* ---------- posters ---------- */
 // A lookup's poster is a link; kept as a small picture in the record so it shows offline. When the fetch fails (CORS,
@@ -574,6 +591,44 @@ function stripSoon(force) {
   const now = Date.now();
   if (force || now - stripAt > 500) { stripAt = now; fillStrip(); }
 }
+/* Moments lost from a show's index (see mergeSnap): each moment's small copy is a record of its own that names its show
+   (`momentthumb:<id>`, {id, animeId, src}), so one the show's index doesn't list, and the Trash doesn't hold, is put back, in
+   the order of its id (it carries the time it was made, base 36). Once per sign-in, on the first load of the list; not while a
+   pick is being added. The caption and episode of a lost entry are gone with it. */
+let recovered = false;
+const idTime = id => parseInt(String(id).slice(1, -4), 36) || 0;
+async function recoverLost() {
+  if (recovered || UP.busy || !db()) return;
+  recovered = true; const my = gen;
+  try {
+    const [thumbs, trash] = await Promise.all([db().all('momentthumb:'), db().all('trash:')]);
+    if (my !== gen || UP.busy) { recovered = false; return; }
+    const held = new Set();
+    for (const e of trash || []) { if (e && e.kind === 'moment' && e.moment) held.add(e.moment.id); if (e && e.kind === 'anime' && e.anime) for (const m of e.anime.moments || []) held.add(m.id); }
+    for (const a of A.values()) for (const m of a.moments || []) held.add(m.id);
+    const lost = new Map();
+    for (const t of thumbs || []) if (validMomentThumb(t) && !held.has(t.id) && A.has(t.animeId)) { if (!lost.has(t.animeId)) lost.set(t.animeId, []); lost.get(t.animeId).push(t); }
+    let n = 0, shows = [];
+    for (const [id, list] of lost) {
+      const a = A.get(id), room = Math.max(0, MAX_MOMENTS - (a.moments || []).length);
+      if (!a || !room) continue;
+      const add = [];
+      for (const t of list.sort((x, y) => idTime(x.id) - idTime(y.id) || (x.id < y.id ? -1 : 1)).slice(0, room)) {
+        T.set(t.id, t.src); TSEEN.add(t.id);
+        add.push({ id: t.id, cap: '', ep: '', at: idTime(t.id) || Date.now(), h: await hashOf(t.src) });
+      }
+      const cur = A.get(id); if (!cur || UP.busy) continue;
+      cur.moments = [...(cur.moments || []).filter(m => !add.some(x => x.id === m.id)), ...add].sort((x, y) => x.at - y.at); save(cur);
+      if (S.open && S.open.rec.id === id) S.open.rec.moments = cur.moments;
+      n += add.length; shows.push(cur.title);
+    }
+    if (n) {
+      ctx.toast(`Put back ${plural(n, 'picture')} missing from ${shows.length > 1 ? plural(shows.length, 'show') : shows[0]}`);
+      if (S.open) stripSoon(true);
+      if (visible()) render();
+    }
+  } catch (e) { recovered = false; }
+}
 async function addMoments(files) {
   const base = await ensureSaved(); if (!base) return;
   const id0 = base.id;
@@ -761,7 +816,7 @@ export async function restore(e) {
   const d = db();
   if (e.kind === 'anime') {
     const a = e.anime; if (!a || !a.id) { d.del('trash:' + e.id); return ''; }
-    if (!A.has(a.id)) { a.up = Date.now(); d.put('anime:' + a.id, a); A.set(a.id, a); }
+    if (!A.has(a.id)) { a.up = Date.now(); mine.set(a.id, a.up); d.put('anime:' + a.id, a); A.set(a.id, a); }
     d.del('trash:' + e.id); return '';
   }
   let a = A.get(e.animeId) || await d.get('anime:' + e.animeId);
