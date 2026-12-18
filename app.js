@@ -1527,7 +1527,7 @@ function listMark(b,depth){return b.list==='ol'?(b.num||1)+'.':(depth%2?'â—¦':'â
    first): before its first chapter there, or after its last (an "Illustrations" in front, an "Afterword" behind). A
    shelf with no series keeps its own order, newest added first. Unsorted has none. Every view shows a shelf's books in
    this order (shelfBooks), so chapters added later, in any order, fall into place (Nhat, 2026-12-08). */
-const chapNum=t=>{const m=/^(.*?)\b(\d{1,4})[.):]\s+\S/.exec(t||'');return m?{n:+m[2],pre:m[1].trim()}:null;};
+const chapNum=t=>{const m=/^(.*?)\b(\d{1,4}(?:\.\d{1,2})?)[.):]\s+\S/.exec(t||'');return m?{n:+m[2],pre:m[1].trim()}:null;};
 function seriesOf(id){
   const m=META.find(x=>x.id===id);if(!m) return null;
   const sh=shelfOf(m);if(!sh) return null;

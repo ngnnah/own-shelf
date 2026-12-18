@@ -34,6 +34,8 @@ await t.run(async()=>{
   await add('Stray · 1. Alone');
   // History holds two numbered novels, added interleaved: each keeps its own order
   for(const x of ['Alice · 2. The Pool of Tears','Pride · Chapter 2: The Visit','Alice · 1. Down the Rabbit-Hole','Pride · Chapter 1: Netherfield','Pride · Chapter 3: The Ball']) await add(x,'history');
+  // a half chapter (Nhat, 2026-12-18): "46.5" sits between 46 and 47 in its own series, added out of order; "3. 5 things" is chapter 3
+  for(const x of ['Hero · 47. Last','Hero · 46.5. Extra','Hero · 12.25. Quarter','Hero · 46. Fight','Hero · 3. 5 things']) await add(x,'history');
   await home();
 
   // the first book: no Previous. Illustrations sits in front of the chapters on the shelf, so it opens the series
@@ -88,6 +90,17 @@ await t.run(async()=>{
   await open('Alice · 1. Down the Rabbit-Hole');await toEnd();
   ok('an Alice chapter links to Alice\'s',JSON.stringify(await links())==='["2. The Pool of Tears →"]');
 
+  // a half chapter reads between its neighbours, and stays in its series
+  await open('Hero · 3. 5 things');await toEnd();
+  ok('"3. 5 things" is chapter 3, not 3.5',JSON.stringify(await links())==='["12.25. Quarter →"]'&&(await top())==='‹History · 1 of 5›');
+  const half=[];
+  for(let i=0;i<4;i++){await toEnd();await page.click('#land .seq a.next');await t.reader();half.push(await h1());}
+  ok('Next reads 3, 12.25, 46, 46.5, 47',JSON.stringify(half)===JSON.stringify(['Hero · 12.25. Quarter','Hero · 46. Fight','Hero · 46.5. Extra','Hero · 47. Last']));
+  await open('Hero · 46.5. Extra');await toEnd();
+  ok('the half chapter has 46 before and 47 after, and counts 4 of 5',JSON.stringify(await links())==='["← 46. Fight","47. Last →"]'&&(await top())==='‹History · 4 of 5›');
+  await page.click('#land .ct-link');await page.waitForSelector('#shelfBody .so-seg');await page.$$eval('#shelfBody .so-seg button',b=>b.find(x=>x.textContent==='Grid').click());await page.waitForSelector('#shelfBody .cg-t');
+  ok('Contents numbers the tile 46.5 (not 5)',await page.$$eval('#shelfBody .cg-t .cg-n',b=>b.some(x=>x.textContent.trim()==='46.5')&&!b.some(x=>x.textContent.trim()==='5')));
+  await page.evaluate(()=>{const p=JSON.parse(localStorage.getItem('upwind:prefs')||'{}');delete p.shelfPage;localStorage.setItem('upwind:prefs',JSON.stringify(p));});await sleep(300);await page.goto(t.base,{waitUntil:'networkidle0'});await page.waitForSelector('#shelf:not(.hidden)');
   // an ordinary shelf: the shelf's own order (newest first), links at the end, no line at the top
   await open('Harbour Notes');await toEnd();
   ok('an ordinary shelf links in its own order: newest first, so Next is the older book',JSON.stringify(await links())==='["Atlas of Winds →"]');
