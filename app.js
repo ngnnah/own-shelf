@@ -1,8 +1,8 @@
 // own-shelf app (formerly Upwind). Started as a Claude artifact (Upwind); all data goes through the store.js adapters.
 import {MARKS_VERSION,makeLocal,makeCloud,clearDeviceCopy,exportShelf,importShelf,BOOKPLATE_MAX,PLATE_BYTES,validPlates,plateRefs,movePlates} from './store.js';
 import {firebaseConfig,WORKER_URL} from './config.js';
-import {makeDownloads,queueMerge,queueDone,queueLine,queueLeft,QUEUE_TRIES,clearDownloads,expiredIds,sweepDue,agoLabel,totalBytes,dlDaysOf,DL_CHOICES,aheadWanted,lastChapterLine,shelfSummary,toFetch,estimateBytes,needsAsk,progressLine,firstChapters,groupDownloads,sizeText,rangeBetween,pickLine,inOrder} from './downloads.js';
 import * as AN from './anime.js';
+import {makeDownloads,queueMerge,queueDone,queueLine,queueLeft,QUEUE_TRIES,clearDownloads,expiredIds,sweepDue,agoLabel,totalBytes,dlDaysOf,DL_CHOICES,aheadWanted,lastChapterLine,shelfSummary,toFetch,estimateBytes,needsAsk,progressLine,firstChapters,groupDownloads,sizeText,rangeBetween,pickLine,inOrder} from './downloads.js';
 import {reloadNow,FRESH_MS} from './update.js';
 import {wordId,normTerm,termKey,sentenceAround,isDue,schedule,nextLabel,dayStart,progress,dueByDay,LOG_DAYS,logReview,newOn,pruneLog,reviewsByDay,streak,cloze,datamuseUrl,parseDatamuse,wiktionaryUrl,parseWiktionary,baseForms,isFact,factId,factCloze,wordsIn,snapWords,
   datamuseRelUrl,parseDatamuseWords,wikitextUrl,parseWikitext,cleanText,parseList,parseExamples,mergeExtras} from './vocab.js';
@@ -4440,8 +4440,10 @@ function forget(e,db=DB){
   if(e.kind==='bookplate'&&e.plate&&!plateRefs(SETTINGS.bookplates).some(p=>p.id===e.plate.id)){db.del('plate:'+e.plate.id);PLATE_SRC.delete(e.plate.id);} // unless it's back in the list
 }
 // once per start, quietly
-async function purgeTrash(){
+async function purgeTrash(){   // the whole Trash is read from the server: once a day (an entry lives 30 days), after the shelf is up
   const db=DB,cut=Date.now()-TRASH_DAYS*DAY;
+  if(!db||Date.now()-ls.get('trashPurge',0)<DAY) return;
+  ls.set('trashPurge',Date.now());
   try{(await db.all('trash:')).filter(e=>e.deletedAt<cut).forEach(e=>forget(e,db));}catch(err){console.warn('Trash purge',err);}
 }
 const trashLabel=n=>n?`Trash · ${n} item${n===1?'':'s'}`:'Trash is empty';
@@ -4482,7 +4484,8 @@ function renderTrash(){
 }
 async function openTrash(){
   closeModal('#setM');TRASH=[];$('#trashList').innerHTML='<div class="empty">Opening the Trash…</div>';$('#trashEmpty').classList.add('hidden');openModal('#trashM');
-  TRASH=(await DB.all('trash:')).sort((a,b)=>b.deletedAt-a.deletedAt);renderTrash();
+  TRASH=(await DB.all('trash:')).sort((a,b)=>b.deletedAt-a.deletedAt);
+  renderTrash();
 }
 $('#trashBtn').onclick=openTrash;
 $('#trashList').onclick=async ev=>{
@@ -4664,7 +4667,10 @@ async function loadFirebase(){
   const [app,A,F]=await Promise.all(['app','auth','firestore'].map(m=>import(FB+m+'.js')));
   const fa=app.initializeApp(firebaseConfig);
   let db;try{db=F.initializeFirestore(fa,{localCache:F.persistentLocalCache({tabManager:F.persistentMultipleTabManager(),cacheSizeBytes:F.CACHE_SIZE_UNLIMITED})});}catch(e){db=F.getFirestore(fa);}
-  return {app,A,F,auth:A.getAuth(fa),db};
+  // Auth without the sign-in helper: the default getAuth loads Google's helper page (an iframe) and its script before it first says who is signed in,
+  // a few round trips on every launch. A.browserPopupRedirectResolver goes to the calls that need the helper (signIn, redirectSignIn, the return from a redirect).
+  let auth;try{auth=A.initializeAuth(fa,{persistence:[A.indexedDBLocalPersistence,A.browserLocalPersistence].filter(Boolean)});}catch(e){auth=A.getAuth(fa);}
+  return {app,A,F,auth,db};
 }
 // A book of pages is read around Firebase's persistent store: a second Firebase app of the same project whose Firestore keeps
 // nothing (memoryLocalCache), signed in as the same user. The SDK writes every server read into its persistent store, which can
@@ -4717,14 +4723,20 @@ async function start(store){
       META=list;if(onShelf())renderShelf();
     },e=>{syncError(e);settle([]);});
   });
-  SETTINGS=(await DB.get('settings:app'))||{};syDirty=false;PLATE_SRC.clear();loadPlates();
-  purgeTrash();
+  SETTINGS=(await DB.get('settings:app',{cached:true}))||{};syDirty=false;PLATE_SRC.clear();loadPlates(); // the device's copy: the shelf doesn't wait on the network (refreshSettings, below)
   const last=ls.get('last',null);
   shelfOnly=null; // a book or shelf link from another account or session isn't kept
   if(!incoming&&/[?&](book|shelf|view)=/.test(location.search)) history.replaceState(null,'',location.pathname);
   if(incoming){show('shelf');renderShelf();runIncoming();}
   else if(last&&META.find(m=>m.id===last)) openBook(last,{nav:'replace'}); else {show('shelf');renderShelf();}
   dlSweep();setTimeout(dlAuto,ls.get('dlAutoDelay',20000));dlqResume();
+  refreshSettings();setTimeout(purgeTrash,ls.get('purgeDelay',4000));
+}
+// settings:app from the server, once the shelf is up: taken when nothing here changed the settings meanwhile (an edit made within that second goes out as it always did)
+async function refreshSettings(){
+  const db=DB,base=SETTINGS;if(!db||db.kind!=='cloud') return;
+  const s=await db.get('settings:app').catch(()=>null);
+  if(s&&db===DB&&SETTINGS===base&&!syDirty&&JSON.stringify(s)!==JSON.stringify(base)){SETTINGS=s;PLATE_SRC.clear();loadPlates();if(onShelf()) renderShelf();}
 }
 const startLocal=()=>start(makeLocal({marks:MARKS_VERSION,onError:e=>toast(e&&e.stale?'Reload: a newer version is out':'Storage is full — some changes may not be saved')}));
 function startCloud(user){
@@ -4771,7 +4783,7 @@ async function signIn(){
   siErr('');
   const p=new fb.A.GoogleAuthProvider();p.setCustomParameters({prompt:'select_account'}); // always let Google ask which account
   if(homeScreen()) return authHere?redirectSignIn(p):authError({code:'own/home-screen'});
-  try{await fb.A.signInWithPopup(fb.auth,p);}
+  try{await fb.A.signInWithPopup(fb.auth,p,fb.A.browserPopupRedirectResolver);}
   catch(e){
     if(e.code==='auth/popup-blocked'&&authHere) return redirectSignIn(p); // elsewhere a redirect comes back signed out
     if(e.code!=='auth/popup-closed-by-user'&&e.code!=='auth/cancelled-popup-request') authError(e);
@@ -4781,7 +4793,7 @@ async function signIn(){
 // showing a plain sign-in screen that invites the same redirect again.
 async function redirectSignIn(p){
   ls.set('redirectAt',Date.now());
-  try{await fb.A.signInWithRedirect(fb.auth,p);}catch(e){ls.set('redirectAt',null);authError(e);}
+  try{await fb.A.signInWithRedirect(fb.auth,p,fb.A.browserPopupRedirectResolver);}catch(e){ls.set('redirectAt',null);authError(e);}
 }
 async function signOut(){
   if(DOC){keepPos();await saveState(true);}
@@ -4933,7 +4945,9 @@ function swSetup(){
   try{fb=await loadFirebase();}catch(e){console.warn('Firebase did not load',e);fb=null;fbErr=e;}
   if(!fb){if(!local) showSignin(setupError(fbErr)||'Sign-in isn’t available right now (offline?). You can still use own-shelf on this device only.');return;}
   const left=ls.get('redirectAt',0);ls.set('redirectAt',null); // a redirect sign-in this app started
-  fb.A.getRedirectResult(fb.auth).then(r=>{if(!r&&Date.now()-left<6e5&&!fb.auth.currentUser) authError({code:'own/no-result'});},authError);
+  if(left){ // coming back from a redirect sign-in: its result first, as the default Auth would; otherwise no helper page is loaded
+    try{const r=await fb.A.getRedirectResult(fb.auth,fb.A.browserPopupRedirectResolver);if(!r&&Date.now()-left<6e5&&!fb.auth.currentUser) authError({code:'own/no-result'});}catch(e){authError(e);}
+  }
   fb.A.onAuthStateChanged(fb.auth,user=>{
     if(user) startCloud(user);
     else if(ls.get('mode',null)==='local'){if(!DB||DB.kind!=='local') startLocal();}

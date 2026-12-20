@@ -92,7 +92,13 @@ const thumbOf = id => T.get(id) || (M.get(id) && M.get(id).src) || '';
 async function loadThumbs(ids) {   // ids: the moments on screen, or null for every one (the wall)
   try {
     if (ids) await Promise.all(ids.filter(id => !T.has(id)).map(async id => { const t = await db().get('momentthumb:' + id); if (validMomentThumb(t)) T.set(id, t.src); }));
-    else for (const t of await db().all('momentthumb:')) if (validMomentThumb(t)) T.set(t.id, t.src);
+    else {   // the wall: the small copies this device holds, then only the ones it lacks, one read each; a device with few of them (a new one) asks for the whole collection once
+      const want = []; for (const a of A.values()) for (const m of a.moments || []) want.push(m.id);
+      for (const t of await db().all('momentthumb:', { cached: true })) if (validMomentThumb(t)) T.set(t.id, t.src);
+      const miss = want.filter(id => !T.has(id));
+      if (miss.length > want.length / 2) { for (const t of await db().all('momentthumb:')) if (validMomentThumb(t)) T.set(t.id, t.src); }
+      else for (let i = 0; i < miss.length; i += 8) await Promise.all(miss.slice(i, i + 8).map(async id => { const t = await db().get('momentthumb:' + id); if (validMomentThumb(t)) T.set(id, t.src); }));
+    }
   } catch (e) {}
 }
 function paintThumb(id) {   // a tile or strip item that is on screen takes its picture as soon as there is one
@@ -616,10 +622,12 @@ let recovered = false;
 const idTime = id => parseInt(String(id).slice(1, -4), 36) || 0;
 async function recoverLost() {
   if (recovered || UP.busy || !db()) return;
-  recovered = true; const my = gen;
+  // it reads every small copy there is (a few thousand records, billed one by one): once a day on this device, not on each launch that opens the page
+  if (Date.now() - ctx.ls.get('anRecover', 0) < 864e5) return;
+  recovered = true; const my = gen; ctx.ls.set('anRecover', Date.now());
   try {
     const [thumbs, trash] = await Promise.all([db().all('momentthumb:'), db().all('trash:')]);
-    if (my !== gen || UP.busy) { recovered = false; return; }
+    if (my !== gen || UP.busy) { recovered = false; ctx.ls.set('anRecover', 0); return; }
     const held = new Set();
     for (const e of trash || []) { if (e && e.kind === 'moment' && e.moment) held.add(e.moment.id); if (e && e.kind === 'anime' && e.anime) for (const m of e.anime.moments || []) held.add(m.id); }
     for (const a of A.values()) for (const m of a.moments || []) held.add(m.id);
@@ -648,7 +656,7 @@ async function recoverLost() {
       if (visible()) render();
     }
     await cleanDups();
-  } catch (e) { recovered = false; }
+  } catch (e) { recovered = false; ctx.ls.set('anRecover', 0); }
 }
 /* Duplicates already in a show (the same picture put back by the recovery after it was picked again): moments with the same exact
    hash. One stays, the one with a caption or an episode, else the earliest; the others go to the Trash like a removed moment

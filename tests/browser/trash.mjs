@@ -275,6 +275,7 @@ await t.run(async()=>{
     ['trash:nNew',{id:'nNew',kind:'note',deletedAt:now-29*day,bookId:'zzgone',title:'A book deleted for good',hlId:'hy',text:'A recent note',quote:'A recent quote',color:'sky'}],
     ['trash:sOld',{id:'sOld',kind:'shelf',deletedAt:now-31*day,title:'History',shelf:{id:'history',name:'History'},at:2}] // The Quiet Engine's shelf
   ]);
+  await page.evaluate(()=>{localStorage.removeItem('upwind:trashPurge');localStorage.setItem('upwind:purgeDelay','0');}); // the purge runs once a day, a few seconds after start
   await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('#shelf:not(.hidden),#reader:not(.hidden),#notebook:not(.hidden)');
   const old=['trash:hOld','trash:bOld','doc:zzold','state:zzold','trash:sOld'];
   k=await keysUntil(k=>!old.some(x=>k.includes(x)));

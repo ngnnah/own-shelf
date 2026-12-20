@@ -402,7 +402,12 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
         return { ...rest, blocks: parts.slice(0, nChunks || parts.length).flatMap(p => p.blocks || []) };
       }
       const p = pathFor(kind, id); if (!p) return undefined;
-      const s = kind === 'plate' ? await cacheFirst(ref(...p)) : await fresh(ref(...p));
+      // a plate, a moment and its small copy never change under their id: the device's copy is the one, the server only when there is none.
+      // opts.cached (the settings at launch): the device's copy if it has one, so the shelf doesn't wait on the network; the caller refreshes it with a plain get.
+      let s;
+      if (kind === 'plate' || kind === 'moment' || kind === 'momentthumb') s = await cacheFirst(ref(...p));
+      else if (opts && opts.cached) { try { s = await fs.getDocFromCache(ref(...p)); } catch (e) {} if (!s || !s.exists()) s = await fresh(ref(...p)); }
+      else s = await fresh(ref(...p));
       return s && s.exists() ? s.data() : undefined;
     },
     async put(k, v, opts) {
@@ -519,11 +524,12 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
       }
       const p = pathFor(kind, id); if (p) fs.deleteDoc(ref(...p)).catch(onError);
     },
-    async all(prefix) {
+    // opts.cached: only what the device holds (no server read, nothing billed)
+    async all(prefix, opts) {
       const name = LISTED[prefix.replace(/:$/, '')];
       if (!name) return [];
       let s = null;
-      try { s = offline() ? await fs.getDocsFromCache(col(name)) : await fs.getDocs(col(name)); } catch (e) { try { s = await fs.getDocsFromCache(col(name)); } catch (e2) {} }
+      try { s = offline() || (opts && opts.cached) ? await fs.getDocsFromCache(col(name)) : await fs.getDocs(col(name)); } catch (e) { try { s = await fs.getDocsFromCache(col(name)); } catch (e2) {} }
       const list = s ? s.docs.map(d => d.data()) : [];
       // include queued writes (meta is coalesced) so callers see what they just put
       pending.forEach((job, key) => { if (key.startsWith(prefix)) { const i = list.findIndex(x => x.id === job.v.id); if (i >= 0) list[i] = job.v; else list.push(job.v); } });

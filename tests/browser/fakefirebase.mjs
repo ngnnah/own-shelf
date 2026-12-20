@@ -22,15 +22,22 @@ export const FAKE={
   auth:`const user={uid:'u1',email:'reader@example.com',getIdToken:async()=>'test-token'};
 const auths=new Map();export const getAuth=a=>{const k=a&&a.name||'[DEFAULT]';if(!auths.has(k)) auths.set(k,{currentUser:k==='[DEFAULT]'?user:null,name:k});return auths.get(k);};
 export const updateCurrentUser=async(a,u)=>{const L=Number(localStorage.getItem('__authlat')||0);if(L) await new Promise(r=>setTimeout(r,L));if(localStorage.getItem('__authfail')) throw Object.assign(new Error('auth/invalid-auth'),{code:'auth/invalid-auth'});a.currentUser=u;localStorage.setItem('__pagesauth',u?u.uid:'');window.__pagesSignIns=(window.__pagesSignIns||0)+1;};
-export const initializeAuth=a=>getAuth(a),inMemoryPersistence={type:'NONE'};export class GoogleAuthProvider{setCustomParameters(){}}
+// Auth made with initializeAuth and no resolver answers at once; the default getAuth also waits for the sign-in helper page (localStorage.__helperlat ms), as the SDK's does (a model, not a measurement)
+export const initializeAuth=(a,o)=>{const x=getAuth(a);if(o&&o.persistence&&o.persistence!==inMemoryPersistence) x.lite=true;return x;},inMemoryPersistence={type:'NONE'},indexedDBLocalPersistence={type:'LOCAL'},browserLocalPersistence={type:'LOCAL'},browserPopupRedirectResolver={};export class GoogleAuthProvider{setCustomParameters(){}}
 export const getRedirectResult=()=>Promise.resolve(null);
-export const onAuthStateChanged=(a,cb)=>{setTimeout(()=>cb(localStorage.getItem('__signedout')?null:user));return()=>{};};   // __signedout: a visit that is not signed in (the sign-in screen, local mode)
+export const onAuthStateChanged=(a,cb)=>{setTimeout(()=>cb(localStorage.getItem('__signedout')?null:user),a&&a.lite?0:Number(localStorage.getItem('__helperlat')||0));return()=>{};};   // __signedout: a visit that is not signed in (the sign-in screen, local mode)
 export const signInWithPopup=()=>new Promise(()=>{});export const signInWithRedirect=signInWithPopup;export const signOut=()=>Promise.resolve();`,
   firestore:`const LAT=Number(localStorage.getItem('__lat')||0),CLAT=Number(localStorage.getItem('__clat')||0),wait=ms=>ms?new Promise(r=>setTimeout(r,ms)):0;
 const load=k=>JSON.parse(localStorage.getItem(k)||'null');
 const docs=new Map(Object.entries(load('__fs')||{})),cache=new Set(load('__fc')||[]),subs=[];window.__reads=0;
-const SYN=Number(localStorage.getItem('__synth')||0);
-const save=()=>{if(!SYN) localStorage.setItem('__fs',JSON.stringify(Object.fromEntries(docs)));localStorage.setItem('__fc',JSON.stringify([...cache]));};
+const SYN=Number(localStorage.getItem('__synth')||0),NOSAVE=SYN||Number(localStorage.getItem('__synth2')||0);   // NOSAVE: the server's documents are built here, not stored
+// window.__log: every read the server would bill, in order: {op: get|list|listen, path, n: documents billed, bytes, t: ms since the page began}
+// (a getDoc is one, a getDocs one per document or one for an empty result; a listener bills what its cache does not already hold, all of it once localStorage.__stale
+// is set: a listener that was closed for over 30 minutes re-reads its whole query). localStorage.__real: a listener answers from the offline cache at once
+// (fromCache true, when the cache has held that query before) and from the server LAT ms later, as the SDK does.
+window.__log=[];const REAL=!!localStorage.getItem('__real'),STALE=!!localStorage.getItem('__stale');
+const L=(op,path,keys,fromDocs)=>{const bytes=keys.reduce((a,k)=>a+JSON.stringify(docs.get(k)).length,0);window.__log.push({op,path,n:Math.max(1,keys.length),bytes,t:Math.round(performance.now())});};
+const save=()=>{if(!NOSAVE) localStorage.setItem('__fs',JSON.stringify(Object.fromEntries(docs)));localStorage.setItem('__fc',JSON.stringify([...cache]));};
 
 // A made-up library of __synth books (the server's documents are built here, not stored: too big for localStorage):
 // most are novel chapters of 2,500 to 4,500 words in one chunk, one in thirty a long book of 150,000 words in two
@@ -49,6 +56,30 @@ const save=()=>{if(!SYN) localStorage.setItem('__fs',JSON.stringify(Object.fromE
     const hl=i%10===4;
     if(hl) docs.set('users/u1/state/'+id,{hl:[{id:'h1',color:'sun',note:'a note on '+word()+(i%20===4?' ritual':''),segs:[{pid:'p0',s:0,e:3}],at:1700000000000}],pos:0,maxP:0,done:[]});
     docs.set('users/u1/meta/'+id,{id,title,author,written:'',writtenSort:'',source:'',added:1700000000000+i*1000,shelf:'',words,secs:1,opened:0,progress:0,finished:false,hl:hl?1:0});
+  }
+}
+// __synth2: Nhat's library, made up (about 600 books of manga chapters and novels on 15 shelves, 100 shows with a 40 KB poster each and a moments index,
+// 3000 moment pictures with a small copy each, a few hundred highlights): the shape of the records is the real one, the content is not.
+{
+  const N=Number(localStorage.getItem('__synth2')||0),T0=performance.now();
+  if(N){
+    const T=1700000000000,shelves=[];for(let k=0;k<15;k++) shelves.push({id:'sh'+k,name:'Shelf '+k});
+    docs.set('users/u1/settings/app',{shelves,bookplates:[]});
+    for(let i=0;i<N;i++){
+      const id='b'+i,sh='sh'+(i%15),hl=i%3===0?1:0;
+      docs.set('users/u1/books/'+id,{id,title:'Series '+(i%15)+' · '+(Math.floor(i/15)+1)+'. Chapter',author:'Anon',added:T+i*1000,words:600,sections:[{i:0,heading:null,subs:[],words:600,title:'One',auto:true}],secLevel:1,notes:[],nChunks:1});
+      docs.set('users/u1/books/'+id+'/chunks/0',{i:0,blocks:[{id:'p0',sec:0,t:'p',text:'Made-up chapter '+i+'. '+'Words of the chapter. '.repeat(40),marks:[],fns:[]}]});
+      docs.set('users/u1/meta/'+id,{id,title:'Series '+(i%15)+' · '+(Math.floor(i/15)+1)+'. Chapter',author:'Anon',written:'',writtenSort:'',source:'',added:T+i*1000,shelf:sh,words:600,secs:1,opened:i<40?T+i:0,progress:i<40?0.5:0,finished:i%7===0,hl});
+      if(hl) docs.set('users/u1/marks/'+id,{hlm:{h1:{id:'h1',color:'sun',note:'a made-up note',segs:[{pid:'p0',s:0,e:3}],at:T}},pos:0,maxP:0,base:true});
+    }
+    const poster='data:image/jpeg;base64,'+'A'.repeat(54000);
+    for(let a=0;a<100;a++){
+      const ms=[];for(let m=0;m<30;m++){const id='m'+a+'_'+m;ms.push({id,cap:'',ep:1+m%12,at:T+m});
+        docs.set('users/u1/moments/'+id,{id,animeId:'a'+a,src:'data:image/jpeg;base64,'+'B'.repeat(1500)});
+        docs.set('users/u1/momentthumbs/'+id,{id,animeId:'a'+a,src:'data:image/jpeg;base64,'+'C'.repeat(700)});}
+      docs.set('users/u1/anime/a'+a,{id:'a'+a,title:'Show '+a,type:'TV',eps:12,year:2020,poster,tags:[],moments:ms,added:T+a,up:T+a});
+    }
+    window.__synthMs=Math.round(performance.now()-T0);
   }
 }
 const snap=p=>({id:p.split('/').pop(),ref:{path:p},metadata:{fromCache:false},exists:()=>docs.has(p),data:()=>docs.has(p)?structuredClone(docs.get(p)):undefined});
@@ -84,7 +115,7 @@ const memOk=()=>{if(!navigator.onLine||localStorage.getItem('__memwritefail')||!
 export async function setDoc(r,v,o){if(r.mem){if(localStorage.getItem('__memhang')) return new Promise(()=>{});memOk();docs.set(r.path,applySet(docs.get(r.path),v,o));save();notify();return;}docs.set(r.path,applySet(docs.get(r.path),v,o));cache.add(r.path);save();notify();}
 export async function deleteDoc(r){docs.delete(r.path);if(!r.mem) cache.delete(r.path);save();notify();}
 export async function getDoc(r){window.__reads++;await wait(LAT);if(localStorage.getItem('__docfail')==='1'&&r.path.split('/').length===4&&r.path.split('/')[2]==='books'){localStorage.setItem('__docfail','0');throw Object.assign(new Error('Failed to get document because the client is offline.'),{code:'unavailable'});}   // __docfail=1: the next read of a book's header fails once
-  if(docs.has(r.path)){cache.add(r.path);save();}return snap(r.path);}
+  if(docs.has(r.path)){cache.add(r.path);save();}L('get',r.path,docs.has(r.path)?[r.path]:[]);return snap(r.path);}
 export async function getDocFromCache(r){await wait(CLAT);if(!cache.has(r.path)) throw Object.assign(new Error('Failed to get document from cache.'),{code:'unavailable'});return snap(r.path);}
 export async function getDocs(c){
   if(c.mem){if(!navigator.onLine) throw Object.assign(new Error('Failed to get documents from server. Client is offline.'),{code:'unavailable'});
@@ -92,11 +123,18 @@ export async function getDocs(c){
     await wait(LAT);if(localStorage.getItem('__memempty')) return query([]);   // what the SDK answers when it decides it is offline: its cache, which is empty (no error)
     const k=under(c.path);window.__memReads=(window.__memReads||0)+Math.max(1,k.length);return query(k);}   // server only: nothing enters the cache
   await wait(LAT);if(localStorage.getItem('__chunkfail')&&c.path.endsWith('/chunks')) throw Object.assign(new Error('Failed to get documents from server.'),{code:'unavailable'});
-  const k=under(c.path);window.__reads+=Math.max(1,k.length);k.forEach(p=>cache.add(p));save();return query(k);}
+  const k=under(c.path);window.__reads+=Math.max(1,k.length);L('list',c.path,k);k.forEach(p=>cache.add(p));save();return query(k);}
 export async function getDocsFromCache(c){await wait(CLAT);return query(under(c.path).filter(p=>cache.has(p)));}
 const isDocPath=p=>p.split('/').length%2===0;
 const notify2=s=>isDocPath(s.path)?snap(s.path):query(under(s.path));
-export function onSnapshot(c,cb){const s={path:c.path,cb};subs.push(s);setTimeout(()=>cb(notify2(s)));return()=>{const i=subs.indexOf(s);if(i>=0)subs.splice(i,1);};}`
+export function onSnapshot(c,cb){
+  const s={path:c.path,cb};subs.push(s);
+  if(!REAL){setTimeout(()=>cb(notify2(s)));return()=>{const i=subs.indexOf(s);if(i>=0)subs.splice(i,1);};}
+  const mark='q:'+c.path,all=isDocPath(c.path)?(docs.has(c.path)?[c.path]:[]):under(c.path),held=all.filter(p=>cache.has(p));let off=false;
+  if(cache.has(mark)) setTimeout(()=>{if(!off){const d=held.map(snap);cb(isDocPath(c.path)?{...snap(c.path),metadata:{fromCache:true},exists:()=>held.length>0}:{empty:!d.length,docs:d,metadata:{fromCache:true}});}},CLAT);
+  setTimeout(()=>{if(off) return;L('listen',c.path,STALE?all:all.filter(p=>!cache.has(p)));all.forEach(p=>cache.add(p));cache.add(mark);save();cb(notify2(s));},LAT);
+  return()=>{off=true;const i=subs.indexOf(s);if(i>=0)subs.splice(i,1);};
+}`
 };
 
 export const SDK=/^https:\/\/www\.gstatic\.com\/firebasejs\/[\d.]+\/firebase-(app|auth|firestore)\.js$/;

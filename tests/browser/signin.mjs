@@ -68,7 +68,7 @@ await t.run(async()=>{
   ok('tab: sign-in screen with the Google button',await vis('#siGoogle')&&!(await vis('#siErr')));
   await stub({popup:{code:'auth/popup-closed-by-user'}});
   await t.page.click('#siGoogle');await until(()=>window.__authCalls.includes('popup'));await t.page.evaluate(()=>new Promise(r=>setTimeout(r,100)));
-  ok('tab: Google button opens a popup',(await calls())==='result,popup');
+  ok('tab: Google button opens a popup',(await calls())==='popup');
   ok('tab: Google is asked to show its account chooser',(await t.page.evaluate(()=>window.__authParams?.prompt))==='select_account');
   ok('tab: closing the popup shows no message',!(await vis('#siErr')));
   await stub({popup:{code:'auth/popup-blocked'}});
@@ -88,7 +88,7 @@ await t.run(async()=>{
   await open({here:true});
   await stub({popup:{code:'auth/popup-blocked'}});
   await t.page.click('#siGoogle');await until(()=>window.__authCalls.includes('redirect'));
-  ok('tab, helper here: a blocked popup falls back to redirect',(await calls())==='result,popup,redirect'&&!!(await marker()));
+  ok('tab, helper here: a blocked popup falls back to redirect',(await calls())==='popup,redirect'&&!!(await marker()));
   await stub({});await signinScreen(); // the redirect comes back without an account
   ok('tab: a redirect back without an account says so',(await siErr())==='Google sign-in didn’t finish. Try again.');
   ok('tab: the redirect marker is cleared',!(await marker()));
@@ -101,7 +101,7 @@ await t.run(async()=>{
   await t.page.click('#siGoogle');await waitErr('#siErr','home-screen');
   const msg=await siErr();
   ok('home screen: explains and points to Safari',msg.startsWith('Google sign-in doesn’t work in the home-screen app yet.')&&msg.includes(`Open ${here} in Safari and sign in there`)&&msg.includes('on this device only'));
-  ok('home screen: starts no popup or redirect',(await calls())==='result'&&!(await marker()));
+  ok('home screen: starts no popup or redirect',(await calls())===''&&!(await marker()));
   await t.shot('home-screen');
   await t.page.click('#siLocal');await t.page.waitForSelector('#shelf:not(.hidden)');
   await t.page.click('#setBtn');await t.page.waitForSelector('#setM:not(.hidden)');
@@ -112,23 +112,23 @@ await t.run(async()=>{
   // the home-screen app found by display-mode alone (an iOS user agent, no navigator.standalone)
   await open({ua:IPHONE,displayMode:true});
   await t.page.click('#siGoogle');await waitErr('#siErr','home-screen');
-  ok('home screen by display-mode: the same message, no popup',(await calls())==='result'&&(await siErr()).includes('in Safari'));
+  ok('home screen by display-mode: the same message, no popup',(await calls())===''&&(await siErr()).includes('in Safari'));
 
   // installed desktop apps are not the iPhone home-screen app: they keep the popup
   // (headless Chrome's user agent says Macintosh, with no touch points, like a Mac "Add to Dock" web app)
   await open({displayMode:true});
   await stub({popup:{code:'auth/popup-closed-by-user'}});
   await t.page.click('#siGoogle');await until(()=>window.__authCalls.includes('popup'));
-  ok('installed desktop app: still a popup',(await calls())==='result,popup');
+  ok('installed desktop app: still a popup',(await calls())==='popup');
   await open({standalone:true});
   await stub({popup:{code:'auth/popup-closed-by-user'}});
   await t.page.click('#siGoogle');await until(()=>window.__authCalls.includes('popup'));
-  ok('Mac web app (navigator.standalone, no touch): still a popup',(await calls())==='result,popup');
+  ok('Mac web app (navigator.standalone, no touch): still a popup',(await calls())==='popup');
 
   // the home-screen app with the helper on this site: redirect, never a popup
   await open({ua:IPHONE,standalone:true,here:true});
   await t.page.click('#siGoogle');await until(()=>window.__authCalls.includes('redirect'));
-  ok('home screen, helper here: redirects, no popup',(await calls())==='result,redirect'&&!!(await marker()));
+  ok('home screen, helper here: redirects, no popup',(await calls())==='redirect'&&!!(await marker()));
   const missing={code:'auth/bad-request',message:'Unable to process request due to missing initial state. This may happen if browser sessionStorage is inaccessible or accidentally cleared.'};
   await stub({result:missing,delay:300});await signinScreen(); // its message arrives after the sign-in screen opens
   await waitErr('#siErr','home-screen');
