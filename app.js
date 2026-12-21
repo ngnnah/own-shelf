@@ -1908,7 +1908,7 @@ $('#scrim').onclick=closeDrawers;document.querySelectorAll('[data-close]').forEa
    off the strip, so a swipe that pauses on its slide doesn't have the strip rebuilt under it; and for a moment after a
    chapter opens, the strip carried onto an outer slide (the swipe that opened it, still moving) goes back to its page
    instead of opening another (Nhat, 2026-12-08: "go to next then swipe back will jump out of order"). Pinch zoom is the browser's: while the page is
-   zoomed (visualViewport.scale > 1) the strip stops scrolling, so a swipe pans.
+   zoomed (visualViewport.scale > 1) the strip stops scrolling, so a swipe pans; a double tap zooms back out (pgZoomOut).
    The place is ST.pg, the page index (a plain field, synced). keepPos() writes it in both modes, and ST.pos too in Scroll
    mode; Scroll mode opens at ST.pos only when it is on page ST.pg, so a place moved by another device's Pages mode wins.
    Progress: the page's share of the chapter (maxP); the last page counts as finished. */
@@ -2149,8 +2149,28 @@ if(window.visualViewport) visualViewport.addEventListener('resize',()=>{if(PGON)
 // Taps stay instant at the edges. A double tap is read in the middle third only: the first tap shows or hides the bars as ever, a second within
 // PG_DBL ms puts the bars back as they were and opens the page's box. An edge tap swallows taps for PG_DBL ms, so a double tap there turns once.
 const PG_DBL=300;let pgLast={t:0,mid:false,bars:false};
+// Zoomed in (a pinch), a double tap anywhere on the page, two taps within PG_DBL and 40 px, zooms back out to the whole page so a swipe turns pages
+// again (Nhat, 2026-12-21: "manga reading page view. feature: double tap to zoom out snap to full page to allow navigate back forth"). A single tap does
+// nothing. The browser has no script call for zoom, so the viewport meta is changed for a moment and its own content put back (a pinch works again).
+// Two changes, one after the other, because each engine answers a different one: a new initial-scale drops Chrome to scale 1 (maximum-scale=1 does
+// not, in Chrome's mobile emulation), maximum-scale=1 is the known reset on iOS Safari. A tap that moved is a pan and fires no click.
+let zmTap={t:0,x:0,y:0},zmMeta=null;
+function pgZoomOut(){
+  const m=document.querySelector('meta[name=viewport]');if(!m||zmMeta!==null) return;
+  const o=zmMeta=m.getAttribute('content')||'';
+  const back=()=>{try{m.setAttribute('content',o);}finally{zmMeta=null;}};
+  try{
+    m.setAttribute('content',o.replace(/initial-scale=[\d.]+/,'initial-scale=1.001'));
+    setTimeout(()=>{try{m.setAttribute('content',o+',maximum-scale=1');}finally{setTimeout(back,80);}},80);
+  }catch(err){back();}
+}
 $('#pager').addEventListener('click',e=>{
-  if(!PGON||e.target.closest('a,button,#pgMini,#pmSlide')||$('#pager').classList.contains('zoomed')) return;
+  if(PGON&&$('#pager').classList.contains('zoomed')){
+    if(e.target.closest('a,button,#pgMini,#pmSlide')) return;
+    const t=performance.now(),p=zmTap;
+    if(t-p.t<PG_DBL&&Math.hypot(e.clientX-p.x,e.clientY-p.y)<40){zmTap={t:0,x:0,y:0};pgZoomOut();}else zmTap={t,x:e.clientX,y:e.clientY};
+    return;}
+  if(!PGON||e.target.closest('a,button,#pgMini,#pmSlide')) return;
   const sl=$('#pmSlide');if(sl&&!sl.hidden){pgSlider(false);return;} // a tap away hides the slider and does nothing else
   const r=$('#pager').getBoundingClientRect(),x=(e.clientX-r.left)/r.width,t=performance.now(),dt=t-pgLast.t,prev=pgLast;
   if(x>1/3&&x<2/3){

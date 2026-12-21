@@ -9,7 +9,7 @@
 //     ('warm'), each one only if not stored yet. The app launches offline, signed in, because of these.
 //   everything else from this site (the Scene pictures) and from a CDN: from EXT at once, and refreshed in the background (stale-while-revalidate, no waiting on a slow connection); stored when first used
 //   everything else (Firestore, Google sign-in and its helper pages under __/, the link Worker): not touched
-const VERSION = 'v72-fast-start';
+const VERSION = 'v73-zoom-out';
 const CACHE = 'own-shelf-' + VERSION;
 const EXT = 'own-shelf-ext';
 const SHELL = ['./', 'index.html', 'styles.css', 'parse.js', 'store.js', 'downloads.js', 'vocab.js', 'config.js', 'app.js', 'anime.js', 'anime-core.js', 'anime-lookup.js', 'anime-phrases.js', 'update.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/mark.svg', 'icons/mark-small.svg',

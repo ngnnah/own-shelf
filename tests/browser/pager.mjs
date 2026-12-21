@@ -131,6 +131,35 @@ await t.run(async()=>{
   await tapAt(.5);await page.click('#bPgDir');await tapAt(.5); // back to right to left
   ok('and back to right to left',await page.$eval('#pager',p=>p.dir==='rtl'));
 
+  // ---- zoomed in: a double tap zooms back out to the whole page (Nhat, 2026-12-21). The scale is Emulation's override (CI's Chrome ignores a synthesized pinch),
+  // so the check is on the viewport meta's content: the reset content, then the original back
+  {
+    const c2=await page.createCDPSession();
+    const zoomed=()=>page.evaluate(()=>document.querySelector('#pager').classList.contains('zoomed')&&visualViewport.scale>1.02);
+    const meta0=await page.evaluate(()=>{window.__m=[];const m=document.querySelector('meta[name=viewport]');new MutationObserver(()=>window.__m.push(m.getAttribute('content'))).observe(m,{attributes:true,attributeFilter:['content']});return m.getAttribute('content');});
+    const pg0=await where();
+    try{
+      await c2.send('Emulation.setPageScaleFactor',{pageScaleFactor:2.2});
+      ok('zoomed in: the page is zoomed',await until(()=>document.querySelector('#pager').classList.contains('zoomed')));
+      await page.touchscreen.tap(60,420);await sleep(600);
+      ok('a single tap while zoomed does nothing: same page, still zoomed, the meta untouched',(await where())===pg0&&await zoomed()&&(await page.evaluate(()=>window.__m.length))===0);
+      await page.touchscreen.tap(60,420);await page.touchscreen.tap(62,421);
+      ok('a double tap while zoomed changes the viewport meta (a reset content)',await until(()=>window.__m.length>0));
+      await sleep(600);
+      ok('…and puts its original content back, whatever came between',await page.evaluate(m=>window.__m.length>=2&&window.__m.at(-1)===m&&document.querySelector('meta[name=viewport]').getAttribute('content')===m&&window.__m.slice(0,-1).every(c=>c!==m),meta0));
+      ok('…and the reset content drops the zoom for iOS (maximum-scale=1 among the changes) and for Chrome (a new initial-scale)',await page.evaluate(()=>window.__m.some(c=>/maximum-scale=1/.test(c))&&window.__m.some(c=>/initial-scale=1\.001/.test(c))));
+      ok('…and no turn came of those taps',(await where())===pg0);
+      await tapAt(.5);await tapAt(.5); // two slow taps (over 300 ms apart) in the middle, zoomed: nothing may have come of the double tap's second tap either
+    }finally{await c2.send('Emulation.setPageScaleFactor',{pageScaleFactor:1});await c2.detach();}
+    ok('scale back to 1: the strip turns again',await until(()=>!document.querySelector('#pager').classList.contains('zoomed')&&visualViewport.scale===1));
+    await sleep(400);await swipe(250);
+    ok('…and a swipe then turns the page',await at('3 / 4'));
+    await swipe(-250);await at(pg0);await sleep(400);
+    await page.touchscreen.tap(207,420);await page.touchscreen.tap(207,420);
+    ok('a middle double tap when not zoomed still opens the page\'s box',await until(()=>!document.querySelector('#tool').classList.contains('hidden')));
+    await page.keyboard.press('Escape');await sleep(450);
+  }
+
   // ---- zoom: while zoomed, a swipe pans
   const cdp=await page.createCDPSession();
   await cdp.send('Emulation.setPageScaleFactor',{pageScaleFactor:2});
