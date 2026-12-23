@@ -385,6 +385,7 @@ function renderShelf(){
   $('#foldAll').classList.toggle('hidden',prefs.view==='grid'); // Grid has nothing to collapse
   $('#qf').classList.toggle('hidden',!all.length||(!!shelfOnly&&!q)); // the filter chips: not on a shelf's own page unless searching
   document.querySelectorAll('#qf [data-qf]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.qf==='star4'?QF.star4:QF.sizes.has(b.dataset.qf)));
+  $('#recentWrap').innerHTML=!so&&all.length&&!q?recentMainHTML(all):'';
   $('#contWrap').classList.toggle('hidden',q);$('#ctrl').classList.toggle('hidden',!all.length||q); // while searching, the results come right after the stats
   if(!all.length){
     body.innerHTML=`<div class="empty-shelf"><img src="icons/mark.svg" alt=""><h2>An empty shelf, for now.</h2><p>Add a PDF, a text file, or paste any article. It lands here as a book you can read, highlight and come back to.</p><button class="btn sea" data-add>Add your first text</button></div>`;
@@ -492,6 +493,20 @@ function recentHTML(s){
     return `<div class="ct-part rc-${k}"><h4 class="ct-h">${head}</h4>${l.length?`<ol class="ct-list">${l.map(m=>row(m,m[k])).join('')}</ol>`:`<p class="ct-sum">${none}</p>`}</div>`;};
   return `<section class="ct rc" data-shelf="${esc(s.id)}">`+shelfGoHTML(ss)+part('Read lately','opened','Nothing here opened yet.')+part('Added lately','added','')+`</section>`;
 }
+// The main page's Recent (Nhat, 2026-12-23: "can we also include Recent section in the main page"): the shelf page's two lists across every
+// shelf, RECENT_MAIN rows each, a row naming its shelf under its title unless the title starts with it. A fold (details), shut or open per device (prefs.recentShut); two columns
+// from 760 px. Rows are data-open buttons, opened by #shelf's click handler like Continue reading's.
+const RECENT_MAIN=5;
+function recentMainHTML(all){
+  const now=Date.now();
+  const row=(m,t)=>{const sh=shelfName(shelfOf(m)),w=agoLabel(t,now),tag=m.title.toLowerCase().startsWith(sh.toLowerCase())?'':sh; // "Saga · 21. …" names its shelf already
+    return `<li><button class="ct-row${m.finished?' done':''}" data-open="${esc(m.id)}" aria-label="${esc(m.title)}, ${esc(sh)}, ${esc(w)}${m.finished?', finished':m.progress>=.01?', '+pcOf(m)+'% read':''}">`+
+      `<span class="ct-t">${esc(m.title)}${tag?`<small>${esc(tag)}</small>`:''}</span><span class="ct-m">${esc(w)}</span><span class="ct-s">${m.finished?'✓':m.progress>=.01?pcOf(m)+'%':''}</span></button></li>`;};
+  const part=(head,k)=>{const l=all.filter(m=>m[k]).sort((a,b)=>b[k]-a[k]).slice(0,RECENT_MAIN);
+    return l.length?`<div class="ct-part rc-${k}"><h4 class="ct-h">${head}</h4><ol class="ct-list">${l.map(m=>row(m,m[k])).join('')}</ol></div>`:'';};
+  return `<details class="rc-main"${prefs.recentShut?'':' open'}><summary>Recent</summary><div class="rc-cols">${part('Read lately','opened')}${part('Added lately','added')}</div></details>`;
+}
+$('#recentWrap').addEventListener('toggle',e=>{const d=e.target;if(!d.matches||!d.matches('.rc-main')) return;if(!!prefs.recentShut===!d.open) return;prefs.recentShut=!d.open;savePrefs();},true);
 // A shelf's Grid, from Juice's design for a long series (Nhat, 2026-12-08: "a grid/cleaner view of all chapters in
 // large/long shelf"): Continue as on Contents; "Chapters" ("Books" on a shelf with no series) with All N, Unread (hides
 // the finished ones) and Last read (scrolls to that tile); a key of the three colours; then a tile per book in reading

@@ -104,7 +104,7 @@ async function touchDrag(title,id){
 await t.run(async()=>{
   // an existing user, who arranged by title before shelves existed
   await page.goto(t.base,{waitUntil:'networkidle0'});
-  await page.evaluate(()=>localStorage.setItem('upwind:prefs',JSON.stringify({group:'title',view:'shelves'})));
+  await page.evaluate(()=>localStorage.setItem('upwind:prefs',JSON.stringify({group:'title',view:'shelves',recentShut:true}))); // Recent folded (prefs.recentShut): these drags and edge scrolls expect the shelves near the top
   await enterLocalMode(t,must);
   for(const title of ['Atlas of Winds','A Ledger of Kings','Salt and Sails']){await addMarkdown(t,title.replace(/\W/g,'')+'.md',md(title),title);await home();}
   const k=join(t.tmp,'k.html');writeFileSync(k,readFileSync(join(t.repo,'tests/fixtures/kindle-notebook.html'),'utf8'));

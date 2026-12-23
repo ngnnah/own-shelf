@@ -135,6 +135,25 @@ await t.run(async()=>{
   ok('a tap on a Recent row opens that chapter',(await search())==='?book='+tapId);
   await page.goBack();await onShelf();await sleep(200);
   ok('Back returns to Recent',(await pressed())==='Recent'&&(await page.$('#shelfBody .rc'))!==null);
+  ok('a shelf\'s page has no main-page Recent',(await page.$('#recentWrap .rc-main'))===null);
+
+  /* ---------- the main page's Recent (Nhat, 2026-12-23): both lists across every shelf, five rows each, a fold kept per device ---------- */
+  const mainRecent=()=>page.evaluate(()=>[...document.querySelectorAll('#recentWrap .ct-part')].map(p=>({h:p.querySelector('.ct-h').textContent,rows:[...p.querySelectorAll('.ct-row')].map(r=>({id:r.dataset.open,sh:(r.querySelector('.ct-t small')||{}).textContent||'',w:r.querySelector('.ct-m').textContent}))})));
+  await visit('');
+  let mr=await mainRecent();
+  ok('the main page shows Recent, open: Read lately and Added lately, five rows each',await page.$eval('#recentWrap .rc-main',d=>d.open)&&mr.map(p=>p.h).join('|')==='Read lately|Added lately'&&mr.every(p=>p.rows.length===5));
+  ok(`Read lately starts with the chapter just opened (${tapId}), "today"; its title names its shelf, so no shelf line`,mr[0].rows[0].id===tapId&&mr[0].rows[0].sh===''&&mr[0].rows[0].w==='today');
+  ok('Added lately: the five added last across the shelves (Saga 120 down to 116)',mr[1].rows.map(r=>r.id).join()===['s119','s118','s117','s116','s115'].join());
+  ok('Recent sits between Continue reading and the shelves',await page.evaluate(()=>{const c=document.querySelector('#contWrap').getBoundingClientRect(),r=document.querySelector('#recentWrap').getBoundingClientRect(),b=document.querySelector('#shelfBody').getBoundingClientRect();return c.bottom<=r.top+1&&r.bottom<=b.top+1;}));
+  await shot('main-recent-390.png');
+  await view(320);ok('the main page\'s Recent at 320 px: no sideways scroll',await noSide());await view(390);
+  await page.click('#recentWrap .rc-main>summary');
+  ok('its title folds it, kept across a reload',await until(()=>!document.querySelector('#recentWrap .rc-main').open)&&(await (async()=>{await visit('');return page.$eval('#recentWrap .rc-main',d=>!d.open);})()));
+  await page.click('#recentWrap .rc-main>summary');await until(()=>document.querySelector('#recentWrap .rc-main').open);
+  await page.click(`#recentWrap .rc-opened .ct-row[data-open="${tapId}"]`);await t.reader();
+  ok('a tap on a main-page Recent row opens that book',(await search())==='?book='+tapId);
+  await page.goBack();await onShelf();
+  await visit('?shelf=saga');
   await page.click('#shelfBody [data-so="grid"]');
 
   /* ---------- select mode ---------- */
