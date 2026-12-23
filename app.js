@@ -494,7 +494,9 @@ function recentHTML(s){
   return `<section class="ct rc" data-shelf="${esc(s.id)}">`+shelfGoHTML(ss)+part('Read lately','opened','Nothing here opened yet.')+part('Added lately','added','')+`</section>`;
 }
 // The main page's Recent (Nhat, 2026-12-23: "can we also include Recent section in the main page"): the shelf page's two lists across every
-// shelf, RECENT_MAIN rows each, a row naming its shelf under its title unless the title starts with it. A fold (details), shut or open per device (prefs.recentShut); two columns
+// shelf, RECENT_MAIN rows each, a row naming its shelf under its title unless the title starts with it. One row per novel or manga: a series
+// (the chapters of a shelf that share a title before their number, as shelfParts groups them) shows only its newest chapter; a book in no series
+// is a row of its own (Nhat, 2026-12-23: "main page Recent should only show one line for each novel/manga shelf", "same for `Added lately`"). A fold (details), shut or open per device (prefs.recentShut); two columns
 // from 760 px. Rows are data-open buttons, opened by #shelf's click handler like Continue reading's.
 const RECENT_MAIN=5;
 function recentMainHTML(all){
@@ -502,7 +504,9 @@ function recentMainHTML(all){
   const row=(m,t)=>{const sh=shelfName(shelfOf(m)),w=agoLabel(t,now),tag=m.title.toLowerCase().startsWith(sh.toLowerCase())?'':sh; // "Saga · 21. …" names its shelf already
     return `<li><button class="ct-row${m.finished?' done':''}" data-open="${esc(m.id)}" aria-label="${esc(m.title)}, ${esc(sh)}, ${esc(w)}${m.finished?', finished':m.progress>=.01?', '+pcOf(m)+'% read':''}">`+
       `<span class="ct-t">${esc(m.title)}${tag?`<small>${esc(tag)}</small>`:''}</span><span class="ct-m">${esc(w)}</span><span class="ct-s">${m.finished?'✓':m.progress>=.01?pcOf(m)+'%':''}</span></button></li>`;};
-  const part=(head,k)=>{const l=all.filter(m=>m[k]).sort((a,b)=>b[k]-a[k]).slice(0,RECENT_MAIN);
+  const key=m=>{const sh=shelfOf(m),c=sh&&chapNum(m.title);return c?sh+'|'+c.pre:'b:'+m.id;};
+  const part=(head,k)=>{const seen=new Set(),l=[];
+    for(const m of all.filter(m=>m[k]).sort((a,b)=>b[k]-a[k])){const y=key(m);if(seen.has(y)) continue;seen.add(y);l.push(m);if(l.length===RECENT_MAIN) break;}
     return l.length?`<div class="ct-part rc-${k}"><h4 class="ct-h">${head}</h4><ol class="ct-list">${l.map(m=>row(m,m[k])).join('')}</ol></div>`:'';};
   return `<details class="rc-main"${prefs.recentShut?'':' open'}><summary>Recent</summary><div class="rc-cols">${part('Read lately','opened')}${part('Added lately','added')}</div></details>`;
 }

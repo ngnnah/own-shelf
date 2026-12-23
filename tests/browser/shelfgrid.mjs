@@ -141,9 +141,10 @@ await t.run(async()=>{
   const mainRecent=()=>page.evaluate(()=>[...document.querySelectorAll('#recentWrap .ct-part')].map(p=>({h:p.querySelector('.ct-h').textContent,rows:[...p.querySelectorAll('.ct-row')].map(r=>({id:r.dataset.open,sh:(r.querySelector('.ct-t small')||{}).textContent||'',w:r.querySelector('.ct-m').textContent}))})));
   await visit('');
   let mr=await mainRecent();
-  ok('the main page shows Recent, open: Read lately and Added lately, five rows each',await page.$eval('#recentWrap .rc-main',d=>d.open)&&mr.map(p=>p.h).join('|')==='Read lately|Added lately'&&mr.every(p=>p.rows.length===5));
+  ok('the main page shows Recent, open: Read lately and Added lately',await page.$eval('#recentWrap .rc-main',d=>d.open)&&mr.map(p=>p.h).join('|')==='Read lately|Added lately');
+  ok('Read lately: one row per novel or manga, Saga\'s chapter just opened, then Love Unseen 3 (its 1 and 2, read before it, not shown)',mr[0].rows.map(r=>r.id).join()===[tapId,'l3'].join());
   ok(`Read lately starts with the chapter just opened (${tapId}), "today"; its title names its shelf, so no shelf line`,mr[0].rows[0].id===tapId&&mr[0].rows[0].sh===''&&mr[0].rows[0].w==='today');
-  ok('Added lately: the five added last across the shelves (Saga 120 down to 116)',mr[1].rows.map(r=>r.id).join()===['s119','s118','s117','s116','s115'].join());
+  ok('Added lately: one row per novel or manga, five: Saga\'s newest chapter, Travel\'s two books (no series), Pride\'s and Alice\'s newest',mr[1].rows.map(r=>r.id).join()===['s119','t2','t1','p3','a1'].join());
   ok('Recent sits between Continue reading and the shelves',await page.evaluate(()=>{const c=document.querySelector('#contWrap').getBoundingClientRect(),r=document.querySelector('#recentWrap').getBoundingClientRect(),b=document.querySelector('#shelfBody').getBoundingClientRect();return c.bottom<=r.top+1&&r.bottom<=b.top+1;}));
   await shot('main-recent-390.png');
   await view(320);ok('the main page\'s Recent at 320 px: no sideways scroll',await noSide());await view(390);
