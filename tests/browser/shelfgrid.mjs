@@ -154,6 +154,9 @@ await t.run(async()=>{
   await page.click(`#recentWrap .rc-opened .ct-row[data-open="${tapId}"]`);await t.reader();
   ok('a tap on a main-page Recent row opens that book',(await search())==='?book='+tapId);
   await page.goBack();await onShelf();
+  await putMeta(['t1'],{title:undefined});await visit('');
+  ok('a book with no title: the main page still shows its shelves and Recent',(await page.$$('#shelfBody .shelf-row')).length>0&&(await page.$('#recentWrap .rc-main'))!==null);
+  await putMeta(['t1'],{title:'Atlas of Winds'});
   await visit('?shelf=saga');
   await page.click('#shelfBody [data-so="grid"]');
 
