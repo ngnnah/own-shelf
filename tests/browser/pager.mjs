@@ -150,6 +150,18 @@ await t.run(async()=>{
       ok('…and the reset content drops the zoom for iOS (maximum-scale=1 among the changes) and for Chrome (a new initial-scale)',await page.evaluate(()=>window.__m.some(c=>/maximum-scale=1/.test(c))&&window.__m.some(c=>/initial-scale=1\.001/.test(c))));
       ok('…and no turn came of those taps',(await where())===pg0);
       await tapAt(.5);await tapAt(.5); // two slow taps (over 300 ms apart) in the middle, zoomed: nothing may have come of the double tap's second tap either
+      // a pinch (two fingers down on the page, the scale moved by Emulation's override, the fingers lifted): out and ending under 1.5 snaps to the whole page (Nhat, 2026-12-23)
+      const pinch=async(to,label,snaps)=>{
+        await sleep(400);await page.evaluate(()=>{window.__m=[];});
+        await c2.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:150,y:400,id:1},{x:260,y:440,id:2}]});
+        await c2.send('Emulation.setPageScaleFactor',{pageScaleFactor:to});
+        await c2.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+        ok(label,snaps?await until(()=>window.__m.some(c=>/maximum-scale=1/.test(c))):(await sleep(600),(await page.evaluate(()=>window.__m.length))===0));
+      };
+      await pinch(1.3,'a pinch out that ends under 1.5 snaps to the whole page (the reset content)',true);
+      await pinch(2.2,'a pinch in is left alone',false);
+      await pinch(1.8,'a pinch out that stays above 1.5 is left alone',false);
+      ok('…and no turn came of those pinches',(await where())===pg0);
     }finally{await c2.send('Emulation.setPageScaleFactor',{pageScaleFactor:1});await c2.detach();}
     ok('scale back to 1: the strip turns again',await until(()=>!document.querySelector('#pager').classList.contains('zoomed')&&visualViewport.scale===1));
     await sleep(400);await swipe(250);

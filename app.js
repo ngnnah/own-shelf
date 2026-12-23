@@ -2152,18 +2152,28 @@ const PG_DBL=300;let pgLast={t:0,mid:false,bars:false};
 // Zoomed in (a pinch), a double tap anywhere on the page, two taps within PG_DBL and 40 px, zooms back out to the whole page so a swipe turns pages
 // again (Nhat, 2026-12-21: "manga reading page view. feature: double tap to zoom out snap to full page to allow navigate back forth"). A single tap does
 // nothing. The browser has no script call for zoom, so the viewport meta is changed for a moment and its own content put back (a pinch works again).
-// Two changes, one after the other, because each engine answers a different one: a new initial-scale drops Chrome to scale 1 (maximum-scale=1 does
-// not, in Chrome's mobile emulation), maximum-scale=1 is the known reset on iOS Safari. A tap that moved is a pan and fires no click.
-let zmTap={t:0,x:0,y:0},zmMeta=null;
+// One change carries both resets, each engine answering its own: a new initial-scale drops Chrome to scale 1 (maximum-scale=1 does not, in Chrome's
+// mobile emulation), maximum-scale=1 is the known reset on iOS Safari. In one step, not two 80 ms apart, so the phone starts zooming out at once
+// (Nhat, 2026-12-23: "double tap works on my phone though kinda slow"). A tap that moved is a pan and fires no click.
+// A pinch that zooms out and ends under PG_SNAP snaps the rest of the way to the whole page, so a swipe or an edge tap turns again (Nhat, 2026-12-23:
+// "allow pinching out for fully snap to full page so i can swipe/tap left and right to navigate"). A pinch out from far in that stays above it is left alone.
+const PG_SNAP=1.5;let zmTap={t:0,x:0,y:0},zmMeta=null,zmPinch=0;
 function pgZoomOut(){
   const m=document.querySelector('meta[name=viewport]');if(!m||zmMeta!==null) return;
   const o=zmMeta=m.getAttribute('content')||'';
   const back=()=>{try{m.setAttribute('content',o);}finally{zmMeta=null;}};
   try{
-    m.setAttribute('content',o.replace(/initial-scale=[\d.]+/,'initial-scale=1.001'));
-    setTimeout(()=>{try{m.setAttribute('content',o+',maximum-scale=1');}finally{setTimeout(back,80);}},80);
+    m.setAttribute('content',o.replace(/initial-scale=[\d.]+/,'initial-scale=1.001')+',maximum-scale=1');
+    setTimeout(back,150);
   }catch(err){back();}
 }
+// a pinch on the page: the scale it started at; when the last finger lifts, a pinch that went out and ended under PG_SNAP snaps to the whole page
+$('#pager').addEventListener('touchstart',e=>{if(PGON&&e.touches.length>1&&!zmPinch&&window.visualViewport) zmPinch=visualViewport.scale;},{passive:true});
+for(const ev of ['touchend','touchcancel']) $('#pager').addEventListener(ev,e=>{
+  if(e.touches.length||!zmPinch) return;
+  const from=zmPinch;zmPinch=0;
+  setTimeout(()=>{const s=visualViewport.scale;if(PGON&&s>1.02&&s<PG_SNAP&&s<from-.05) pgZoomOut();},120); // the scale once Safari's pinch has settled
+},{passive:true});
 $('#pager').addEventListener('click',e=>{
   if(PGON&&$('#pager').classList.contains('zoomed')){
     if(e.target.closest('a,button,#pgMini,#pmSlide')) return;
