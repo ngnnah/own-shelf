@@ -1542,6 +1542,8 @@ body.dragging .g-more{pointer-events:none}
 /* a shelf's Contents (contentsHTML) */
 .ct-col{max-width:44rem}
 .ct{padding-bottom:5.5rem} /* room for the floating bin under the last row */
+.rc .ct-part+.ct-part{margin-top:1.4rem}
+.rc .ct-m{white-space:nowrap}
 .ct-sum{margin:0 0 1rem;font:500 .9rem var(--ui);color:var(--muted)}
 .ct-go{display:flex;flex-direction:column;align-items:flex-start;gap:.1rem;max-width:100%;text-align:left;margin:0 0 1.4rem;white-space:normal}
 .ct-go b{font:600 .95rem var(--ui)}

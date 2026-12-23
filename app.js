@@ -426,7 +426,7 @@ function renderShelf(){
 // its books as covers, in the Shelves layout whatever the view; nothing drags here). The switch is this device's
 // (prefs.shelfPage); until it is set a shelf holding a series opens on Contents and any other on Covers. Its name opens
 // the shelf dialog (rename, Contents, Copy link).
-const SHELF_PAGES=[['contents','Contents'],['grid','Grid'],['covers','Covers']];
+const SHELF_PAGES=[['contents','Contents'],['grid','Grid'],['recent','Recent'],['covers','Covers']];
 const shelfPageMode=sh=>SHELF_PAGES.some(([k])=>k===prefs.shelfPage)?prefs.shelfPage:shelfParts(sh).some(p=>p.series)?'contents':'covers';
 // A shelf's own score (1 to 7, the same marks as a book's), set on its page and saved at once; `score` is an optional field
 // of the shelf's entry in settings:app, so a rename, a move, the Trash and a backup carry it with the entry.
@@ -439,6 +439,7 @@ function shelfOnlyHTML(list){
   const sc=shelfScoreHTML(s);
   if(mode==='contents') return `<div class="ct-col">${top}${sc}${contentsHTML(s)}</div>`;
   if(mode==='grid') return `<div class="ct-col">${top}${sc}${cgHTML(s)}</div>`;
+  if(mode==='recent') return `<div class="ct-col">${top}${sc}${recentHTML(s)}</div>`;
   const l=shelfBooks(shelfOnly,list);
   return top+sc+`<section class="shelf-row so" data-shelf="${esc(s.id)}"><h3 class="shelf-label">`+
     `<button class="sl-name" data-shelf-edit="${esc(s.id)}" aria-label="${esc(s.name)}${shScoreAria(s)}: rename, copy link or delete">${esc(s.name)}</button>${s.score?starsHTML(s.score,'c-s sl-s'):''}${l.length?`<small>${l.length}</small>`:''}</h3>`+
@@ -474,6 +475,22 @@ function contentsHTML(s){
   return `<section class="ct" data-shelf="${esc(s.id)}">`+
     (books.length?'':`<p class="ct-sum">No books on this shelf yet.</p>`)+shelfGoHTML(ss)+
     parts.map(p=>`<div class="ct-part${p.series?'':withSeries?' plain':''}">${p.series?`<h4 class="ct-h">${esc(p.series)}<small>${p.books.filter(m=>m.finished).length} of ${p.books.length} read</small></h4>`:''}<ol class="ct-list">${p.books.map(row).join('')}</ol></div>`).join('')+`</section>`;
+}
+// A shelf's Recent (Nhat, 2026-12-23: "a Recent tab/section to show most recently added/read items/chapters in a shelf (manga)"): Continue as on
+// Contents, then "Read lately", its books by when each was last opened, and "Added lately", by when each came onto the app, RECENT_N each, newest
+// first. A row is Contents' row (data-open, so a tap, Back's scroll and select mode work the same) with when (agoLabel) in place of the reading time.
+const RECENT_N=10;
+function recentHTML(s){
+  const ss=shelfState(s),{books,last,short}=ss,now=Date.now();
+  if(!books.length) return `<section class="ct rc" data-shelf="${esc(s.id)}"><p class="ct-sum">No books on this shelf yet.</p></section>`;
+  const row=(m,t)=>{
+    const st=m.finished?'finished':m.progress>=.01?pcOf(m)+'% read':'unread',w=agoLabel(t,now);
+    return `<li><button class="ct-row${m===last?' last':''}${m.finished?' done':''}" data-open="${esc(m.id)}"${m===last?' aria-current="true"':''} aria-label="${esc(short(m))}, ${esc(w)}, ${st}">`+
+      `<span class="ct-t">${esc(short(m))}</span><span class="ct-m">${esc(w)}</span><span class="ct-s">${m.finished?'✓':m.progress>=.01?pcOf(m)+'%':''}</span></button></li>`;
+  };
+  const part=(head,k,none)=>{const l=books.filter(m=>m[k]).sort((a,b)=>b[k]-a[k]).slice(0,RECENT_N);
+    return `<div class="ct-part rc-${k}"><h4 class="ct-h">${head}</h4>${l.length?`<ol class="ct-list">${l.map(m=>row(m,m[k])).join('')}</ol>`:`<p class="ct-sum">${none}</p>`}</div>`;};
+  return `<section class="ct rc" data-shelf="${esc(s.id)}">`+shelfGoHTML(ss)+part('Read lately','opened','Nothing here opened yet.')+part('Added lately','added','')+`</section>`;
 }
 // A shelf's Grid, from Juice's design for a long series (Nhat, 2026-12-08: "a grid/cleaner view of all chapters in
 // large/long shelf"): Continue as on Contents; "Chapters" ("Books" on a shelf with no series) with All N, Unread (hides

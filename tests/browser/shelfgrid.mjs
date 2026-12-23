@@ -78,7 +78,7 @@ await t.run(async()=>{
 
   /* ---------- the switch, the tiles, their states (the 120-chapter shelf) ---------- */
   await visit('?shelf=saga');
-  ok('the switch has three choices: Contents, Grid, Covers',(await seg())==='Contents|Grid|Covers'&&(await mode())==='contents');
+  ok('the switch has four choices: Contents, Grid, Recent, Covers',(await seg())==='Contents|Grid|Recent|Covers'&&(await mode())==='contents');
   const ms=await page.evaluate(()=>{const t1=performance.now();document.querySelector('#shelfBody [data-so="grid"]').click();return performance.now()-t1;});
   ok(`Grid shows 120 tiles, quickly (${Math.round(ms)} ms)`,(await mode())==='grid'&&(await pressed())==='Grid'&&(await page.$$('#shelfBody .cg-t')).length===120&&ms<400);
   ok('the tiles are the chapter numbers in order, 1 to 120',(await labels())===Array.from({length:120},(_,i)=>i+1).join('|'));
@@ -121,6 +121,20 @@ await t.run(async()=>{
   ok(`Back returns to the Grid at the same scroll (${y0} then ${y1})`,y0>500&&Math.abs(y1-y0)<4&&(await mode())==='grid');
   await page.click('#shelfBody [data-so="contents"]');
   ok('Contents is unchanged beside it: 120 rows',(await mode())==='contents'&&(await page.$$('#shelfBody .ct-row')).length===120);
+
+  /* ---------- Recent (Nhat, 2026-12-23): Read lately by last opened, Added lately by added, ten each ---------- */
+  await page.click('#shelfBody [data-so="recent"]');
+  const recent=()=>page.evaluate(()=>[...document.querySelectorAll('#shelfBody .rc .ct-part')].map(p=>({h:p.querySelector('.ct-h').textContent,rows:[...p.querySelectorAll('.ct-row')].map(r=>({id:r.dataset.open,w:r.querySelector('.ct-m').textContent}))})));
+  const rc=await recent();
+  ok('Recent: Read lately, then Added lately, ten rows each, Continue above',(await pressed())==='Recent'&&rc.map(p=>p.h).join('|')==='Read lately|Added lately'&&rc.every(p=>p.rows.length===10)&&(await goText())!==null);
+  ok(`Read lately starts with the chapter just opened (${tapId}), "today", then the one opened before it`,rc[0].rows[0].id===tapId&&rc[0].rows[0].w==='today'&&rc[0].rows[1].id===(tapId==='s29'?'s28':'s29'));
+  ok('Added lately: the ten added last, newest first (120 down to 111)',rc[1].rows.map(r=>r.id).join()===Array.from({length:10},(_,i)=>'s'+(119-i)).join());
+  await shot('saga-recent-390.png');
+  await view(320);ok('Recent at 320 px: no sideways scroll',await noSide());await view(390);
+  await page.click(`#shelfBody .rc-opened .ct-row[data-open="${tapId}"]`);await t.reader();
+  ok('a tap on a Recent row opens that chapter',(await search())==='?book='+tapId);
+  await page.goBack();await onShelf();await sleep(200);
+  ok('Back returns to Recent',(await pressed())==='Recent'&&(await page.$('#shelfBody .rc'))!==null);
   await page.click('#shelfBody [data-so="grid"]');
 
   /* ---------- select mode ---------- */
