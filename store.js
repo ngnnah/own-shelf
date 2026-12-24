@@ -14,7 +14,7 @@
 // watchMeta calls cb(list) at least once with the current shelf, then again on remote changes.
 // Keys: "meta:<id>" (shelf entry), "doc:<id>" (book content), "state:<id>" (highlights,
 // position), "settings:app", "plate:<id>" (one bookplate's picture), "trash:<id>", "word:<id>", "entry:<id>".
-import { mergeExtras, mergeLog } from './vocab.js';
+import { mergeExtras, mergeLog, rubyBlock } from './vocab.js';
 
 /* ---------------- this device only (IndexedDB) ---------------- */
 // A score is a whole number 1 to 7 (1 to 5 stars, 6 and 7 all-time favourites); anything else is "not scored".
@@ -662,7 +662,7 @@ export async function importShelf(db, data, existing, metaFor, shelves = [], opt
         if (extra.length) state.hl = state.hl.concat(extra);
         if (moreBm.length) state.bm = (state.bm || []).concat(moreBm);
       } else {
-        doc = { ...b.doc, id }; state = { hl: [], pos: 0, maxP: 0, done: [], ...(b.state || {}) };
+        doc = { ...b.doc, id, blocks: b.doc.blocks.map(rubyBlock) }; state = { hl: [], pos: 0, maxP: 0, done: [], ...(b.state || {}) };
         if (state.bm) state.bm = validBookmarks(state.bm);
         await db.put('doc:' + id, doc, { lean: true }); await db.put('state:' + id, state);
       }

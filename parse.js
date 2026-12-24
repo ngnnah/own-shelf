@@ -888,7 +888,19 @@ function decodeBody(buf,type){
   try{return new TextDecoder(cs||'utf-8').decode(buf);}catch(e){return new TextDecoder('utf-8').decode(buf);}
 }
 // ===== PARSE END =====
-// Pages mode: a book whose blocks are all pictures (a manga chapter made of screenshots) reads as pages. Inferred from the
-// blocks, so it needs no field of its own; one text block, footnote or note makes it an ordinary book.
-function isPages(d){return !!d&&Array.isArray(d.blocks)&&d.blocks.length>0&&!(d.notes&&d.notes.length)&&d.blocks.every(b=>b&&b.t==='img');}
-if(typeof module!=='undefined') module.exports={isPages,nbFold,tagSpans,tagsOf,pastedDate,linesFromPages,blocksFromLines,mdToBlocks,finalize,parseDate,isDateLine,inlineMD,firstUrl,isLoneUrl,noteHTML,noteText,editorToNote,firstUri,sharedLink,decodeBody,isKindleNotebook,kindleNotebook,kindleHighlights,mergeKindle,joinHighlights,withDek,heldShare,unmatched};
+// Pages mode: a book whose blocks are all pictures (a manga chapter made of screenshots) reads as pages; no field needed.
+// A book that also holds text (a manga lesson book) says so with layout: 'pages' (set by whoever makes the restore file);
+// without it one text block makes an ordinary book. A footnote or a note (doc.notes) always does.
+function isPages(d){return !!d&&Array.isArray(d.blocks)&&d.blocks.length>0&&!(d.notes&&d.notes.length)&&(d.blocks.every(b=>b&&b.t==='img')||(d.layout==='pages'&&d.blocks.some(b=>b&&b.t==='img')));}
+// A book of pages as the pages it shows: each picture is one; a run of text blocks between two pictures is one more
+// ({text:true}). pid: the page's first block that has one in the reader (a rule, hr, has none; a run of only rules is no page).
+function pagesOf(d){
+  const out=[];let run=null;
+  for(const b of (d&&d.blocks)||[]){
+    if(b.t==='img'){out.push({pid:b.id,text:false,blocks:[b]});run=null;continue;}
+    if(!run){if(b.t==='hr') continue;run={pid:b.id,text:true,blocks:[]};out.push(run);}
+    run.blocks.push(b);
+  }
+  return out;
+}
+if(typeof module!=='undefined') module.exports={isPages,pagesOf,nbFold,tagSpans,tagsOf,pastedDate,linesFromPages,blocksFromLines,mdToBlocks,finalize,parseDate,isDateLine,inlineMD,firstUrl,isLoneUrl,noteHTML,noteText,editorToNote,firstUri,sharedLink,decodeBody,isKindleNotebook,kindleNotebook,kindleHighlights,mergeKindle,joinHighlights,withDek,heldShare,unmatched};

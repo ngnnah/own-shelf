@@ -30,7 +30,7 @@ export const wordId = term => 'w' + djb2(termKey(term));
 // `room` characters on each side of the word, at word boundaries, with "…".
 export function sentenceAround(text, s, e, room = 140) {
   text = String(text || ''); s = Math.max(0, Math.min(s, text.length)); e = Math.max(s, Math.min(e, text.length));
-  const END = /[.!?…]+["'”’)\]]*\s+/g;
+  const END = /(?:[.!?…]+["'”’)\]]*\s+|[。！？]+[」』）]*\s*)/g;   // Japanese ends a sentence with no space after
   let a = 0, m;
   while ((m = END.exec(text)) && m.index + m[0].length <= s) a = m.index + m[0].length;
   END.lastIndex = e; m = END.exec(text);
@@ -43,6 +43,25 @@ export function sentenceAround(text, s, e, room = 140) {
 }
 // The sentence with the word blanked out, for a "which word?" card.
 export const cloze = ex => ex.text.slice(0, ex.s) + '_____' + ex.text.slice(ex.e);
+
+/* ---------- furigana ---------- */
+// {漢字|かんじ} in a restored block's text: the reading above the kanji. Only a base with a kanji in it and a reading all
+// kana count, so braces in other text (code, templates, "{a|b}") stay as typed. The block is stored as its base text plus
+// ruby [{s, e, r}] offsets into it, so search, saved words, highlights and exports only ever see the base text.
+const RUBY = /\{([^{}|]*\p{Script=Han}[^{}|]*)\|([\p{Script=Hiragana}\p{Script=Katakana}ー・ ]+)\}/gu;
+export function rubyBlock(b) {
+  if (!b || typeof b.text !== 'string' || b.t === 'code' || !b.text.includes('{')) return b;
+  let out = '', last = 0;
+  const ruby = [];
+  for (const m of b.text.matchAll(RUBY)) {
+    out += b.text.slice(last, m.index);
+    ruby.push({ s: out.length, e: out.length + m[1].length, r: m[2] });
+    out += m[1]; last = m.index + m[0].length;
+  }
+  return ruby.length ? { ...b, text: out + b.text.slice(last), ruby } : b;
+}
+// Japanese has no spaces between words, so a selection in it is not stretched to "whole words".
+export const isJapanese = c => /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]/u.test(c || '');
 
 /* ---------- fact cards ---------- */
 export const isFact = w => !!w && w.kind === 'fact';

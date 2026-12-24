@@ -4,7 +4,7 @@ import {ok,done} from './test-util.mjs';
 
 // parse.js is a classic browser script; run it in a sandbox and pick up its globals.
 const P={};vm.runInNewContext(readFileSync(new URL('./parse.js',import.meta.url),'utf8'),Object.assign(P,{TextDecoder,module:{}}));
-const {noteHTML,noteText,editorToNote,firstUrl,isLoneUrl,firstUri,sharedLink,decodeBody,mdToBlocks,finalize,parseDate,isKindleNotebook,kindleNotebook,kindleHighlights,mergeKindle,joinHighlights,withDek,heldShare,unmatched,tagSpans,tagsOf,pastedDate,nbFold}=P.module.exports;
+const {noteHTML,noteText,editorToNote,firstUrl,isLoneUrl,firstUri,sharedLink,decodeBody,mdToBlocks,finalize,parseDate,isKindleNotebook,kindleNotebook,kindleHighlights,mergeKindle,joinHighlights,withDek,heldShare,unmatched,tagSpans,tagsOf,pastedDate,nbFold,isPages,pagesOf}=P.module.exports;
 
 ok('firstUrl: bare link',firstUrl('https://example.com/a?b=1')==='https://example.com/a?b=1');
 ok('firstUrl: from shared text',firstUrl('Read this: “Great essay” https://example.com/x/y.html.')==='https://example.com/x/y.html');
@@ -255,5 +255,9 @@ ok('editorToNote: other tags unwrapped',E('<font color=red>a</font> <a href="x">
 ok('editorToNote: empty',E('')===''&&E(null)===''&&E('<div><br></div>')==='');
 const RT=['plain','a **b** c','*i* and <u>u</u>','***both***','**a *b* c**','<u>**a** *b*</u>','line one\nline **two**\n\nthree','**x**\n*y*','2 * 3','a<b'];
 ok('round trip: editorToNote(noteHTML(md)) === md',RT.every(md=>{const r=E(noteHTML(md));if(r!==md)console.log('RT fail',JSON.stringify(md),JSON.stringify(r));return r===md;}));
+
+const img={t:'img',id:'i1'},txt={t:'p',id:'p1',text:'x'};
+ok('isPages: pictures only, or text too with layout pages; else a text book',isPages({blocks:[img]})&&!isPages({blocks:[img,txt]})&&isPages({layout:'pages',blocks:[img,txt]})&&!isPages({layout:'pages',blocks:[txt]})&&!isPages({layout:'pages',blocks:[img],notes:[{}]}));
+ok('pagesOf: each picture a page, each run of text one more, rules alone none',JSON.stringify(pagesOf({blocks:[img,{t:'hr',id:'r'},{t:'img',id:'i2'},txt,{t:'hr',id:'r2'},{t:'p',id:'p2'},{t:'img',id:'i3'}]}).map(p=>[p.pid,p.text,p.blocks.length]))==='[["i1",false,1],["i2",false,1],["p1",true,3],["i3",false,1]]');
 
 done();

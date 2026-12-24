@@ -4,7 +4,7 @@ import {firebaseConfig,WORKER_URL} from './config.js';
 import * as AN from './anime.js';
 import {makeDownloads,queueMerge,queueDone,queueLine,queueLeft,QUEUE_TRIES,clearDownloads,expiredIds,sweepDue,agoLabel,totalBytes,dlDaysOf,DL_CHOICES,aheadWanted,lastChapterLine,shelfSummary,toFetch,estimateBytes,needsAsk,progressLine,firstChapters,groupDownloads,sizeText,rangeBetween,pickLine,inOrder} from './downloads.js';
 import {reloadNow,FRESH_MS} from './update.js';
-import {wordId,normTerm,termKey,sentenceAround,isDue,schedule,nextLabel,dayStart,progress,dueByDay,LOG_DAYS,logReview,newOn,pruneLog,reviewsByDay,streak,cloze,datamuseUrl,parseDatamuse,wiktionaryUrl,parseWiktionary,baseForms,isFact,factId,factCloze,wordsIn,snapWords,
+import {wordId,normTerm,termKey,sentenceAround,isJapanese,isDue,schedule,nextLabel,dayStart,progress,dueByDay,LOG_DAYS,logReview,newOn,pruneLog,reviewsByDay,streak,cloze,datamuseUrl,parseDatamuse,wiktionaryUrl,parseWiktionary,baseForms,isFact,factId,factCloze,wordsIn,snapWords,
   datamuseRelUrl,parseDatamuseWords,wikitextUrl,parseWikitext,cleanText,parseList,parseExamples,mergeExtras} from './vocab.js';
 /* ================= utils ================= */
 const $=s=>document.querySelector(s);
@@ -214,9 +214,10 @@ let stT;function saveState(now){
 let stWatch=null,openTok=0;
 function closeStateWatch(){if(stWatch){stWatch.close();stWatch=null;}remotePending=null;GONE.clear();}
 let remotePending=null; // {id, st, info, seq}: a snapshot held back while a selection is being made
+const inText=n=>$('#col').contains(n)||$('#pager').contains(n); // the column, or a text page in page view
 function selecting(){
   if(!$('#tool').classList.contains('hidden')) return true;
-  const sel=getSelection();return !!(sel&&!sel.isCollapsed&&sel.rangeCount&&$('#col').contains(sel.anchorNode));
+  const sel=getSelection();return !!(sel&&!sel.isCollapsed&&sel.rangeCount&&inText(sel.anchorNode));
 }
 // When the selection ends: the held snapshot, unless this device has sent something since it was read (then it is stale;
 // the cloud's next snapshot includes that send; local mode has no echo, so read the record again).
@@ -1486,7 +1487,7 @@ async function openBook(id,opts){
   }
   const h=opts&&opts.hl&&HL.find(x=>x.id===opts.hl);
   requestAnimationFrame(()=>{if(!DOC||DOC.id!==id) return; // Back before the first frame
-    if(PGON) return; // the pager is already on its page (pgSync)
+    if(PGON){if(h&&!h.img) jumpTo(h);return;} // the pager is already on its page (pgSync); a text highlight is brought into the card's view
     const bp=opts&&opts.pid&&bmEl(opts.pid)||opts&&opts.pg!==undefined&&PAGES&&bmEl(pgPid(ST.pg));
     const go=()=>{if(!DOC||DOC.id!==id) return;if(h)jumpTo(h);else if(bp)bp.scrollIntoView();else{window.scrollTo(0,ST.pos||0);pgAlignScroll();}holdPos=false;lastH=0;onScroll();};
     // pages have no height until decoded: restore the place once they have (at most 8 s), so it isn't clamped short; the place isn't saved meanwhile (holdPos), or a scroll clamped by the short page would overwrite it
@@ -1500,10 +1501,12 @@ function inlineHTML(b,plain){
   const fns=plain?[]:(b.fns||[]);fns.forEach(f=>cuts.add(cl(f.at)));
   const hs=[];if(!plain)HL.forEach(h=>h.segs.forEach(s=>{if(s.pid===b.id){hs.push({s:s.s,e:s.e,h});cuts.add(cl(s.s));cuts.add(cl(s.e));}}));
   const wds=plain?[]:wordSpans(b);wds.forEach(w=>{cuts.add(cl(w.s));cuts.add(cl(w.e));}); // saved words (see vocabulary)
+  const ruby=b.ruby||[];ruby.forEach(r=>{cuts.add(cl(r.s));cuts.add(cl(r.e));});
   const c=[...cuts].sort((a,z)=>a-z);let out='';
   const fnAt=p=>fns.filter(f=>cl(f.at)===p).map(f=>`<button class="fn" data-n="${f.n}" aria-expanded="false" aria-label="Note ${f.n}">${f.n}</button>`).join('');
   for(let i=0;i<c.length-1;i++){
     const a=c[i],z=c[i+1];out+=fnAt(a);
+    if(ruby.some(r=>r.s===a)) out+='<ruby lang="ja">'; // the reading closes it; a highlight or a saved word sits inside, on the base
     let s=esc(t.slice(a,z));const act=marks.filter(m=>m.s<=a&&m.e>=z);
     if(act.some(m=>m.k==='code')) s=`<code>${s}</code>`;
     if(act.some(m=>m.k==='i')) s=`<em>${s}</em>`;
@@ -1515,6 +1518,7 @@ function inlineHTML(b,plain){
     const ln=act.find(m=>m.k==='a');
     if(ln&&/^(https?:|mailto:)/i.test(ln.href)) s=`<a href="${esc(ln.href)}" target="_blank" rel="noopener noreferrer">${s}</a>`;
     out+=s;
+    const r=ruby.find(x=>x.e===z);if(r) out+=`<rt>${esc(r.r)}</rt></ruby>`;
   }
   return out+fnAt(L);
 }
@@ -1539,11 +1543,11 @@ const ZOOM='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-wi
 // keeps it out of every text block's marks. At most one per picture. The figure shows it (.pic, the colour, .noted).
 const picHl=pid=>HL.find(h=>h.img&&h.segs[0].pid===pid);
 const picCls=h=>h?` pic c-${h.color}${h.note?' noted':''}`:'';
-let PAGES=false,holdPos=false,PGON=false; // PGON: the pager shows it (Pages mode, below). // the open book reads as pages (isPages in parse.js)
+let PAGES=false,holdPos=false,PGON=false,PGS=[]; // PAGES: the open book reads as pages (isPages in parse.js); PGON: the pager shows it (Pages mode, below); PGS: its pages (pagesOf)
 function blockHTML(b,first,plain){
   const pid=`data-pid="${b.id}"`;
   // a page: no caption, no button, not focusable (a tap does nothing); the picture is already in memory, so not lazy
-  if(b.t==='img'&&PAGES&&!plain) return `<figure class="fig" ${pid}><img ${PGON?'':`src="${esc(b.src)}" `}alt="${esc(b.alt||'Page '+(Object.keys(picIndex).indexOf(b.id)+1))}" decoding="async" referrerpolicy="no-referrer"></figure>`;
+  if(b.t==='img'&&PAGES&&!plain) return `<figure class="fig" ${pid}><img ${PGON?'':`src="${esc(b.src)}" `}alt="${esc(b.alt||'Page '+(pgIdx(b.id)+1))}" decoding="async" referrerpolicy="no-referrer"></figure>`;
   if(b.t==='h'){const lv=Math.min(4,Math.max(3,(b.level||2)-(DOC&&DOC.secLevel||1)+3));return `<h${lv} class="hp" id="h-${b.id}" ${pid}>${inlineHTML(b,plain)}</h${lv}>`;}
   if(b.t==='quote') return `<blockquote class="hp" ${pid}>${inlineHTML(b,plain)}</blockquote>`;
   if(b.t==='code') return `<pre class="hp" ${pid}>${esc(b.text)}</pre>`;
@@ -1611,8 +1615,8 @@ function seriesHTML(){
 document.addEventListener('click',e=>{const c=e.target.closest('a[data-contents]');if(c&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.button){e.preventDefault();closeDrawers();openContents(c.dataset.contents);return;}const a=e.target.closest('a[data-seq]');if(!a||e.metaKey||e.ctrlKey||e.shiftKey||e.button) return;e.preventDefault();(async()=>{const pgm=PGON;if(DOC){keepPos();await saveState(true);}openBook(a.dataset.seq,pgm?{nav:'replace'}:undefined);})();}); // this book's place is kept first, as leaving for the shelf does
 function buildReader(){
   const col=$('#col');blockIndex={};order={};secOf={};picIndex={};
-  PAGES=isPages(DOC);PGON=PAGES&&pgMode();col.classList.toggle('paged',PAGES);col.classList.toggle('one',PAGES&&DOC.sections.length<2);
-  const S=DOC.sections,N=S.length,mins=minsOf(DOC.words),nPages=PAGES?DOC.blocks.length:0,pgs=`${nPages} page${nPages===1?'':'s'}`;
+  PAGES=isPages(DOC);PGS=PAGES?pagesOf(DOC):[];PGON=PAGES&&pgMode();col.classList.toggle('paged',PAGES);col.classList.toggle('one',PAGES&&DOC.sections.length<2);
+  const S=DOC.sections,N=S.length,mins=minsOf(DOC.words),nPages=PGS.length,pgs=`${nPages} page${nPages===1?'':'s'}`;
   $('#barTitle').innerHTML=esc(DOC.title)+`<small>${PAGES?pgs:mins+' min'}</small>`;
   document.title=DOC.title+' · own-shelf';
   const tw=DOC.title.split(/\s+/),per=Math.ceil(tw.length/Math.min(3,tw.length)),lines=[];
@@ -1662,7 +1666,7 @@ function buildReader(){
   col.querySelectorAll('.pull button').forEach(btn=>btn.onclick=()=>{const [pid,s,e]=btn.dataset.pq.split(':');addHighlight([{pid,s:+s,e:+e}],'sun','','Highlighted');});
   col.querySelectorAll('figure.fig img').forEach(im=>{im.onerror=()=>{const f=im.closest('figure');f.innerHTML=`<span class="imgfail">This image can't load here${/^https?:/.test(im.src)?` · <a href="${esc(im.src)}" target="_blank" rel="noopener noreferrer">open it</a>`:''}</span>`;};});
   $('#landCopy').onclick=copyAll;$('#landOpen').onclick=()=>openDrawer('#drawer');$('#landShelf').onclick=goShelf;$('#landExp').onclick=()=>openExport('book');
-  if(PAGES) $('#landCopy').classList.add('hidden'),$('#landExp').classList.add('hidden'); // nothing to copy or export: a page's highlights stay in the Highlights drawer and the Notebook
+  if(PAGES&&!DOC.blocks.some(b=>b.text)) $('#landCopy').classList.add('hidden'),$('#landExp').classList.add('hidden'); // nothing to copy or export: a page's highlights stay in the Highlights drawer and the Notebook
   // The heading opens Details on every screen (phones hide the bar's title), on a plain tap only: not after selecting
   // its text. A mouse waits out a double click, which selects a word.
   const hd=col.querySelector('.hero h1');let ptr='',hdT=0;
@@ -1706,14 +1710,14 @@ const bmEl=pid=>[...document.querySelectorAll(BM_EL)].find(e=>e.dataset.pid===pi
 const bmTop=()=>parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop)||90;
 // the paragraph at the top of the screen: the first whose bottom clears the bar by a line
 function topBlock(){
-  if(PGON) return bmEl(pgPid(Math.min(PGI,DOC.blocks.length-1)))||null; // Pages mode: the page on screen
+  if(PGON) return bmEl(pgPid(Math.min(PGI,PGS.length-1)))||null; // Pages mode: the page on screen
   const y=bmTop()+24;
   return [...document.querySelectorAll(BM_EL)].find(e=>!e.closest('.fn-card')&&e.getBoundingClientRect().bottom>y)||null;
 }
-const bmPlace=b=>{if(PGON){const n=DOC.blocks.length,i=pgIdx(b.pid);return n>1&&i>0?i/(n-1):0;}const e=bmEl(b.pid);return e?Math.min(1,Math.max(0,(e.getBoundingClientRect().top+scrollY-bmTop())/Math.max(1,document.documentElement.scrollHeight-innerHeight))):0;};
+const bmPlace=b=>{if(PGON){const n=PGS.length,i=pgIdx(b.pid);return n>1&&i>0?i/(n-1):0;}const e=bmEl(b.pid);return e?Math.min(1,Math.max(0,(e.getBoundingClientRect().top+scrollY-bmTop())/Math.max(1,document.documentElement.scrollHeight-innerHeight))):0;};
 const bmSorted=()=>[...bmList()].filter(b=>blockIndex[b.pid]||picIndex[b.pid]).sort((a,z)=>((order[a.pid]??1e9)-(order[z.pid]??1e9))||(a.at-z.at));
 const wordsOf=(t,n)=>{const w=(t||'').trim().split(/\s+/).filter(Boolean);return w.slice(0,n).join(' ')+(w.length>n?'…':'');};
-const bmWords=(pid,n=8)=>picIndex[pid]?`Page ${Object.keys(picIndex).indexOf(pid)+1}`:wordsOf(blockIndex[pid]&&blockIndex[pid].text,n);
+const bmWords=(pid,n=8)=>picIndex[pid]?`Page ${PAGES?pgIdx(pid)+1:Object.keys(picIndex).indexOf(pid)+1}`:wordsOf(blockIndex[pid]&&blockIndex[pid].text,n);
 // A bookmark as the Highlights drawer, the Notebook and the exports list it: a ribbon in the Look's accent and the word "Bookmark"
 const BM_PATH='M7 3.5h10v17l-5-4.2-5 4.2z';
 const bmIcon=()=>`<svg class="bmi" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="${BM_PATH}" fill="currentColor"/></svg>`;
@@ -1745,13 +1749,13 @@ function bmButton(pid){
 function pgBmSync(){
   const b=$('#bPgBm');if(!b) return;
   b.classList.toggle('hidden',!PGON);if(!PGON||!DOC) return;
-  const n=DOC.blocks.length,pid=PGI<n?pgPid(PGI):null,on=!!pid&&bmList().some(x=>x.pid===pid),h=pid&&picHl(pid);
+  const n=PGS.length,pid=PGI<n?pgPid(PGI):null,text=!!pid&&PGS[PGI].text,on=!!pid&&bmList().some(x=>pgIdx(x.pid)===PGI),h=pid&&picHl(pid);
   b.disabled=!pid;b.dataset.bm=on;b.dataset.hl=h?h.color:'';
-  const pp=$('#pmPen');if(pp){pp.disabled=!pid;pp.dataset.hl=h?h.color:'';pp.style.background=h?`var(--${h.color}S)`:'';const pt='Highlight this page'+(h?(h.note?' (highlighted, with a note)':' (highlighted)'):'');pp.title=pt;pp.setAttribute('aria-label',pt);} // tinted like the bar's ribbon
-  const cz=$('#pgCorner');if(cz) cz.hidden=!pid; // the corner swipe works on a page, not the end page
+  const pp=$('#pmPen');if(pp){pp.disabled=!pid||text;pp.dataset.hl=h?h.color:'';pp.style.background=h?`var(--${h.color}S)`:'';const pt=text?'To highlight, select the words':'Highlight this page'+(h?(h.note?' (highlighted, with a note)':' (highlighted)'):'');pp.title=pt;pp.setAttribute('aria-label',pt);} // tinted like the bar's ribbon
+  const cz=$('#pgCorner');if(cz) cz.hidden=!pid||text; // the corner swipe works on a picture page: not the end page, nor a text page, which scrolls and selects there
   b.querySelector('path').setAttribute('fill',on?'currentColor':'none');
   b.style.background=h?`var(--${h.color}S)`:''; // a highlighted page tints the button with its colour
-  const t='Highlight, note or bookmark this page'+(on||h?` (${[on&&'bookmarked',h&&(h.note?'highlighted, with a note':'highlighted')].filter(Boolean).join(', ')})`:'');b.title=t;b.setAttribute('aria-label',t);
+  const t=(text?'Bookmark this page':'Highlight, note or bookmark this page')+(on||h?` (${[on&&'bookmarked',h&&(h.note?'highlighted, with a note':'highlighted')].filter(Boolean).join(', ')})`:'');b.title=t;b.setAttribute('aria-label',t);
 }
 function bmRefresh(){layoutBm();if($('#toc').classList.contains('open')) renderToc();if($('#drawer').classList.contains('open')) renderDrawer();}
 function bmAdd(at){
@@ -1777,8 +1781,8 @@ function bmRemove(id){
 }
 $('#bmAdd').onclick=()=>bmAdd();
 function pgBmToggle(){ // Page view: bookmarks the page on screen, or removes its bookmark (to the Trash)
-  if(!PGON||!DOC||PGI>=DOC.blocks.length) return;
-  const pid=pgPid(PGI),had=bmList().find(x=>x.pid===pid);
+  if(!PGON||!DOC||PGI>=PGS.length) return;
+  const pid=pgPid(PGI),had=bmList().find(x=>pgIdx(x.pid)===PGI);
   if(had) bmRemove(had.id); else bmAdd(pid);
 }
 $('#tocList').addEventListener('click',e=>{
@@ -1956,13 +1960,13 @@ const ICO_RTL='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke
 const ICO_LTR='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M4 12h15M14 6l6 6-6 6"/></svg>';
 const pgMode=()=>ls.get('pgmode','pages')!=='scroll';
 const pgRtl=()=>ls.get('pgdir','rtl')!=='ltr';
-let PGI=0,pgOff=0,pgLeaving=false,pgT=0,pgW=0; // PGI: the page shown, DOC.blocks.length for the end page (only a book with nothing after it has one); pgOff: 1 when a start slide leads
+let PGI=0,pgOff=0,pgLeaving=false,pgT=0,pgW=0; // PGI: the page shown, PGS.length for the end page (only a book with nothing after it has one); pgOff: 1 when a start slide leads
 let pgTouch=0,pgBuilt=0; // fingers on the strip; when it was last built (performance.now())
-const pgPid=i=>DOC&&DOC.blocks[i]&&DOC.blocks[i].id;
-const pgIdx=pid=>DOC?DOC.blocks.findIndex(b=>b.id===pid):-1;
+const pgPid=i=>PGS[i]&&PGS[i].pid;
+const pgIdx=pid=>PGS.findIndex(p=>p.blocks.some(b=>b.id===pid));
 function keepPos(){ // the place, to be saved
   if(!DOC||!ST||holdPos) return;
-  if(PGON){ST.pg=Math.min(PGI,DOC.blocks.length-1);return;}
+  if(PGON){ST.pg=Math.min(PGI,PGS.length-1);return;}
   ST.pos=scrollY;
   if(PAGES){const e=topBlock(),i=e?pgIdx(e.dataset.pid):-1;if(i>=0) ST.pg=i;}
 }
@@ -1975,9 +1979,10 @@ function pgAlignScroll(){
 // before the reader is built: which page the pager starts on
 function pgStart(d,opts){
   if(!isPages(d)){PGI=0;return;}
-  const n=d.blocks.length;
+  PGS=pagesOf(d);const n=PGS.length;
   if(opts&&opts.pg!==undefined) ST.pg=opts.pg==='last'?n-1:opts.pg;
-  const bi=opts&&opts.pid?d.blocks.findIndex(b=>b.id===opts.pid):-1;
+  const hl=opts&&opts.hl&&HL.find(x=>x.id===opts.hl),pid=opts&&opts.pid||(hl&&!hl.img?hl.segs[0].pid:''); // a text highlight opens its page
+  const bi=pid?pgIdx(pid):-1;
   PGI=Math.max(0,Math.min(n-1,bi>=0?bi:(ST.pg||0)));
 }
 function pgSync(){ // after buildReader: the pager follows PGON
@@ -1989,20 +1994,20 @@ function pgSync(){ // after buildReader: the pager follows PGON
   }
   body.classList.toggle('pgon',PGON);pgBmSync();
   if(!PGON){pg.innerHTML='';pg.removeAttribute('dir');return;}
-  const sr=seriesOf(DOC.id),N=DOC.blocks.length,sq=seriesHTML(),rtl=pgRtl();
+  const sr=seriesOf(DOC.id),N=PGS.length,sq=seriesHTML(),rtl=pgRtl();
   pgOff=sr&&sr.prev?1:0;pgLeaving=false;pgTouch=0;pgBuilt=performance.now();
   pg.dir=rtl?'rtl':'ltr';pg.classList.remove('zoomed');
   $('#bPgDir').innerHTML=rtl?ICO_RTL:ICO_LTR;
   const dt=rtl?'Reading right to left (manga). Tap to read left to right':'Reading left to right (comics). Tap to read right to left';$('#bPgDir').title=dt;$('#bPgDir').setAttribute('aria-label',dt);
   pg.innerHTML=(pgOff?`<div class="pgs side" data-side="prev"><span>‹ ${esc(seqTitle(sr.pre,sr.prev.title))}</span></div>`:'')
-    +DOC.blocks.map((b,i)=>`<div class="pgs" data-i="${i}" data-pid="${b.id}"></div>`).join('')
+    +PGS.map((p,i)=>p.text?`<div class="pgs txt" data-i="${i}" data-pid="${p.pid}"><div class="pgcard">${runHTML(p.blocks)}</div></div>`:`<div class="pgs" data-i="${i}" data-pid="${p.pid}"></div>`).join('')
     +(sr&&sr.next?'':`<div class="pgs endp" data-end><h2>The end.</h2><p class="et">${esc(DOC.title)}</p>${sq.top}${sq.end}<p><button class="btn ghost" id="pgShelf">Back to shelf</button></p></div>`)
     +(sr&&sr.next?`<div class="pgs side" data-side="next"><span>${esc(seqTitle(sr.pre,sr.next.title))} ›</span></div>`:'');
   if($('#pgShelf')) $('#pgShelf').onclick=goShelf;
   // the mini bar. A fixed element doesn't hand its scroll to the strip, so a swipe that starts on it is read here and turns the page
   pg.insertAdjacentHTML('beforeend',`<div id="pgMini" role="toolbar" aria-label="Reading controls"><button type="button" id="pmShelf" title="Back to your shelf" aria-label="Back to your shelf">${ICO_SHELF}</button><span id="pmNum" role="button" tabindex="0" title="Go to a page" aria-controls="pmSlide" aria-expanded="false"></span><button type="button" id="pmPen" title="Highlight this page" aria-label="Highlight this page">${ICO_PEN}</button><button type="button" id="pmMode" aria-label="Scroll view: all pages in a column" title="Scroll view: all pages in a column">${ICO_SCROLL}</button></div>`);
   pg.insertAdjacentHTML('beforeend',`<div id="pgCorner" aria-hidden="true"><i class="pgrib"></i></div>`);pgCornerSetup();
-  pg.insertAdjacentHTML('beforeend',`<div id="pmSlide" hidden><div class="pm-track"><div class="pm-ticks" aria-hidden="true"></div><input type="range" min="1" max="${DOC.blocks.length}" step="1" aria-label="Page"></div></div>`);
+  pg.insertAdjacentHTML('beforeend',`<div id="pmSlide" hidden><div class="pm-track"><div class="pm-ticks" aria-hidden="true"></div><input type="range" min="1" max="${N}" step="1" aria-label="Page"></div></div>`);
   {let sx=0,sy=0;const m=$('#pgMini');
    m.addEventListener('touchstart',e=>{sx=e.touches[0].clientX;sy=e.touches[0].clientY;},{passive:true});
    m.addEventListener('touchend',e=>{const t=e.changedTouches[0],dx=t.clientX-sx,dy=t.clientY-sy;
@@ -2010,7 +2015,7 @@ function pgSync(){ // after buildReader: the pager follows PGON
   $('#pmShelf').onclick=()=>$('#bHome').click();
   $('#pmMode').onclick=()=>$('#bPgMode').click();
   // the pen opens the box a double tap opens, for the page on screen; a second tap on it closes the box (as #bPgBm does). It is a button, so the pager's tap handler never sees it
-  $('#pmPen').addEventListener('mousedown',()=>{const pid=PGI<DOC.blocks.length?pgPid(PGI):null;pgHlWas=!tool.classList.contains('hidden')&&!!pid&&picPid===pid;});
+  $('#pmPen').addEventListener('mousedown',()=>{const pid=PGI<PGS.length?pgPid(PGI):null;pgHlWas=!tool.classList.contains('hidden')&&!!pid&&picPid===pid;});
   $('#pmPen').onclick=()=>{if(pgHlWas){pgHlWas=false;return;}pgBox($('#pmPen').getBoundingClientRect());};
   $('#pmNum').onclick=()=>pgSlider();$('#pmNum').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();pgSlider();}};
   {const r=$('#pmSlide input');
@@ -2021,6 +2026,19 @@ function pgSync(){ // after buildReader: the pager follows PGON
   pgFill();pgAlign();pgSeen(false);
 }
 const pgSlide=i=>$('#pager').children[i+pgOff];
+// A text page's blocks, as the column draws them (highlights, saved words, furigana), without the ids the column holds
+function runHTML(blocks){
+  let h='',list=false;
+  blocks.forEach(b=>{
+    if(b.t==='li'){
+      if(!list){h+='<div class="list" role="list">';list=true;}
+      const d=b.depth||0;h+=`<div class="hp li" role="listitem" style="--d:${d}" data-mark="${listMark(b,d)}" data-pid="${b.id}">${inlineHTML(b)}</div>`;return;
+    }
+    if(list){h+='</div>';list=false;}
+    h+=blockHTML(b,false).replace(/ id="h-[^"]*"/,'');
+  });
+  return h+(list?'</div>':'');
+}
 // a tap on the mini bar's page number shows a slider under it (Nhat, 2026-12-08: "let's build and ship slider box"): drag it
 // and the page follows; let go and it hides a moment later, the page kept. It runs the way the book reads (page 1 on the right in
 // manga order). A tap on the page or Escape hides it, and that tap doesn't also turn the page
@@ -2030,7 +2048,7 @@ function pgSlider(on){
   clearTimeout(pgSlT);if(on===undefined) on=w.hidden;
   w.hidden=!on;n.setAttribute('aria-expanded',String(on));
   if(!on) return;
-  const r=w.querySelector('input'),N=DOC.blocks.length,rtl=pgRtl();
+  const r=w.querySelector('input'),N=PGS.length,rtl=pgRtl();
   r.max=N;r.value=Math.min(PGI+1,N);w.style.direction=rtl?'rtl':'ltr';w.classList.toggle('rtl',rtl);pgSlFill(r);
   w.querySelector('.pm-ticks').innerHTML=pgTicks(r.clientWidth,N,rtl);
   r.focus({preventScroll:true});
@@ -2050,15 +2068,16 @@ function pgTicks(w,N,rtl){
 function pgFill(){ // the pages near the current one hold their picture
   $('#pager').querySelectorAll('.pgs[data-i]').forEach(s=>{
     const i=+s.dataset.i,near=Math.abs(i-PGI)<=2,im=s.querySelector(':scope > img');
-    if(near&&!im){const b=DOC.blocks[i],e=document.createElement('img');e.alt=b.alt||'Page '+(i+1);e.decoding='async';e.draggable=false;e.src=b.src;s.append(e);}
+    if(PGS[i].text) return;
+    if(near&&!im){const b=PGS[i].blocks[0],e=document.createElement('img');e.alt=b.alt||'Page '+(i+1);e.decoding='async';e.draggable=false;e.src=b.src;s.append(e);}
     else if(!near&&im) im.remove();
   });
   pgRibbons();pgHlMarks();
 }
 function pgRibbons(){
   if(!PGON||!DOC) return;
-  const on=new Set(bmList().map(b=>b.pid));
-  $('#pager').querySelectorAll('.pgs[data-pid]').forEach(s=>s.classList.toggle('bmk',on.has(s.dataset.pid)));
+  const on=new Set(bmList().map(b=>pgIdx(b.pid)));
+  $('#pager').querySelectorAll('.pgs[data-pid]').forEach(s=>s.classList.toggle('bmk',on.has(+s.dataset.i)));
 }
 // A page with a picture highlight wears a round mark at its top right, left of the bookmark ribbon: the highlighter on a disc
 // in the highlight's colour, a pencil badge when it has a note. Only a sign (pointer-events none in styles.css)
@@ -2079,12 +2098,12 @@ function pgHlMarks(){
 // open the picture toolbar for the page on screen: colours, Note or Edit note, Remove, the Bookmark toggle; the one a tap on a picture opens in Scroll
 let pgHlWas=false; // the toolbar was open for this page when the press began: the tap then closes it
 function pgBox(rect){
-  if(!PGON||!DOC||PGI>=DOC.blocks.length) return;
+  if(!PGON||!DOC||PGI>=PGS.length) return;
   const pid=pgPid(PGI);if(!picIndex[pid]) return;
   getSelection().removeAllRanges();showTool(rect,picHl(pid)||null,pid);
 }
-$('#bPgBm').addEventListener('mousedown',()=>{const pid=PGI<DOC.blocks.length?pgPid(PGI):null;pgHlWas=!tool.classList.contains('hidden')&&!!pid&&picPid===pid;});
-$('#bPgBm').onclick=()=>{if(pgHlWas){pgHlWas=false;return;}pgBox($('#bPgBm').getBoundingClientRect());};
+$('#bPgBm').addEventListener('mousedown',()=>{const pid=PGI<PGS.length?pgPid(PGI):null;pgHlWas=!tool.classList.contains('hidden')&&!!pid&&picPid===pid;});
+$('#bPgBm').onclick=()=>{if(pgHlWas){pgHlWas=false;return;}if(PGS[PGI]&&PGS[PGI].text){pgBmToggle();return;}pgBox($('#bPgBm').getBoundingClientRect());};
 // Swipe down from the top right corner of a page: its bookmark toggles (Nhat: "similar to kindle app"). The zone is #pgCorner
 // (30% of the width, 110 px tall, under the safe-area inset, where an iPhone's own swipe opens Control Center). touch-action
 // pan-x lets a sideways drag there still turn the page while a vertical one reaches these handlers. The ribbon follows the finger
@@ -2095,7 +2114,7 @@ function pgCornerSetup(){
     // not yet bookmarked: the ribbon fades in and settles into its place (the mini bar covers its top); bookmarked: it slides down and away
     rib.style.transform=`translateY(${had?k:k/BAR*10-10}px)`;rib.style.opacity=had?String(1-k/BAR*.7):String(.35+k/BAR*.65);};
   z.addEventListener('pointerdown',e=>{
-    if(!PGON||!DOC||PGI>=DOC.blocks.length||(e.pointerType==='mouse'&&e.button!==0)) return;
+    if(!PGON||!DOC||PGI>=PGS.length||(e.pointerType==='mouse'&&e.button!==0)) return;
     z.dataset.moved='';d={id:e.pointerId,x:e.clientX,y:e.clientY,go:false,moved:false};
   });
   z.addEventListener('pointermove',e=>{
@@ -2129,7 +2148,7 @@ function pgAlign(){ // put the strip on slide PGI (after building, and when the 
   const pg=$('#pager');pgW=pg.clientWidth;pg.scrollLeft=(pgRtl()?-1:1)*(PGI+pgOff)*pgW;
 }
 function pgSeen(user){ // the page shown counts: the place, the progress, the last page finishes
-  const N=DOC.blocks.length,p=Math.min(PGI,N-1);
+  const N=PGS.length,p=Math.min(PGI,N-1);
   ST.pg=p;
   const prog=N>1?p/(N-1):1;if(prog>(ST.maxP||0)+.004) ST.maxP=prog;
   if(p===N-1&&!ST.finished){ST.finished=true;ST.maxP=1;}
@@ -2151,8 +2170,9 @@ function pgSettle(){
     if(performance.now()-pgBuilt<PG_CARRY){pgAlign();return;} // carried there just after this chapter opened: back to its page
     pgSide(s.dataset.side);return;
   }
-  const i=s.hasAttribute('data-end')?DOC.blocks.length:+s.dataset.i;
+  const i=s.hasAttribute('data-end')?PGS.length:+s.dataset.i;
   if(i===PGI) return;
+  if(pendingSegs){getSelection().removeAllRanges();hideTool();} // words selected on the page left behind
   PGI=i;pgFill();pgSeen(true);pgBars(false);pgAhead();
 }
 // The next chapter of a series of manga chapters, read into this device's store while this one is read in page view, a few
@@ -2162,7 +2182,7 @@ let aheadId='';
 function pgAhead(){
   if(!DOC||!PAGES||!DB||!DB.prefetch) return;
   const sr=seriesOf(DOC.id),to=sr&&sr.next;if(!to||aheadId===to.id) return;
-  if(!aheadWanted({pageView:PGON,online:navigator.onLine!==false,saveData:!!(navigator.connection&&navigator.connection.saveData),n:DOC.blocks.length,at:PGI,next:META.find(x=>x.id===to.id)})) return;
+  if(!aheadWanted({pageView:PGON,online:navigator.onLine!==false,saveData:!!(navigator.connection&&navigator.connection.saveData),n:PGS.length,at:PGI,next:META.find(x=>x.id===to.id)})) return;
   aheadId=to.id;
   DB.prefetch(to.id).then(ok=>{if(!ok&&aheadId===to.id) aheadId='';}); // a failed read may be tried again from the next page
 }
@@ -2171,7 +2191,7 @@ async function pgSide(side){
   const sr=seriesOf(DOC.id),to=sr&&sr[side==='next'?'next':'prev'];if(!to) return;
   pgLeaving=true;keepPos();await saveState(true);openBook(to.id,{pg:side==='next'?0:'last',nav:'replace'}); // a chapter is the same reading: its entry replaces this one, so Back (the edge swipe included) leaves for where reading began, not through every chapter (Nhat, 2026-12-11)
 }
-function pgGo(i){ // to page i (the end page is DOC.blocks.length), as a swipe would
+function pgGo(i){ // to page i (the end page is PGS.length), as a swipe would
   const pg=$('#pager'),s=pgSlide(i);if(!s) return;
   pg.scrollLeft=(pgRtl()?-1:1)*(i+pgOff)*pg.clientWidth;pgSettle();
 }
@@ -2210,7 +2230,15 @@ for(const ev of ['touchend','touchcancel']) $('#pager').addEventListener(ev,e=>{
   const from=zmPinch;zmPinch=0;
   setTimeout(()=>{const s=visualViewport.scale;if(PGON&&s>1.02&&s<PG_SNAP&&s<from-.05) pgZoomOut();},120); // the scale once Safari's pinch has settled
 },{passive:true});
+// On a text page a tap that ends a selection or closes the toolbar only does that: it doesn't turn the page
+let pgBusy=false;
+$('#pager').addEventListener('pointerdown',e=>{pgBusy=!!e.target.closest('.pgs.txt')&&(!getSelection().isCollapsed||!tool.classList.contains('hidden'));},true);
 $('#pager').addEventListener('click',e=>{
+  if(PGON&&e.target.closest('.pgs.txt')){
+    if(pgBusy){pgBusy=false;return;}
+    if(!getSelection().isCollapsed) return;
+    const m=e.target.closest('mark.hl');if(m&&!e.target.closest('a')){showTool(m.getBoundingClientRect(),HL.find(h=>h.id===m.dataset.h));return;}
+  }
   if(PGON&&$('#pager').classList.contains('zoomed')){
     if(e.target.closest('a,button,#pgMini,#pmSlide')) return;
     const t=performance.now(),p=zmTap;
@@ -2241,7 +2269,7 @@ function pgKey(e){
 $('#bPgMode').onclick=()=>{
   if(!DOC||!PAGES) return;
   if(!PGON){const e=topBlock(),i=e?pgIdx(e.dataset.pid):-1;PGI=Math.max(0,i<0?ST.pg||0:i);} // from Scroll: the page at the top
-  else PGI=Math.min(PGI,DOC.blocks.length-1);
+  else PGI=Math.min(PGI,PGS.length-1);
   ST.pg=PGI;ls.set('pgmode',PGON?'scroll':'pages');
   const toScroll=PGON,id=DOC.id;
   holdPos=toScroll;buildReader();pgBars(true);
@@ -2284,10 +2312,10 @@ $('#col').addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.ta
 /* ================= highlighting ================= */
 const tool=$('#tool');let pendingSegs=null,editing=null,picPid=null; // picPid: the picture the toolbar is for
 const coarse=matchMedia('(pointer:coarse)').matches;
-function pointOffset(block,node,off){const r=document.createRange();r.setStart(block,0);try{r.setEnd(node,off);}catch(e){return 0;}const f=r.cloneContents();f.querySelectorAll('.fn').forEach(x=>x.remove());return f.textContent.length;}
+function pointOffset(block,node,off){const r=document.createRange();r.setStart(block,0);try{r.setEnd(node,off);}catch(e){return 0;}const f=r.cloneContents();f.querySelectorAll('.fn,rt').forEach(x=>x.remove());return f.textContent.length;}
 function rangeToSegs(range){
   const segs=[];
-  document.querySelectorAll('#col .hp').forEach(b=>{
+  document.querySelectorAll('#col .hp,#pager .hp').forEach(b=>{
     if(!range.intersectsNode(b)) return;const pid=b.dataset.pid;if(!blockIndex[pid]) return;const t=blockIndex[pid].text;
     let s=b.contains(range.startContainer)?pointOffset(b,range.startContainer,range.startOffset):0;
     let e=b.contains(range.endContainer)?pointOffset(b,range.endContainer,range.endOffset):t.length;
@@ -2298,7 +2326,7 @@ function rangeToSegs(range){
   return segs;
 }
 function segText(h){return h.segs.map(s=>blockIndex[s.pid]?blockIndex[s.pid].text.slice(s.s,s.e):'').join('\n\n');}
-function rerender(pids){pgHlMarks();new Set(pids).forEach(pid=>{if(picIndex[pid]){paintPic(pid);return;}const b=blockIndex[pid];if(!b||b.t==='code')return;document.querySelectorAll(`#col .hp[data-pid="${pid}"]`).forEach(el=>{el.innerHTML=inlineHTML(b);});});}
+function rerender(pids){pgHlMarks();new Set(pids).forEach(pid=>{if(picIndex[pid]){paintPic(pid);return;}const b=blockIndex[pid];if(!b||b.t==='code')return;document.querySelectorAll(`#col .hp[data-pid="${pid}"],#pager .hp[data-pid="${pid}"]`).forEach(el=>{el.innerHTML=inlineHTML(b);});});}
 // a picture's figure keeps its image (no reload, no flicker): only its classes change
 function paintPic(pid){const h=picHl(pid);document.querySelectorAll(`#col figure.fig[data-pid="${pid}"]`).forEach(f=>{f.className='fig'+picCls(h)+(f.classList.contains('sel')?' sel':'');if(h) f.dataset.h=h.id; else delete f.dataset.h;});}
 function commit(){ST.hl=HL;saveState();updateCount();pgHlMarks();if($('#drawer').classList.contains('open'))renderDrawer();}
@@ -2375,7 +2403,7 @@ let selT;
 function checkSel(){
   const sel=getSelection();
   if(!DOC||sel.isCollapsed||!sel.rangeCount){if(!editing&&!picPid)hideTool();return;}
-  const r=sel.getRangeAt(0);if(!$('#col').contains(r.commonAncestorContainer))return;
+  const r=sel.getRangeAt(0);if(!inText(r.commonAncestorContainer))return;
   const segs=rangeToSegs(r);if(!segs.length){hideTool();return;}
   pendingSegs=segs;showTool(r.getBoundingClientRect(),null);
 }
@@ -2522,7 +2550,7 @@ function renderDrawer(){
     card.querySelector('[data-a="bmdel"]').onclick=()=>bmRemove(id);
   });
 }
-function jumpTo(h){closeDrawers();const m=document.querySelector(`#col [data-h="${h.id}"]`);if(!m)return;m.scrollIntoView({block:'center'});document.querySelectorAll(`#col [data-h="${h.id}"]`).forEach(x=>{x.classList.remove('flash');void x.offsetWidth;x.classList.add('flash');});}
+function jumpTo(h){closeDrawers();const at=PGON&&!h.img?'#pager':'#col';if(at==='#pager') pgGo(pgIdx(h.segs[0].pid));const m=document.querySelector(`${at} [data-h="${h.id}"]`);if(!m)return;m.scrollIntoView({block:'center',inline:'nearest'});document.querySelectorAll(`${at} [data-h="${h.id}"]`).forEach(x=>{x.classList.remove('flash');void x.offsetWidth;x.classList.add('flash');});}
 $('#segFmt').onclick=e=>{const b=e.target.closest('button');if(!b)return;prefs.fmt=b.dataset.fmt;savePrefs();applyPrefs();};
 // Group: the drawer (book order | colour) and the Notebook (newest | colour) share one remembered choice
 function groupBy(e,render){const b=e.target.closest('[data-hg]');if(!b)return;prefs.hlGroup=b.dataset.hg;savePrefs();applyPrefs();render();}
@@ -2537,7 +2565,7 @@ $('#clearAll').onclick=async()=>{
 // A page of a pages book (p.page: its number among the pictures, as bmWords counts) has no caption: its name is "Page N" (the alt the reader gives it)
 const picWords=p=>p.caption||p.alt||(p.page?`Page ${p.page}`:'');
 const picLabel=p=>p.page?picWords(p):'Picture'+(picWords(p)?': '+picWords(p):'');
-const openPic=pid=>{const p=picIndex[pid];return p&&PAGES?{...p,page:Object.keys(picIndex).indexOf(pid)+1}:p;}; // the open book's picture, with its page number in a pages book
+const openPic=pid=>{const p=picIndex[pid];return p&&PAGES?{...p,page:pgIdx(pid)+1}:p;}; // the open book's picture, with its page number in a pages book
 const picCard=p=>`<span class="hpic"><img src="${esc(p.src)}" alt="${esc(p.alt||'')}" loading="lazy" referrerpolicy="no-referrer"><span>${picWords(p)?esc(picWords(p)):'<i>Picture</i>'}</span></span>`;
 // a page bookmark: the page's picture as a picture highlight shows it, with "Page N" as its caption
 const pagePic=(p,label)=>`<span class="hpic"><img src="${esc(p.src)}" alt="" loading="lazy" referrerpolicy="no-referrer"><span>${esc(label)}</span></span>`;
@@ -2572,6 +2600,14 @@ function copyAll(){
   copyText(exportText(),`Copied ${p.join(' and ')}`);
 }
 $('#copyAll').onclick=copyAll;
+// Copying a passage with furigana takes the text alone, without the readings
+document.addEventListener('copy',e=>{
+  const sel=getSelection();if(!sel.rangeCount||sel.isCollapsed||!e.clipboardData) return;
+  const f=sel.getRangeAt(0).cloneContents();if(!f.querySelector('rt')) return;
+  f.querySelectorAll('rt').forEach(x=>x.remove());
+  const d=document.createElement('div');d.style.cssText='position:fixed;left:-9999px;top:0;width:40rem';d.append(f);document.body.append(d);
+  e.clipboardData.setData('text/plain',d.innerText);d.remove();e.preventDefault();
+});
 
 /* ================= export ================= */
 let EX={scope:'book',pick:new Set(),fmt:prefs.exFmt||'md',notesOnly:false,byColor:!!prefs.exByColor,items:[],text:''};
@@ -2580,9 +2616,9 @@ const COLORHEX={sun:'#F4C21B',mint:'#2FBF8A',coral:'#F2668A',sky:'#4E8FF0',amber
 // highlight has no text and its picture block as pic.
 function entriesFor(doc,hl,bm=[]){
   const map={},sec={},ord={},pics={},pg={};let i=0,np=0;
-  doc.blocks.forEach(b=>{if(b.text!==undefined){map[b.id]=b.text;sec[b.id]=b.sec;ord[b.id]=i++;}else if(b.t==='img'){pics[b.id]=b;pg[b.id]=++np;sec[b.id]=b.sec;ord[b.id]=i++;}});
+  const pagesBook=isPages(doc),pageAt=new Map(pagesBook?pagesOf(doc).map((p,k)=>[p.pid,k+1]):[]); // a picture's page number counts the text pages too
+  doc.blocks.forEach(b=>{if(b.text!==undefined){map[b.id]=b.text;sec[b.id]=b.sec;ord[b.id]=i++;}else if(b.t==='img'){pics[b.id]=b;pg[b.id]=pageAt.get(b.id)||++np;sec[b.id]=b.sec;ord[b.id]=i++;}});
   (doc.notes||[]).forEach(n=>{map[n.id]=n.text;sec[n.id]=-1;ord[n.id]=i++;});
-  const pagesBook=isPages(doc);
   const secOfPid=pid=>{const si=sec[pid];return si===-1?'Notes':(doc.sections[si]&&doc.sections.length>1?`${si+1}. ${doc.sections[si].title}`:'');};
   const hs=[...hl].filter(h=>h.segs&&h.segs.length&&(h.img?!!pics[h.segs[0].pid]:map[h.segs[0].pid]!==undefined))
     .map(h=>({o:ord[h.segs[0].pid],s:h.segs[0].s,e:{id:h.id,at:h.at,text:h.img?[]:h.segs.map(s=>(map[s.pid]||'').slice(s.s,s.e)).filter(Boolean),...(h.img?{pic:pagesBook&&pg[h.segs[0].pid]?{...pics[h.segs[0].pid],page:pg[h.segs[0].pid]}:pics[h.segs[0].pid]}:{}),note:h.note||'',color:h.color,section:secOfPid(h.segs[0].pid)}}));
@@ -2805,7 +2841,7 @@ function runFind(){
 }
 // text offset → DOM point, skipping footnote markers (the reverse of pointOffset)
 function textPoint(el,off,end){
-  const w=document.createTreeWalker(el,NodeFilter.SHOW_ELEMENT|NodeFilter.SHOW_TEXT,{acceptNode:n=>n.nodeType===3?NodeFilter.FILTER_ACCEPT:n.classList.contains('fn')?NodeFilter.FILTER_REJECT:NodeFilter.FILTER_SKIP});
+  const w=document.createTreeWalker(el,NodeFilter.SHOW_ELEMENT|NodeFilter.SHOW_TEXT,{acceptNode:n=>n.nodeType===3?NodeFilter.FILTER_ACCEPT:n.classList.contains('fn')||n.nodeName==='RT'?NodeFilter.FILTER_REJECT:NodeFilter.FILTER_SKIP});
   let n,last=null;while((n=w.nextNode())){if(off<n.length||(end&&off===n.length)) return [n,off];off-=n.length;last=n;}
   return last?[last,last.length]:[el,0];
 }
@@ -3527,8 +3563,9 @@ const WCH=/[\p{L}\p{M}\p{N}]/u;
 async function saveWordFromSel(segs){
   const seg=segs.length===1?segs[0]:null,b=seg&&blockIndex[seg.pid],t=b?b.text:'',isW=i=>i>=0&&i<t.length&&WCH.test(t[i]);
   let ws=seg?seg.s:0,we=seg?seg.e:0;
-  while(isW(ws-1)&&isW(ws))ws--;
-  while(isW(we)&&isW(we-1))we++;
+  const join=i=>isW(i)&&!isJapanese(t[i]); // Japanese has no spaces: what was selected is the word
+  while(join(ws-1)&&join(ws))ws--;
+  while(join(we)&&join(we-1))we++;
   while(ws<we&&!isW(ws))ws++;
   while(we>ws&&!isW(we-1))we--;
   const raw=normTerm(t.slice(ws,we));
@@ -3791,12 +3828,13 @@ addEventListener('touchmove',e=>{const t=e.touches[0],f=padTouch&&sheetField();
 addEventListener('touchend',()=>{padTouch=null;},{capture:true,passive:true});addEventListener('touchcancel',()=>{padTouch=null;},{capture:true,passive:true});
 addEventListener('click',()=>{if(tapped) saveCards();}); // on window, after the click's own handlers (opening a card saves too)
 // Tapping a saved word in the text opens its card. Capture: a word inside a highlight opens its card, not the toolbar.
-$('#col').addEventListener('click',e=>{
+const wdTap=e=>{
   const u=e.target.closest('.wd');if(!u||!DOC||!getSelection().isCollapsed||e.target.closest('a')) return;
   e.stopPropagation();hideTool();
   const p=u.closest('[data-pid]');
   openWordCard(u.dataset.w,{bookId:DOC.id,pid:p&&p.dataset.pid,ws:+u.dataset.ws},u.getBoundingClientRect());
-},true);
+};
+$('#col').addEventListener('click',wdTap,true);$('#pager').addEventListener('click',wdTap,true);
 
 // The Notebook's Words tab: every word and fact card, newest first, with search, a book filter and Study. Chips pick
 // All, Words, Facts or To sort (coral highlights waiting to become words or fact cards, see below).
@@ -3937,7 +3975,8 @@ async function openAtWord(bookId,pid,ws,id){
   if(!META.some(m=>m.id===bookId)){toast('That book isn’t on your shelf any more');return;}
   await openBook(bookId);if(!DOC||DOC.id!==bookId) return;
   requestAnimationFrame(()=>{ // after openBook's own scroll to the reading position
-    const p=[...document.querySelectorAll(`#col .hp[data-pid="${CSS.escape(pid)}"]`)].find(x=>!x.closest('.fn-card'));if(!p) return;
+    if(PGON) pgGo(pgIdx(pid));
+    const at=PGON?'#pager':'#col',p=[...document.querySelectorAll(`${at} .hp[data-pid="${CSS.escape(pid)}"]`)].find(x=>!x.closest('.fn-card'));if(!p) return;
     const us=[...p.querySelectorAll(`.wd[data-w="${CSS.escape(id)}"][data-ws="${ws}"]`)];
     (us[0]||p).scrollIntoView({block:'center'});
     us.forEach(u=>{u.classList.remove('flash');void u.offsetWidth;u.classList.add('flash');});
@@ -3947,7 +3986,7 @@ async function openAtWord(bookId,pid,ws,id){
 async function openAtHl(bookId,hlId,pid){
   if(!META.some(m=>m.id===bookId)){toast('That book isn’t on your shelf any more');return;}
   await openBook(bookId,{hl:hlId});if(!DOC||DOC.id!==bookId||HL.some(h=>h.id===hlId)) return;
-  requestAnimationFrame(()=>{const p=document.querySelector(`#col .hp[data-pid="${CSS.escape(pid)}"]`);if(p) p.scrollIntoView({block:'center'});});
+  requestAnimationFrame(()=>{if(PGON) pgGo(pgIdx(pid));const p=document.querySelector(`${PGON?'#pager':'#col'} .hp[data-pid="${CSS.escape(pid)}"]`);if(p) p.scrollIntoView({block:'center',inline:'nearest'});});
 }
 $('#wdQ').oninput=()=>{wdChips();listWords();};
 $('#wdBook').onchange=()=>{WD.want='';wdChips();listWords();nbSync();};
