@@ -472,7 +472,7 @@ body.pgon #reader,body.pgon #rail,body.pgon #bar #hbar,body.pgon #bFind,body.pgo
 #pager .pgcard{box-sizing:border-box;height:100%;max-width:40rem;margin:0 auto;overflow-y:auto;overflow-x:hidden;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch;padding:1.1rem 1.1rem .2rem;border:1px solid var(--rule);border-radius:14px;overflow-wrap:anywhere;cursor:auto;user-select:text;-webkit-user-select:text;-webkit-touch-callout:default}
 #pager .pgcard>:first-child{margin-top:0}
 /* the lesson's own parts (app.js lessonHTML): a bar that stays, boxes, covers, the way to the next lesson */
-#pager .pgcard>.lhead{position:sticky;top:-1px;z-index:1;display:flex;align-items:center;gap:.4rem;margin:-1.1rem -1.1rem .8rem;padding:.3rem .6rem .3rem 1.1rem;background:var(--paper);border-bottom:1px solid var(--rule);font:500 .85rem var(--ui);user-select:none;-webkit-user-select:none}
+#pager .pgcard>.lhead:first-child{position:sticky;top:-1.1rem;z-index:1;display:flex;align-items:center;gap:.4rem;margin:-1.1rem -1.1rem .8rem;padding:.3rem .6rem .3rem 1.1rem;background:var(--paper);border-bottom:1px solid var(--rule);font:500 .85rem var(--ui);user-select:none;-webkit-user-select:none}
 .lhead b{margin-right:auto;font-weight:650;white-space:nowrap}
 .lhead b span{font-weight:400;color:var(--muted)}
 .lhead button,.lnav button{min-height:44px;padding:.3rem .8rem;border:1px solid var(--rule);border-radius:999px;background:var(--sheet);color:var(--ink);font:500 .85rem var(--ui)}
@@ -490,7 +490,7 @@ body.pgon #reader,body.pgon #rail,body.pgon #bar #hbar,body.pgon #bFind,body.pgo
 .pgcard .lxe{margin-top:.6rem;padding-top:.5rem;border-top:1px solid var(--rule)}
 .pgcard .lc{position:relative;margin-top:.25rem}
 .lcov{display:none}
-#pager.noro .les-ro{display:none}
+#pager.noro .les-ro,#pager.quiz .les-words:has(+.lc.mean:not(.open)){display:none} /* the word-by-word line would give the meaning away */
 #pager.quiz .lc.mean:not(.open),#pager .lc.a:not(.open){min-height:44px}
 #pager.quiz .lc.mean:not(.open)>.hp,#pager .lc.a:not(.open)>.hp{visibility:hidden}
 #pager.quiz .lc.mean:not(.open)>.lcov,#pager .lc.a:not(.open)>.lcov{display:block;position:absolute;inset:0;width:100%;border:1px dashed var(--wave);border-radius:10px;background:color-mix(in srgb,var(--wave) 18%,transparent);color:var(--ink);font:500 .85rem var(--ui)}
