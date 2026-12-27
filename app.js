@@ -3046,7 +3046,7 @@ function readable(html,url){
   const a=importArticle(doc); // parse.js: the clean-up steps, Readability, the subtitle, gaps filled
   if(!a) throw new Error('no article');
   const by=(a.byline||'').replace(/^\s*by\s+/i,'').trim(),title=(a.title||'').trim();
-  return {blocks:a.blocks,title,hint:title,author:by.length<80?by:'',written:published(a.publishedTime)||pageDate(new DOMParser().parseFromString(html,'text/html'),url),source:url,page:a.page};
+  return {blocks:a.blocks,title,hint:title,author:by.length<80?by:'',written:published(a.publishedTime)||pageDate(unstream(new DOMParser().parseFromString(html,'text/html')),url),source:url,page:a.page};
 }
 const LINK_ERR={'pdf.js missing':"The PDF reader didn't load. Try again, or paste the text instead.",'no text':"Couldn't read any text from that PDF.",
   'readability missing':"The article reader didn't load. Try again.",'no article':"Couldn't find an article on that page. Copy the text and paste it instead."};

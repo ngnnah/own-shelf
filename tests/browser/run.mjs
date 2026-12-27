@@ -262,6 +262,7 @@ const covers=[
   ['tests/fixtures/chunked-newsletter-links.html',sel('linkimport')],
   ['tests/fixtures/intro-row-beside-list.html',sel('linkimport')],
   ['tests/fixtures/split-article.html',sel('linkimport')],
+  ['tests/fixtures/streamed-comments-first.html',sel('linkimport')],
   ['tests/fixtures/callout-boxes.html',sel('linkimport')],
 ];
 const isTest=p=>/^tests\/browser\/[^/]+\.mjs$/.test(p);
