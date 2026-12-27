@@ -256,7 +256,10 @@ await t.run(async()=>{
   ok('a tap outside with nothing typed just closes',await until(()=>document.querySelector('#shelfM').classList.contains('hidden'))&&(await names())==='Travel|Adventure|History|Finance|Fantasy|Philosophy');
   await page.click('#shTools [data-shelf-new]');await page.waitForSelector('#shelfM:not(.hidden)');
   await page.type('#shName','Poetry');await outside();await until(()=>document.querySelector('#shelfM').classList.contains('hidden'));
-  ok('a tap outside with a name typed adds the shelf, at the end, empty with its hint',(await names())==='Travel|Adventure|History|Finance|Fantasy|Philosophy|Poetry'&&(await rows()).find(r=>r.name==='Poetry').hint);
+  ok('a tap outside with a name typed adds the shelf, on top, empty with its hint',(await names())==='Poetry|Travel|Adventure|History|Finance|Fantasy|Philosophy'&&(await rows()).find(r=>r.name==='Poetry').hint);
+  const toEnd=async name=>{const id=(await rows()).find(r=>r.name===name).id;await page.click(`#shelfBody [data-shelf-edit="${id}"]`);await page.waitForSelector('#shelfM:not(.hidden)');
+    await page.evaluate(()=>{const b=document.querySelector('#shDown');while(!b.disabled) b.click();});await page.keyboard.press('Escape');await until(()=>document.querySelector('#shelfM').classList.contains('hidden'));};
+  await toEnd('Poetry'); // the steps below want it last
   await page.click('#shTools [data-shelf-new]');await page.waitForSelector('#shelfM:not(.hidden)');
   await page.type('#shName','history');await page.click('#shSave');
   ok('a name already taken is refused',await vis('#shErr')&&(await text('#shErr')).includes('already')&&await vis('#shelfM'));
@@ -394,7 +397,8 @@ await t.run(async()=>{
   await page.click('#shTools [data-shelf-new]');await page.waitForSelector('#shelfM:not(.hidden)');await page.type('#shName','Maps');await page.click('#shSave');
   await until(()=>document.querySelector('#shelfM').classList.contains('hidden'));
   const maps=(await rows()).find(r=>r.name==='Maps');
-  ok('a new shelf starts expanded among collapsed ones (one write: the shelf list)',maps&&maps.hint&&(await folds()).endsWith('+Maps')&&(await puts())['settings:app']===1&&(await text('#foldAll'))==='Collapse all');
+  ok('a new shelf starts expanded among collapsed ones (one write: the shelf list)',maps&&maps.hint&&(await folds()).startsWith('+Maps ')&&(await puts())['settings:app']===1&&(await text('#foldAll'))==='Collapse all');
+  await toEnd('Maps'); // the steps below want it last
   await page.click('#foldAll');
   await page.click('#foldAll');
   ok('Collapse all, then Expand all, opens every shelf',(await folds())==='+Travel +Adventure +Finance +Fantasy +Poetry +Philosophy +Maps'&&!(await prefs()).shut.length&&(await text('#foldAll'))==='Collapse all');
@@ -460,6 +464,13 @@ await t.run(async()=>{
   ok('touch: holding a shelf\'s name lifts it, and a line shows where it will land',ts.lifted&&ts.mark!=null);
   ok('touch: the page doesn\'t scroll while dragging a shelf',ts.tm.n>0&&ts.tm.prevented===ts.tm.n);
   ok('touch: lifting the finger reorders the shelves, Unsorted still first, one write',(await names())==='Unsorted|Poetry|Travel|Adventure|Finance|Fantasy|Philosophy|Maps'&&(await puts())['settings:app']===1);
+  // the grip: no hold needed; there and back
+  const gripTo=async(from,to,frac)=>{const c=async(sel,f)=>page.$eval(sel,(e,f)=>{const r=e.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height*f};},f);
+    await page.evaluate(()=>scrollTo(0,0));const a=await c(rowSel(from)+' .sl-grip',.5),b=await c(rowSel(to),frac);
+    await page.touchscreen.touchStart(a.x,a.y);const up=!!(await page.$('.shelf-label.drag-ghost'));
+    for(let i=1;i<=6;i++) await page.touchscreen.touchMove(a.x,a.y+(b.y-a.y)*i/6);await page.touchscreen.touchEnd();return up;};
+  const before=await names(),up1=await gripTo('travel','adventure',.8),mid=await names(),up2=await gripTo('travel','adventure',.2);
+  ok('touch: the grip lifts its shelf at once and moves it, there and back',up1&&up2&&mid.includes('|Adventure|Travel|')&&(await names())===before&&!(await vis('#shelfM'))||console.log('  got',up1,up2,before,mid,await names()));
   {
     const a=await spot(nameSel('finance'));await page.evaluate(()=>{window.__tm={n:0,prevented:0};});
     await page.touchscreen.touchStart(a.x,a.y);

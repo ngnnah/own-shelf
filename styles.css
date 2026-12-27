@@ -132,6 +132,14 @@ label.fl,div.fl{display:grid;gap:.3rem;font:600 .82rem var(--ui);color:var(--mut
 .book.drag-ghost,.shelf-label.drag-ghost{position:fixed;left:0;top:0;z-index:150;pointer-events:none;filter:drop-shadow(0 16px 18px rgba(40,22,8,.45))}
 .shelf-label.drag-ghost{margin:0;padding:.35rem .9rem;max-width:calc(100vw - 2rem);background:var(--sheet);border-radius:12px;filter:drop-shadow(0 10px 14px rgba(40,22,8,.35))}
 .shelf-mark{position:fixed;z-index:140;height:4px;border-radius:2px;background:var(--sea);pointer-events:none;box-shadow:0 0 0 3px color-mix(in srgb,var(--sea) 22%,transparent)}
+/* a shelf's grip: six dots at the end of its name's line, dragged at once, without the hold the name needs */
+.sl-grip{flex:none;align-self:center;margin:-.8rem -.4rem -.8rem auto;width:44px;height:44px;display:grid;place-items:center;cursor:grab;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.sl-ct+.sl-grip{margin-left:0}
+.sl-grip i{width:12px;height:20px;background:radial-gradient(circle,var(--muted) 1.8px,transparent 2.2px) 0 0/6px 6.66px}
+body.picking .sl-grip{display:none}
+.g-tile{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+.g-cell.lifted{opacity:.3}
+.g-tile.drag-ghost{position:fixed;left:0;top:0;margin:0;z-index:150;pointer-events:none;filter:drop-shadow(0 10px 14px rgba(40,22,8,.35))}
 body.dragging,body.dragging *{cursor:grabbing!important;-webkit-user-select:none;user-select:none}
 .books{display:flex;gap:1.1rem;align-items:flex-end;overflow-x:auto;padding:1rem .4rem 0;scroll-snap-type:x proximity;scrollbar-width:thin}
 .plank{height:15px;background:linear-gradient(rgba(255,255,255,.04),rgba(0,0,0,.22)) var(--plank);border-radius:3px 3px 8px 8px;box-shadow:0 10px 18px -8px rgba(40,22,8,.5);position:relative}
@@ -793,7 +801,6 @@ body:has(#noteBox:not(.hidden),#wordBox:not(.hidden),#entryBox:not(.hidden)) #to
 .link-row .f{flex:1;min-width:0}
 .or .chip{flex:none;font-family:var(--ui)}
 /* the shelf's Paste, beside Add: an icon on the narrowest phones */
-@media (max-width:360px){#addPaste .lbl{display:none}#addPaste{padding-inline:.8rem;align-self:stretch}}
 .acct{font:600 1.15rem var(--display);margin:0;overflow-wrap:anywhere}
 .set-row{display:flex;gap:.6rem;flex-wrap:wrap}
 .set-gap{margin-top:1.1rem}
@@ -2031,12 +2038,38 @@ html.an-lock,html.an-lock body{overflow:hidden}
 .an-li .an-name{margin:0 0 .15rem}
 .an-li .an-meta{flex-wrap:wrap;white-space:normal;gap:.15rem .4rem;font-size:.76rem}
 .an-li:hover{background:var(--paper)}
-/* the shelf header keeps Notebook with the Anime button on its first row at 390 px, Add to shelf and Paste on the second */
-@media (max-width:430px){
-  #shelf .sh-top{gap:.5rem}
-  #shelf .sh-top .brand{font-size:1.25rem}
-  #shelf .sh-grp{gap:.4rem}
-  #shelf .sh-grp .btn:not(.icon){padding-inline:.65rem}
+/* the shelf's top bar is one line at every width (Nhat: "change the navbar to fit all in one lines"). Under 1240 px the buttons
+   are icons (Add to shelf keeps its words down to 700 px). Under 700 px the search is an icon too: tapped, or holding a
+   search, it takes the whole line until it's cleared or left empty */
+#shelf .sh-top{flex-wrap:nowrap;gap:.5rem}
+#shelf .sh-top>*{flex:none}
+#shelf .sh-top .search{flex:0 1 260px;min-width:0}
+#shelf .sh-top .lbl{white-space:nowrap}
+#shelf #setBtn{min-width:44px;min-height:44px;justify-content:center;order:9}
+@media (max-width:1240px){
+  #shelf .sh-top .btn:not(#addBtn){width:44px;padding:0;justify-content:center}
+  #shelf .sh-top .btn:not(#addBtn) .lbl{display:none}
+}
+@media (max-width:700px){
+  #shelf .sh-top{gap:clamp(2px,calc((100vw - 340px)/7),.5rem);min-height:44px}
+  #shelf .sh-grp{gap:inherit}
+  #shelf .sh-top .brand .lbl,#shelf #addBtn .lbl{display:none}
+  #shelf .sh-top .brand{min-width:36px;min-height:44px}
+  #shelf .sh-top .brand img{margin:0;width:36px;height:36px}
+  #shelf #addBtn{width:44px;padding:0;justify-content:center}
+  #shelf .sh-top .btn svg{flex:none}
+  #shelf .sh-top .search{order:0;flex:0 0 44px;height:44px}
+  #shelf .sh-top .search input{height:44px;padding:0;color:transparent;cursor:pointer}
+  #shelf .sh-top .search input::placeholder{color:transparent}
+  #shelf .sh-top .search:is(:focus-within,:has(input:not(:placeholder-shown))){flex:1 1 100%}
+  #shelf .sh-top .search:is(:focus-within,:has(input:not(:placeholder-shown))) input{padding:0 2.8rem 0 2.4rem;color:var(--ink);cursor:text}
+  #shelf .sh-top .search:is(:focus-within,:has(input:not(:placeholder-shown))) input::placeholder{color:var(--muted)}
+  #shelf .sh-top:has(.search:is(:focus-within,:has(input:not(:placeholder-shown))))>:not(.search){display:none}
+}
+@media (max-width:360px){ /* 40 px wide, still 44 tall: seven in 288 px */
+  #shelf .sh-top .btn:not(.x),#shelf .sh-top #setBtn{width:40px;min-width:0;padding:0}
+  #shelf .sh-top .search{flex-basis:40px}
+  #shelf .sh-top .brand{min-width:32px}#shelf .sh-top .brand img{width:32px;height:32px}
 }
 /* a show's own page (?view=anime&show=<id>): full screen on a phone, a centred column from 700 px */
 .an-sheet.an-page{top:0;bottom:0;left:0;right:0;max-width:none;max-height:none;border:0;border-radius:0;margin:0;box-shadow:none;z-index:40;background:var(--paper);overflow:hidden}
