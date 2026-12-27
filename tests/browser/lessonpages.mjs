@@ -19,6 +19,9 @@ const filler=Array.from({length:14},(_,i)=>({t:'p',text:`Made-up practice line $
 const lesson=[{t:'h',level:3,text:'Bubble 1'},{t:'p',text:'{今日|きょう}はいい{天気|てんき}ですね。{元気|げんき}ですか。'},{t:'p',text:'kyō wa ii tenki desu ne. Nice weather today, is it not?'},{t:'li',list:'ul',text:'{天気|てんき} (tenki): weather'},{t:'hr'},...filler];
 const books=[
   book('les','Robot Lessons · 1. Weather',[pics[0],pics[1],...lesson,pics[2],pics[3],{t:'p',text:'Second lesson: {猫|ねこ} means cat. A brace like {a|b} stays.'}],{layout:'pages'}),
+  book('cards','Robot Cards',[pics[0],{t:'h',level:3,text:'On this page'},{t:'p',les:'jp',text:'えらいぞ'},{t:'p',les:'ro',text:'erai zo'},{t:'p',les:'mean',text:'Good for you!'},
+    {t:'h',level:3,text:'Grammar'},{t:'p',les:'jp',text:'verb + に'},{t:'p',les:'mean',text:'A made-up point.'},{t:'p',les:'exjp',text:'{水|みず}を{飲|の}む'},{t:'p',les:'ro',text:'mizu o nomu'},{t:'p',les:'mean',text:'to drink water'},
+    {t:'h',level:3,text:'N5: made up'},{t:'p',les:'rule',text:'A rule.'},{t:'p',les:'q',text:'A question?'},{t:'p',les:'a',text:'An answer.'},pics[1],{t:'p',les:'jp',text:'ねこ'},{t:'p',les:'mean',text:'cat'},pics[2]],{layout:'pages'}),
   book('pic','Plain Pictures',[pics[4],pics[0]]),
   book('txt','A Text Book',[{t:'p',text:'{東京|とうきょう} is a big city. '+'Plain words fill the paragraph. '.repeat(8)},pics[0]],{words:50})];
 writeFileSync(join(t.tmp,'lessons.json'),JSON.stringify({app:'upwind',version:1,exported:new Date().toISOString(),books}));
@@ -103,6 +106,28 @@ await t.run(async()=>{
   await page.evaluate(()=>document.querySelector('#bPgMode').click());await until(()=>document.body.classList.contains('pgon'));
   ok('back in page view, on the lesson page',await at('3 / 6'));
   await page.evaluate(()=>document.querySelector('#bHome').click());await page.waitForSelector('#shelf:not(.hidden)');
+
+  // ---- a lesson made of parts: boxes, listen, Romaji, Quiz, the next lesson
+  await page.evaluate(()=>{window.__said=[];SpeechSynthesis.prototype.speak=u=>window.__said.push([u.text,u.lang]);SpeechSynthesis.prototype.getVoices=()=>[];});
+  await openBook('Robot Cards');await page.click('#pager .pgs[data-i="0"]',{offset:{x:30,y:400}});await at('2 / 5');await sleep(500);
+  const C1='#pager .pgs[data-i="1"] .pgcard',vis=s=>page.$eval(s,e=>getComputedStyle(e).visibility==='visible'&&e.getClientRects().length>0),press=async s=>{await page.$eval(s,e=>e.scrollIntoView({block:'center'}));await sleep(150);await page.click(s);};
+  ok('the bar says which lesson, the items are boxes',(await page.$eval(C1+' .lhead b',b=>b.textContent))==='Lesson 1 of 2'&&await page.$$eval(C1+' .lx',l=>l.length===4));
+  ok('a listen button for Japanese only, not a pattern in English',await page.$$eval(C1+' .lsay',l=>l.length===2));
+  await press(C1+' .lxe .lsay');
+  ok('Listen says the line without its readings, in Japanese, and the page stays',await page.evaluate(()=>JSON.stringify(window.__said)==='[["水を飲む","ja-JP"]]')&&(await counter())==='2 / 5');
+  ok('the answer is covered, the meanings are not',!(await vis(C1+' .les-a'))&&await vis(C1+' .les-mean'));
+  await press(C1+' .lc.a .lcov');ok('a tap shows the answer, and the page stays',await vis(C1+' .les-a')&&(await counter())==='2 / 5');
+  await press(C1+' [data-les="romaji"]');ok('Romaji off hides the romaji',!(await vis(C1+' .les-ro')));
+  await press(C1+' [data-les="quiz"]');ok('Quiz covers the meanings',!(await vis(C1+' .les-mean')));
+  await press(C1+' .lc.mean .lcov');ok('one tap shows one meaning',await vis(C1+' .les-mean')&&await page.$$eval(C1+' .lc.mean.open',l=>l.length===1));
+  ok('buttons are 44 px or more, nothing sideways',await page.$$eval(C1+' button',l=>l.filter(b=>b.getClientRects().length).every(b=>b.getBoundingClientRect().height>=43.5))&&await page.$eval(C1,c=>c.scrollWidth<=c.clientWidth+1));
+  await press(C1+' [data-lgo]');ok('Next lesson goes to the next lesson',await at('4 / 5'));
+  ok('Romaji and Quiz hold on every lesson',!(await vis('#pager .pgs[data-i="3"] .les-mean')));
+  await page.click('#pager .pgs[data-i="3"] [data-lgo]');await at('2 / 5');
+  ok('a meaning shown is covered again when the page is left',!(await vis(C1+' .les-mean')));
+  await press(C1+' [data-les="quiz"]');await press(C1+' [data-les="romaji"]');ok('both switch back',await vis(C1+' .les-mean')&&await vis(C1+' .les-ro'));
+  await t.shot('parts-390');
+  await toShelf();
 
   // ---- the other two kinds of book are unchanged
   await openBook('Plain Pictures');

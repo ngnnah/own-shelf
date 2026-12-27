@@ -1544,6 +1544,9 @@ const ZOOM='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-wi
 const picHl=pid=>HL.find(h=>h.img&&h.segs[0].pid===pid);
 const picCls=h=>h?` pic c-${h.color}${h.note?' noted':''}`:'';
 let PAGES=false,holdPos=false,PGON=false,PGS=[]; // PAGES: the open book reads as pages (isPages in parse.js); PGON: the pager shows it (Pages mode, below); PGS: its pages (pagesOf)
+// What a lesson's paragraph is (block.les, set by whoever makes the restore file): jp starts an item and exjp an example, each
+// followed by its ro (romaji), words (word by word) and mean (the meaning); rule is an N5 lesson's rule; q and a are its question and answer
+const LES=new Set(['jp','ro','mean','exjp','words','rule','q','a']);
 function blockHTML(b,first,plain){
   const pid=`data-pid="${b.id}"`;
   // a page: no caption, no button, not focusable (a tap does nothing); the picture is already in memory, so not lazy
@@ -1557,7 +1560,8 @@ function blockHTML(b,first,plain){
     const h=!plain&&picHl(b.id),cap=b.caption?`<figcaption>${esc(b.caption)}</figcaption>`:'';
     return `<figure class="fig${picCls(h)}" ${pid}${h?` data-h="${h.id}"`:''}${plain?'':' tabindex="0"'}><img src="${esc(b.src)}" alt="${esc(b.alt||'')}" loading="lazy" referrerpolicy="no-referrer">${cap}${plain?'':`<button class="zoom" tabindex="-1" aria-label="View larger" title="View larger">${ZOOM}</button>`}</figure>`;
   }
-  return `<p class="hp${first&&b.text.length>140&&/^[A-Za-z"“]/.test(b.text)?' first':''}" ${pid}>${inlineHTML(b,plain)}</p>`;
+  const les=LES.has(b.les)?` les-${b.les}`:'';
+  return `<p class="hp${first&&b.text.length>140&&/^[A-Za-z"“]/.test(b.text)?' first':''}${les}"${les&&/jp$/.test(b.les)?' lang="ja"':''} ${pid}>${inlineHTML(b,plain)}</p>`;
 }
 function listMark(b,depth){return b.list==='ol'?(b.num||1)+'.':(depth%2?'◦':'•');}
 /* Series: books on one shelf that read in order, such as a novel split into chapters. A title with a chapter number
@@ -2000,10 +2004,11 @@ function pgSync(){ // after buildReader: the pager follows PGON
   $('#bPgDir').innerHTML=rtl?ICO_RTL:ICO_LTR;
   const dt=rtl?'Reading right to left (manga). Tap to read left to right':'Reading left to right (comics). Tap to read right to left';$('#bPgDir').title=dt;$('#bPgDir').setAttribute('aria-label',dt);
   pg.innerHTML=(pgOff?`<div class="pgs side" data-side="prev"><span>‹ ${esc(seqTitle(sr.pre,sr.prev.title))}</span></div>`:'')
-    +PGS.map((p,i)=>p.text?`<div class="pgs txt" data-i="${i}" data-pid="${p.pid}"><div class="pgcard">${runHTML(p.blocks)}</div></div>`:`<div class="pgs" data-i="${i}" data-pid="${p.pid}"></div>`).join('')
+    +PGS.map((p,i)=>p.text?`<div class="pgs txt" data-i="${i}" data-pid="${p.pid}"><div class="pgcard">${lessonHTML(p.blocks,i)}</div></div>`:`<div class="pgs" data-i="${i}" data-pid="${p.pid}"></div>`).join('')
     +(sr&&sr.next?'':`<div class="pgs endp" data-end><h2>The end.</h2><p class="et">${esc(DOC.title)}</p>${sq.top}${sq.end}<p><button class="btn ghost" id="pgShelf">Back to shelf</button></p></div>`)
     +(sr&&sr.next?`<div class="pgs side" data-side="next"><span>${esc(seqTitle(sr.pre,sr.next.title))} ›</span></div>`:'');
   if($('#pgShelf')) $('#pgShelf').onclick=goShelf;
+  lesSync();
   // the mini bar. A fixed element doesn't hand its scroll to the strip, so a swipe that starts on it is read here and turns the page
   pg.insertAdjacentHTML('beforeend',`<div id="pgMini" role="toolbar" aria-label="Reading controls"><button type="button" id="pmShelf" title="Back to your shelf" aria-label="Back to your shelf">${ICO_SHELF}</button><span id="pmNum" role="button" tabindex="0" title="Go to a page" aria-controls="pmSlide" aria-expanded="false"></span><button type="button" id="pmPen" title="Highlight this page" aria-label="Highlight this page">${ICO_PEN}</button><button type="button" id="pmMode" aria-label="Scroll view: all pages in a column" title="Scroll view: all pages in a column">${ICO_SCROLL}</button></div>`);
   pg.insertAdjacentHTML('beforeend',`<div id="pgCorner" aria-hidden="true"><i class="pgrib"></i></div>`);pgCornerSetup();
@@ -2039,6 +2044,50 @@ function runHTML(blocks){
   });
   return h+(list?'</div>':'');
 }
+// A lesson page (v80; Nhat: "improve layout, add mobile-first UI elements to help with learning"): a bar that stays at the top
+// (which lesson, Romaji, Quiz), each item a box with its Japanese large and a listen button, and the lessons before and after at
+// the end, on the side the book reads toward. Quiz covers every meaning until it's tapped; an N5 lesson's answer is always covered
+const ICO_SAY='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/></svg>';
+const sayable=t=>/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(t)&&!/[A-Za-z]/.test(t); // "verb stem + に来る" isn't
+function lessonHTML(blocks,i){
+  const all=PGS.map((p,k)=>p.text?k:-1).filter(k=>k>=0),n=all.indexOf(i),has=r=>blocks.some(b=>b.les===r);
+  let h='',item=false,ex=false,plain=[];
+  const flush=()=>{if(plain.length) h+=runHTML(plain);plain=[];},endEx=()=>{if(ex) h+='</div>';ex=false;},end=()=>{flush();endEx();if(item) h+='</div>';item=false;};
+  for(const b of blocks){
+    if(!LES.has(b.les)){if(item) end();plain.push(b);continue;}
+    flush();
+    if(b.les==='jp'||b.les==='rule'||b.les==='q'){end();h+=`<div class="lx${b.les==='q'?' ask':''}">`;item=true;}
+    if(b.les==='exjp'){endEx();h+='<div class="lxe">';ex=true;}
+    const t=blockHTML(b,false);
+    if(/jp$/.test(b.les)) h+=`<div class="ljp">${t}${'speechSynthesis' in window&&sayable(b.text)?`<button type="button" class="lsay" data-say="${b.id}" aria-label="Listen">${ICO_SAY}</button>`:''}</div>`;
+    else if(b.les==='mean'||b.les==='a') h+=`<div class="lc ${b.les}">${t}<button type="button" class="lcov">${b.les==='a'?'Show the answer':'Show the meaning'}</button></div>`;
+    else h+=t;
+  }
+  end();
+  const sw=(k,l)=>`<button type="button" data-les="${k}" aria-pressed="${!!lesOn(k)}">${l}</button>`;
+  const go=(k,l)=>k===undefined?'<span></span>':`<button type="button" data-lgo="${k}">${l}</button>`,rtl=pgRtl();
+  const prev=go(all[n-1],rtl?'Previous ›':'‹ Previous'),next=go(all[n+1],rtl?'‹ Next lesson':'Next lesson ›');
+  return `<div class="lhead"><b>Lesson ${n+1} <span>of ${all.length}</span></b>${has('ro')?sw('romaji','Romaji'):''}${has('mean')?sw('quiz','Quiz'):''}</div>${h}`
+    +(all.length>1?`<nav class="lnav" aria-label="Lessons">${rtl?next+prev:prev+next}</nav>`:'');
+}
+const lesOn=k=>k==='romaji'?!prefs.lesNoRomaji:!!prefs.lesQuiz;
+function lesSync(){
+  const pg=$('#pager');pg.classList.toggle('noro',!lesOn('romaji'));pg.classList.toggle('quiz',lesOn('quiz'));
+  pg.querySelectorAll('[data-les]').forEach(b=>b.setAttribute('aria-pressed',String(lesOn(b.dataset.les))));
+}
+const lesCover=not=>$('#pager').querySelectorAll('.lc.open').forEach(c=>{if(!not||!not.contains(c)) c.classList.remove('open');});
+function say(t){
+  const sy=speechSynthesis,vs=sy.getVoices(),ja=vs.find(v=>/^ja\b/i.test(v.lang));
+  if(vs.length&&!ja){toast('This device has no Japanese voice');return;}
+  sy.cancel();const u=new SpeechSynthesisUtterance(t.replace(/[〜~…]/g,' ').trim());u.lang='ja-JP';if(ja) u.voice=ja;u.rate=.8;sy.speak(u);
+}
+$('#pager').addEventListener('click',e=>{
+  const b=e.target.closest('.pgcard button');if(!b) return;
+  if(b.dataset.say) say(blockIndex[b.dataset.say].text);
+  else if(b.dataset.lgo) pgGo(+b.dataset.lgo);
+  else if(b.classList.contains('lcov')) b.parentElement.classList.add('open');
+  else if(b.dataset.les){if(b.dataset.les==='romaji') prefs.lesNoRomaji=lesOn('romaji');else{prefs.lesQuiz=!lesOn('quiz');lesCover();}savePrefs();lesSync();}
+});
 // a tap on the mini bar's page number shows a slider under it (Nhat, 2026-12-08: "let's build and ship slider box"): drag it
 // and the page follows; let go and it hides a moment later, the page kept. It runs the way the book reads (page 1 on the right in
 // manga order). A tap on the page or Escape hides it, and that tap doesn't also turn the page
@@ -2156,6 +2205,7 @@ function pgSeen(user){ // the page shown counts: the place, the progress, the la
   $('#barTitle small').textContent=lbl;const pn=$('#pmNum');if(pn){const c=chapNum(DOC.title);pn.textContent=(c?`Ch ${c.n} · `:'')+`${Math.min(PGI+1,N)} / ${N}`;} // a chapter's number leads when its title has one // the end page reads as the last page (Nhat)
   const sl=$('#pmSlide input');if(sl){sl.value=Math.min(PGI+1,N);pgSlFill(sl);} // the slider follows a swipe
   pgBmSync();
+  lesCover(pgSlide(PGI)); // answers shown on the page left behind are covered again
   if(picPid&&PGI<N&&picPid!==pgPid(PGI)) hideTool(); // the toolbar was for the page left behind
   if(user) saveState();
 }

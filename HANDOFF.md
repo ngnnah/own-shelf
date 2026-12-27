@@ -114,6 +114,7 @@ Nhat: "the lesson page is a text page inside page view" and "furigana above the 
 - `pagesOf` (`parse.js`): each picture is a page, each run of text between two pictures is one more (a card that scrolls). `ST.pg`, the counter and the slider count these pages.
 - Furigana: `{漢字|かんじ}` in a block of a **restore file** (base needs a kanji, reading all kana). Restore stores the base text plus `ruby:[{s,e,r}]` (`rubyBlock`, `vocab.js`), so highlight, mark and saved-word offsets are into the base text. Pasted or uploaded text is not converted.
 - A Japanese selection is saved to Words as selected (no spaces to stretch to).
+- Lesson cards (v80, 2026-12-27; Nhat: "improve layout, add mobile-first UI elements to help with learning"): a restore file's paragraph can say what it is with `les` (`LES` in `app.js`: jp, ro, mean, exjp, words, rule, q, a). `lessonHTML` draws each item as a box: Japanese large with a Listen button (the device's own Japanese voice), romaji, meaning. The bar at the top has Romaji and Quiz (kept in `prefs.lesNoRomaji`, `prefs.lesQuiz`); Quiz covers each meaning until tapped, and a page left behind is covered again. An `a` is always covered. Previous and Next lesson end the card. Text without `les` draws as before, with the bar and the two buttons.
 - Only the iPhone can confirm: selecting in a card (handles, the docked toolbar), a sideways swipe on a scrolling card, the Japanese font.
 
 ## Next steps (in order)
