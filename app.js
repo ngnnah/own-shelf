@@ -383,6 +383,7 @@ function renderShelf(){
   $('#contWrap').innerHTML=cont?`<div class="cont"><span class="cv" style="background:${cover(cont.id)[0]}"></span><div class="ct"><small>Continue reading</small><b>${esc(cont.title)}</b><span>${Math.round(cont.progress*100)}%${cont.words?` · about ${Math.max(1,Math.round(cont.words*(1-cont.progress)/230))} min left`:''}</span></div><button class="btn" data-open="${cont.id}">Continue</button></div>`:'';
   const body=$('#shelfBody'),q=!!$('#q').value.trim();
   $('#shTools').classList.toggle('hidden',!dragOn()||q); // New shelf, Collapse all: not while searching
+  $('#shNewest').classList.toggle('hidden',!dragOn()||q||newestFirst().every((s,i)=>s===shelves()[i])); // nothing to do when they already are
   $('#foldAll').classList.toggle('hidden',prefs.view==='grid'); // Grid has nothing to collapse
   $('#qf').classList.toggle('hidden',!all.length||(!!shelfOnly&&!q)); // the filter chips: not on a shelf's own page unless searching
   document.querySelectorAll('#qf [data-qf]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.qf==='star4'?QF.star4:QF.sizes.has(b.dataset.qf)));
@@ -561,7 +562,7 @@ function shelfRows(list){
     const fold=shut.has(s.id);
     return `<section class="shelf-row${fold?' shut':l.length?'':' bare'}" data-shelf="${esc(s.id)}"><h3 class="shelf-label">`+
       `<button class="sl-fold" data-fold="${esc(s.id)}" aria-label="${fold?'Expand':'Collapse'} ${esc(s.name)}" title="${fold?'Expand':'Collapse'}">${fold?'▸':'▾'}</button>`+
-      `${s.id?`<button class="sl-name" data-shelf-edit="${esc(s.id)}" aria-label="${esc(s.name)}${shScoreAria(s)}: rename, move or delete">${esc(s.name)}</button>${s.score?starsHTML(s.score,'c-s sl-s'):''}`:'<span>Unsorted</span>'}${l.length?`<small>${l.length}</small>`:''}${s.id&&parts.some(p=>p.series)?`<a class="sl-ct" href="${esc(appUrl('shelf',s.id))}" data-contents="${esc(s.id)}">${ICO_LIST}Contents</a>`:''}</h3>`+
+      `${s.id?`<button class="sl-name" data-shelf-edit="${esc(s.id)}" aria-label="${esc(s.name)}${shScoreAria(s)}: rename, move or delete">${esc(s.name)}</button>${s.score?starsHTML(s.score,'c-s sl-s'):''}`:'<span>Unsorted</span>'}${l.length?`<small>${l.length}</small>`:''}${s.id&&parts.some(p=>p.series)?`<a class="sl-ct" href="${esc(appUrl('shelf',s.id))}" data-contents="${esc(s.id)}">${ICO_LIST}Contents</a>`:''}${s.id?'<span class="sl-grip" aria-hidden="true" title="Drag to move this shelf"><i></i></span>':''}</h3>`+
       (fold?'':`<div class="books">${l.length?l.map(bookHTML).join(''):'<p class="sl-hint">Drag books here</p>'}</div>`)+'<div class="plank"></div></section>';}).join('');
 }
 // The Grid view, by shelf whatever Arrange by says: a tray of Unsorted's books, newest first, over a tile per shelf with
@@ -600,6 +601,10 @@ function setShut(ids,focus){
   const b=focus!=null&&document.querySelector(`#shelfBody [data-fold="${CSS.escape(focus)}"]`);if(b) b.focus({preventScroll:true}); // the key's focus stays on the arrow
 }
 function foldShelf(id,btn){const s=shutSet();s.has(id)?s.delete(id):s.add(id);setShut([...s],document.activeElement===btn?id:null);}
+// When a shelf came: the time in the id of one made here, else its oldest book's (a shelf from a restore file)
+const shelfAge=s=>{const m=/^s([0-9a-z]{8})[0-9a-z]{3}$/.exec(s.id),t=m?parseInt(m[1],36):0;return t>1.6e12&&t<=Date.now()?t:Math.min(...META.filter(b=>shelfOf(b)===s.id).map(b=>b.added||0),Infinity)%Infinity||0;};
+const newestFirst=()=>{const l=shelves(),a=new Map(l.map(s=>[s.id,shelfAge(s)]));return [...l].sort((x,y)=>a.get(y.id)-a.get(x.id));};
+$('#shNewest').onclick=()=>{const was=shelves();saveShelves(newestFirst());toast('Newest shelves first',{label:'Undo',run:()=>{saveShelves(was);toast('Undone');}});};
 $('#foldAll').onclick=()=>{const ids=[...$('#shelfBody').querySelectorAll('.shelf-row')].map(r=>r.dataset.shelf),s=shutSet();setShut(ids.every(id=>s.has(id))?[]:ids);};
 $('#shelf').addEventListener('click',e=>{
   const h=e.target.closest('[data-at]'); if(h){libOpen(h);return;}
@@ -702,7 +707,7 @@ $('#shSave').onclick=()=>{
   if(name.toLowerCase()==='unsorted'||l.some(x=>x.id!==shId&&x.name.toLowerCase()===name.toLowerCase())){shErr(`There’s already a shelf called ${name}.`);return;}
   closeModal('#shelfM');if(s&&s.name===name) return;
   if(s){saveShelves(l.map(x=>x===s?{...x,name}:x));return;}
-  const id='s'+Date.now().toString(36)+Math.random().toString(36).slice(2,5);saveShelves([...l,{id,name}]);
+  const id='s'+Date.now().toString(36)+Math.random().toString(36).slice(2,5);saveShelves([{id,name},...l]); // a new shelf goes on top (Nhat: "newer shelves should go to the top of the view")
   const row=document.querySelector(`#shelfBody [data-shelf="${id}"]`);if(row) row.scrollIntoView({block:'nearest',behavior:'smooth'});
 };
 /* ----- A shelf on this device (the shelf dialog): Download all, Remove from this device, and the first chapters of a novel
@@ -892,11 +897,11 @@ $('#shDelAll').onclick=async()=>{
 // In the Grid view a cover in the tray drags onto a shelf's tile (or ← Unsorted) the same way.
 let DRAG=null,dragClick=false;
 const dragOn=()=>!shelfOnly&&(prefs.view==='grid'||prefs.group==='shelf'&&prefs.view==='shelves');
-// el: a cover, or a shelf's name (not while searching, when some shelves are hidden). src fades; look is what's lifted.
+// el: a cover, a shelf's name (its grip stands for it) or a Grid tile (not while searching, when some shelves are hidden). src fades; look is what's lifted.
 function dragStart(el,x,y,touch,pid){
   let d;
   if(el.dataset.open){const m=META.find(b=>b.id===el.dataset.open);if(!m) return;d={id:m.id,from:shelfOf(m),src:el.parentElement,look:el.parentElement};}
-  else{if($('#q').value.trim()) return;d={shelf:el.dataset.shelfEdit,src:el.closest('.shelf-row'),look:el.parentElement};}
+  else{if($('#q').value.trim()) return;d=el.dataset.tile?{shelf:el.dataset.tile,tile:true,src:el.closest('.g-cell'),look:el}:{shelf:el.dataset.shelfEdit,src:el.closest('.shelf-row'),look:el.parentElement};}
   DRAG={...d,touch,pid,x,y,cx:x,cy:y};
   if(touch) DRAG.hold=setTimeout(lift,400);
 }
@@ -910,7 +915,7 @@ function dragTo(x,y){
 function lift(){
   const d=DRAG;if(!d||d.ghost) return;clearTimeout(d.hold);
   const r=d.look.getBoundingClientRect(),g=d.ghost=d.look.cloneNode(true);d.dx=d.x-r.left;d.dy=d.y-r.top;
-  g.querySelectorAll('.c-more').forEach(x=>x.remove());g.querySelectorAll('button').forEach(x=>{['data-open','data-shelf-edit','data-fold'].forEach(a=>x.removeAttribute(a));x.tabIndex=-1;});
+  g.querySelectorAll('.c-more,.sl-grip').forEach(x=>x.remove());if(d.tile){g.style.width=r.width+'px';clearTimeout(tileHold&&tileHold.t);tileHold=null;}g.querySelectorAll('button').forEach(x=>{['data-open','data-shelf-edit','data-fold'].forEach(a=>x.removeAttribute(a));x.tabIndex=-1;});
   g.classList.add('drag-ghost');g.setAttribute('aria-hidden','true');document.body.appendChild(g);
   // a book lifted from Grid's tray (smaller covers) stays its size: the ghost scales about its corner by the same ratio
   const k=r.width/g.getBoundingClientRect().width;if(!d.shelf&&k<.98){d.k=k;g.style.transformOrigin='0 0';}
@@ -927,6 +932,7 @@ function placeGhost(){
 // A dragged shelf goes before the first named shelf whose middle is below the pointer, else last. d.order is the new
 // list when that changes it (the line shows between the two rows), else null (no line).
 function placeMark(){
+  if(DRAG.tile){placeTileMark();return;}
   const d=DRAG,named=[...$('#shelfBody').querySelectorAll('.shelf-row:not([data-shelf=""])')],box=r=>r.getBoundingClientRect();
   const i=named.findIndex(r=>{const b=box(r);return d.cy<b.top+b.height/2;}),at=i<0?null:named[i];
   const s=shelves().find(x=>x.id===d.shelf),l=shelves().filter(x=>x!==s);
@@ -935,6 +941,17 @@ function placeMark(){
   d.mark.classList.toggle('hidden',!d.order);if(!d.order) return;
   const prev=at?at.previousElementSibling:named.at(-1),y=at?(prev?(box(prev).bottom+box(at).top)/2:box(at).top-6):box(prev).bottom+9,b=box($('#shelfBody'));
   Object.assign(d.mark.style,{left:b.left+'px',width:b.width+'px',top:Math.round(y-2)+'px'});
+}
+// In Grid: beside the nearest tile, before it when the pointer is on its left half; the line stands between the two
+function placeTileMark(){
+  const d=DRAG,cells=[...$('#shelfBody').querySelectorAll('.g-cell')].map(c=>({id:c.querySelector('.g-tile').dataset.shelf,b:c.getBoundingClientRect()}));
+  const far=b=>Math.hypot(Math.max(b.left-d.cx,0,d.cx-b.right),Math.max(b.top-d.cy,0,d.cy-b.bottom)),at=cells.reduce((a,c)=>!a||far(c.b)<far(a.b)?c:a,null);
+  const s=shelves().find(x=>x.id===d.shelf),l=shelves().filter(x=>x!==s);d.order=null;
+  if(s&&at&&at.id!==s.id){
+    const before=d.cx<at.b.left+at.b.width/2,k=l.findIndex(x=>x.id===at.id);l.splice(before?k:k+1,0,s);
+    if(l.some((x,j)=>x!==shelves()[j])){d.order=l;Object.assign(d.mark.style,{width:'4px',height:at.b.height+'px',top:at.b.top+'px',left:Math.round(before?at.b.left-7:at.b.right+3)+'px'});}
+  }
+  d.mark.classList.toggle('hidden',!d.order);
 }
 // up to 16 px a frame, faster the closer to the edge; not while over the bin, which sits in the bottom edge
 function dragScroll(){
@@ -947,16 +964,17 @@ function dragStop(drop){
   const d=DRAG;DRAG=null;if(!d) return;clearTimeout(d.hold);if(!d.ghost) return;
   cancelAnimationFrame(d.raf);d.ghost.remove();d.src.classList.remove('lifted');document.body.classList.remove('dragging','drag-book');dragClick=true;
   if(d.mark){d.mark.remove();if(drop&&d.order) saveShelves(d.order);} // one write per drop
+  if(drop&&d.tile&&d.touch&&Math.hypot(d.cx-d.x,d.cy-d.y)<10) openShelf(d.shelf); // a tile held and let go in place: its dialog
   if(d.over){d.over.classList.remove('drop');if(drop) d.over.id==='bin'?binDrop(d.id):moveBook(d.id,d.over.dataset.shelf);}
 }
 const shelfBody=$('#shelfBody');
-const grip=e=>!PICK&&e.target.closest('.cover,.sl-name'); // nothing drags in select mode
+const grip=e=>{if(PICK) return null;const g=e.target.closest('.sl-grip');return g?g.parentElement.querySelector('.sl-name'):e.target.closest('.cover,.sl-name,.g-tile');}; // nothing drags in select mode
 shelfBody.addEventListener('pointerdown',e=>{const c=grip(e);if(c&&e.pointerType==='mouse'&&!e.button&&!DRAG&&dragOn()) dragStart(c,e.clientX,e.clientY,false);});
 addEventListener('pointermove',e=>{if(DRAG&&!DRAG.touch&&e.pointerType==='mouse'){if(e.buttons&1) dragTo(e.clientX,e.clientY); else dragStop(false);}}); // released outside the window: no drop
 addEventListener('pointerup',e=>{if(DRAG&&!DRAG.touch&&e.pointerType==='mouse') dragStop(true);});
 shelfBody.addEventListener('touchstart',e=>{
   if(DRAG){dragStop(false);return;} // a second finger: a pinch, not a drag
-  const c=grip(e),p=e.changedTouches[0];if(c&&e.touches.length===1&&dragOn()) dragStart(c,p.clientX,p.clientY,true,p.identifier);
+  const c=grip(e),p=e.changedTouches[0];if(c&&e.touches.length===1&&dragOn()) {dragStart(c,p.clientX,p.clientY,true,p.identifier);if(DRAG&&e.target.closest('.sl-grip')) lift();} // the grip needs no hold
 },{passive:true});
 const myTouch=e=>DRAG&&DRAG.touch&&[...e.changedTouches].find(p=>p.identifier===DRAG.pid);
 document.addEventListener('touchmove',e=>{
@@ -964,7 +982,7 @@ document.addEventListener('touchmove',e=>{
   if(!e.cancelable&&!DRAG.ghost){dragStop(false);return;} // the browser is already scrolling
   if(dragTo(p.clientX,p.clientY)) e.preventDefault();
 },{passive:false});
-document.addEventListener('touchend',e=>{if(myTouch(e)) dragStop(true);});
+document.addEventListener('touchend',e=>{if(!myTouch(e)) return;if(DRAG.ghost&&e.cancelable) e.preventDefault();dragStop(true);},{passive:false}); // no click after a drag
 document.addEventListener('touchcancel',e=>{if(myTouch(e)) dragStop(false);});
 addEventListener('keydown',e=>{if(e.key==='Escape'&&DRAG) dragStop(false);});
 addEventListener('blur',()=>{if(DRAG) dragStop(false);});

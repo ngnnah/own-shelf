@@ -321,12 +321,12 @@ const errs=[];
   const r2=await importShelf(B,bk,await B.all('meta:'),metaFor,(await B.get('settings:app')).shelves);
   ok('restore: twice changes no shelves',!r2.shelves&&(await B.get('settings:app')).shelves.length===3);
 
-  // an arranged shelf keeps its own names and order; the backup's new shelves join at the end
+  // an arranged shelf keeps its own names and order; the backup's new shelves go on top
   const C=makeLocal({marks:2});await C.open();const own=[{id:'s9',name:'Cooking'},{id:'history',name:'History'}];
   await C.put('settings:app',{shelves:own});
   const d0={id:'y',title:'Book y',blocks:[{t:'p',id:'b0',text:'hi'}],sections:[]};await C.put('doc:y',d0);await C.put('state:y',{hl:[],shelf:'s9'});await C.put('meta:y',metaFor(d0,{shelf:'s9'}));
   const r3=await importShelf(C,bk,await C.all('meta:'),metaFor,own);
-  ok('restore: an arranged shelf keeps its names and order, adds missing shelves at the end',r3.shelves.map(s=>s.name).join()==='Cooking,History,Poetry'&&(await C.get('settings:app')).shelves.length===3);
+  ok('restore: an arranged shelf keeps its names and order, adds missing shelves on top',r3.shelves.map(s=>s.name).join()==='Poetry,Cooking,History'&&(await C.get('settings:app')).shelves.length===3);
   ok('restore: a book already here stays on its own shelf',(await C.get('state:y')).shelf==='s9'&&(await C.get('meta:y')).shelf==='s9');
   // a book already here that gets the backup's missing highlights keeps its own shelf too
   const bh=JSON.parse(JSON.stringify(bk));bh.books.find(b=>b.doc.id==='y').state.hl=[{id:'h1'}];
@@ -358,7 +358,7 @@ const errs=[];
   const r=await importShelf(A,bk,await A.all('meta:'),metaFor,[list[0]]);
   const metas=(await A.all('meta:')).filter(m=>m.shelf==='love').sort((a,b)=>b.added-a.added);
   ok('restore: books in the Trash all come back, counted as added',r.added===15&&r.metas.length===15&&metas.length===15);
-  ok('restore: … on their shelf, which is back on the list',(await A.get('settings:app')).shelves.map(s=>s.name).join()==='Travel,Love Unseen'&&r.shelves.length===2);
+  ok('restore: … on their shelf, which is back on the list',(await A.get('settings:app')).shelves.map(s=>s.name).join()==='Love Unseen,Travel'&&r.shelves.length===2);
   ok('restore: … in their order (newest added first)',metas.map(m=>m.title).join()===ids.map((_,i)=>'Letter '+i).reverse().join());
   ok('restore: a book in the Trash keeps a highlight made after the backup',(await A.get('state:L00')).hl.map(h=>h.id).join()==='h1,h2'&&(await A.get('meta:L00')).hl===2);
   ok('restore: … and its content isn\'t written again',docPuts===0);
@@ -394,7 +394,7 @@ const errs=[];
   await C.put('settings:app',{workerUrl:'https://w.example',shelves:[{id:'s1',name:'Poetry'}],studyLog:{'2026-10-25':{reviews:9,new:1},'2026-10-26':{reviews:2,new:2}}});
   const r2=await importShelf(C,{...bk,shelves:[{id:'s2',name:'Maps'}]},[],metaFor,[]),sc=await C.get('settings:app');
   ok('restore: days merge (the larger counts), the other settings stay, shelves and log in one write',JSON.stringify(sc.studyLog)==='{"2026-10-25":{"reviews":9,"new":1},"2026-10-26":{"reviews":2,"new":2},"2026-10-24":{"reviews":12,"new":3}}'
-    &&sc.workerUrl==='https://w.example'&&sc.shelves.map(s=>s.name).join()==='Poetry,Maps'&&r2.studyLog&&r2.shelves);
+    &&sc.workerUrl==='https://w.example'&&sc.shelves.map(s=>s.name).join()==='Maps,Poetry'&&r2.studyLog&&r2.shelves);
   const r3=await importShelf(C,bk,await C.all('meta:'),metaFor,[]);
   ok('restore: the same log again changes nothing',!r3.studyLog&&!r3.shelves&&(await C.get('settings:app')).studyLog['2026-10-24'].reviews===12);
   const D=makeLocal({marks:2});await D.open();const plain={...bk};delete plain.studyLog;

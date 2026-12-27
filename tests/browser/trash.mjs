@@ -236,13 +236,13 @@ await t.run(async()=>{
   ok('a shelf whose place is past the end goes to the end',(await shelvesNow())==='Travel|Adventure|History: The Quiet Engine|Finance|Philosophy');
   await restore(0);await closeTrash();
   ok('… and the next one back to its own place',(await shelvesNow())==='Travel|Adventure|History: The Quiet Engine|Finance|Fantasy|Philosophy');
-  // a backup that has the shelf brings it back (at the end, as restore adds shelves), and it leaves the Trash
+  // a backup that has the shelf brings it back (on top, as restore adds shelves), and it leaves the Trash
   await delShelf('history');
   must('shelf in the Trash',n(await keysUntil(k=>n(k,'trash:')===1),'trash:')===1);
   await openSettings();await (await page.$('#restoreFile')).uploadFile(join(t.dl,bk));
   await until(()=>document.querySelector('#setM').classList.contains('hidden'));
   k=await keysUntil(k=>!n(k,'trash:'));
-  ok('restoring a backup that has the shelf takes it out of the Trash',(await shelvesNow())==='Travel|Adventure|Finance|Fantasy|Philosophy|History: The Quiet Engine'&&!n(k,'trash:'));
+  ok('restoring a backup that has the shelf takes it out of the Trash',(await shelvesNow())==='History: The Quiet Engine|Travel|Adventure|Finance|Fantasy|Philosophy'&&!n(k,'trash:'));
   // a newer shelf with its name: it can't come back until that one is renamed. Delete forever: the book stays Unsorted
   await delShelf('history');
   await page.click('#shTools [data-shelf-new]');await page.waitForSelector('#shelfM:not(.hidden)');await page.type('#shName','History');await page.click('#shSave');await hidden('#shelfM');
@@ -255,7 +255,7 @@ await t.run(async()=>{
   k=await keysUntil(k=>!n(k,'trash:'));
   ok('Delete forever drops the shelf',(await toast())==='Deleted for good'&&!n(k,'trash:'));
   await closeTrash();
-  ok('… and its book stays Unsorted',(await shelvesNow())==='Unsorted: The Quiet Engine|Travel|Adventure|Finance|Fantasy|Philosophy|History');
+  ok('… and its book stays Unsorted',(await shelvesNow())==='Unsorted: The Quiet Engine|History|Travel|Adventure|Finance|Fantasy|Philosophy');
   // Empty Trash takes shelves too
   await delShelf(await shelfId('History'));
   label=await openTrash();r=await rows();

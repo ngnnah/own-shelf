@@ -608,7 +608,7 @@ export async function exportShelf(db, metas, shelves, studyLog, bookplates) {
 // Adds books that aren't on the shelf yet (one in the Trash comes back with its stored content and state). For books
 // already there, adds the backup's highlights whose ids are missing and leaves everything else alone.
 // metaFor(doc, state) builds the shelf entry, so it always matches the content.
-// shelves: this shelf's current list. The backup's shelves missing by id join its end. A shelf never arranged (no
+// shelves: this shelf's current list. The backup's shelves missing by id go on top, as a new shelf does. A shelf never arranged (no
 // list in settings:app) takes the backup's names and order instead, plus those of its own shelves that hold books
 // (so a starting shelf deleted in the backup stays deleted). → res.shelves when the stored list changed.
 // The backup's study log joins this one (mergeLog: per day, the larger counts). → res.studyLog when it changed.
@@ -631,7 +631,7 @@ export async function importShelf(db, data, existing, metaFor, shelves = [], opt
       const theirs = data.shelves.filter(s => s && s.id && s.name).map(({ id, name, score }) => ({ id, name, ...(validScore(score) ? { score } : {}) }));
       const [a, b] = mine ? [set.shelves, theirs] : [theirs, shelves.filter(s => existing.some(m => m.shelf === s.id))];
       const add = b.filter(s => !a.some(x => x.id === s.id));
-      if (!mine || add.length) res.shelves = [...a, ...add];
+      if (!mine || add.length) res.shelves = mine ? [...add, ...a] : [...a, ...add];
     }
     const log = mergeLog(set.studyLog, data.studyLog);
     if (log) res.studyLog = log;

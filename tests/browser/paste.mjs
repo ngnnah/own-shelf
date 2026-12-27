@@ -131,8 +131,9 @@ await t.run(async()=>{
     const wide=await t.page.evaluate(()=>document.documentElement.scrollWidth);
     ok(`${w} px: Paste sits beside Add, on its row and as tall`,Math.abs(a.t-p.t)<1&&Math.abs(a.h-p.h)<1&&p.l>a.r&&p.l-a.r<20);
     ok(`${w} px: inside the screen, no sideways scroll`,p.r<=w-12&&wide<=w);
+    ok(`${w} px: the whole bar is one line`,await t.page.$$eval('#shelf .sh-top :is(a,button,.search)',l=>{const c=l.filter(e=>e.getClientRects().length).map(e=>{const r=e.getBoundingClientRect();return r.top+r.height/2;});return c.length>=7&&Math.max(...c)-Math.min(...c)<4;}));
     const lbl=await t.page.$eval('#addPaste .lbl',e=>getComputedStyle(e).display!=='none');
-    ok(`${w} px: ${w<=360?'an icon only':'the icon and "Paste"'}`,w<=360?!lbl&&Math.abs(p.h-(p.r-p.l))<2:lbl&&(await text('#addPaste')).trim()==='Paste');
+    ok(`${w} px: ${w<=1240?'an icon only':'the icon and "Paste"'}`,w<=1240?!lbl&&p.h>=44&&p.r-p.l>=40:lbl&&(await text('#addPaste')).trim()==='Paste');
     await t.shot(`shelf-${w}`,{clip:{x:0,y:0,width:w,height:w<600?260:120}});
   }
   ok('it has a name and a hint',(await t.page.$eval('#addPaste',e=>[e.getAttribute('aria-label'),e.title].join('|')))==='Paste from clipboard|Paste a copied link or article');

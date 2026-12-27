@@ -197,13 +197,37 @@ await t.run(async()=>{
   ok('Grid again: by shelf, while Arrange by keeps Title for the Shelves view',!!(await tray())&&(await page.$eval('#segGroup [aria-pressed="true"]',b=>b.dataset.g))==='shelf'&&(await prefs()).group==='title');
   await page.click('#segView [data-v="shelves"]');await page.click('#segGroup [data-g="shelf"]');await page.click('#segView [data-v="grid"]');
 
-  // + New shelf in Grid: a tile at the end
+  // + New shelf in Grid: a tile on top
   await page.click('#shTools [data-shelf-new]');await page.waitForSelector('#shelfM:not(.hidden)');await page.type('#shName','Poetry');await page.click('#shSave');
   await until(()=>document.querySelector('#shelfM').classList.contains('hidden'));
   // the page smooth-scrolls to the new tile; a drag measured mid-scroll misses its cover, so wait for it to stop
   await until(()=>new Promise(r=>{const y=scrollY;setTimeout(()=>r(scrollY===y),150);}));
-  const poetry=(await tiles()).at(-1);
-  ok('+ New shelf adds a tile at the end, empty',poetry.name==='Poetry'&&poetry.hint&&(await tiles()).length===7);
+  const poetry=(await tiles())[0];
+  ok('+ New shelf adds a tile on top, empty',poetry.name==='Poetry'&&poetry.hint&&(await tiles()).length===7);
+  // drag a tile beside another: the order is the shelves' own
+  const names=async()=>(await tiles()).map(x=>x.name),was=await names();
+  const mid=async i=>page.$$eval('.g-tile',(l,i)=>{l[0].scrollIntoView({block:'center'});const r=l[i].getBoundingClientRect();return {l:r.left,x:r.left+r.width/2,y:r.top+r.height/2,r:r.right};},i);
+  const a0=await mid(0),a1=await mid(2);
+  await page.mouse.move(a0.x,a0.y);await page.mouse.down();await page.mouse.move(a0.x+12,a0.y+12,{steps:3});await page.mouse.move(a1.r-8,a1.y,{steps:6});
+  const seen=await page.evaluate(()=>[!!document.querySelector('.g-tile.drag-ghost'),!!document.querySelector('.shelf-mark:not(.hidden)')]);await page.mouse.up();
+  const now=await names();
+  ok('a tile dragged past the third goes there, with a line to show it, and opens nothing',seen.every(Boolean)&&now.join()===[was[1],was[2],was[0],...was.slice(3)].join()&&!!(await page.$('.g-tile'))||console.log('  got',seen,was,now));
+  // finger: hold, drag back to the front
+  await page.setViewport(TOUCH);await sleep(200);
+  const f=await mid(2),g0=await mid(0);await page.touchscreen.touchStart(f.x,f.y);await sleep(550);
+  for(let i=1;i<=8;i++) await page.touchscreen.touchMove(f.x+(g0.l+8-f.x)*i/8,f.y+(g0.y-f.y)*i/8);
+  await page.touchscreen.touchEnd();
+  ok('a held tile moves by finger too',(await names()).join()===was.join()||console.log('  got',await names()));
+  const h=await mid(1);await page.touchscreen.touchStart(h.x,h.y);await sleep(600);await page.touchscreen.touchEnd();
+  ok('a tile held and let go in place opens its dialog',await until(()=>!document.querySelector('#shelfM').classList.contains('hidden')));
+  await page.keyboard.press('Escape');await until(()=>document.querySelector('#shelfM').classList.contains('hidden'));
+  // Newest first: Poetry was made last, so moved to the end it comes back on top; Undo puts it back
+  await page.setViewport(DESK);await sleep(200);
+  const p0=await mid(0),pe=await mid(6);await page.mouse.move(p0.x,p0.y);await page.mouse.down();await page.mouse.move(p0.x+12,p0.y+12,{steps:3});await page.mouse.move(pe.r-8,pe.y,{steps:6});await page.mouse.up();
+  const moved=await names();await page.click('#shNewest');const newest=await names();
+  ok('Newest first puts the newest shelf on top',moved.at(-1)==='Poetry'&&newest[0]==='Poetry'||console.log('  got',moved,newest));
+  await page.click('#toast button');ok('…and Undo brings the old order back',(await names()).join()===moved.join());
+  await page.click('#shNewest');await page.setViewport(TOUCH);await sleep(200);
 
   // a wide screen: more columns; a drag from the tray at desktop size
   await page.setViewport(DESK);

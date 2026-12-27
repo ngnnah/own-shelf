@@ -84,7 +84,7 @@ await t.run(async()=>{
 
   /* ---------- the button, the page, the address ---------- */
   const hdr=await page.evaluate(()=>{const b=document.querySelector('#anBtn'),n=document.querySelector('#nbBtn'),a=document.querySelector('#addBtn'),r=b.getBoundingClientRect(),p=b.parentElement;return {label:b.getAttribute('aria-label'),w:r.width,h:r.height,text:b.textContent.trim(),group:p.classList.contains('sh-grp')&&p.contains(n),after:!!(n.compareDocumentPosition(b)&4),addAfter:!!(b.compareDocumentPosition(a)&4)};});
-  ok('an Anime button, its word beside its icon (44 px tall), sits beside Notebook, before Add to shelf',hdr.text==='Anime'&&hdr.h>=44&&hdr.group&&hdr.after&&hdr.addAfter);
+  ok('an Anime button, named, 44 px tall, sits beside Notebook, before Add to shelf',hdr.text==='Anime'&&hdr.h>=44&&hdr.group&&hdr.after&&hdr.addAfter);
   await t.shot('shelf-header');
   await openView();
   ok('the button opens the Anime page at ?view=anime',await vis('#anime')&&!(await vis('#shelf'))&&page.url().endsWith('?view=anime'));

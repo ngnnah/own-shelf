@@ -279,7 +279,7 @@ await t.run(async()=>{
   await page.click('#shelfBody [data-shelf-edit="love"]');await page.waitForSelector('#shelfM:not(.hidden)');await page.click('#shDel');await page.click('#shDelAll');
   await page.waitForSelector('#confirmM:not(.hidden)');await page.type('#cfInput','yes');await page.click('#cfGo');await hidden('#shelfM');await trash(l=>l.length===16);
   await restoreFile(bkFile);
-  ok('round trip: restoring the backup brings the shelf and its 15 books back, in order',(await toast())==='Restored 15 books and 1 shelf'&&(await names()).endsWith('|Love Unseen')&&(await on('Love Unseen')).join()===[...LETTERS].reverse().join());
+  ok('round trip: restoring the backup brings the shelf and its 15 books back, in order',(await toast())==='Restored 15 books and 1 shelf'&&/(^|Unsorted\|)Love Unseen\|/.test(await names())&&(await on('Love Unseen')).join()===[...LETTERS].reverse().join());
   ok('round trip: nothing left in the Trash',(await trash(l=>!l.length)).length===0);
   ok('round trip: the highlight is back',(await text(cov('Letter 03')+' .c-f')).includes('✎ 1'));
   // keep the books: the second tap, as before
