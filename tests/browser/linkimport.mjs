@@ -149,6 +149,20 @@ await t.run(async()=>{
   const earlier=[[header,got],[chunked,full.map(b=>b.text)],[nested,wt],[links,kept]];
   const changed=[];for(const [h,want] of earlier){const g=(await imported(h)).filter(b=>b.text).map(b=>b.text);if(!same(g,want)) changed.push(g.filter(s=>!want.includes(s)),want.filter(s=>!g.includes(s)));}
   ok('gap filling changes nothing on the earlier fixtures',!changed.length||console.log('  got',changed));
+  // A page React sends in pieces, the comments' before the post's (LessWrong, 2026)
+  const stream=fixture('streamed-comments-first.html'),sx=(await imported(stream)).map(b=>b.text||'');
+  ok('a page sent in pieces comes in as its post, in order, the piece inside it too',sx.length===6&&/^The first lamp/.test(sx[0])&&/^The book of nights/.test(sx[4])&&/^The last page/.test(sx[5])||console.log('  got',sx));
+  ok('…without its comments, stand-ins or loading lines',!sx.some(s=>/Reader|reader \d|Loading|stand-in/.test(s)));
+  const order=await page.evaluate(h=>unstream(new DOMParser().parseFromString(h,'text/html')).querySelector('main').textContent.replace(/\s+/g,' '),stream);
+  ok('put in order, the post comes before its comments',order.indexOf('The first lamp')>0&&order.indexOf('The first lamp')<order.indexOf('Reader 1 here'));
+  // dropComments: what counts as comments
+  const kept_=await page.evaluate(()=>{const long='<p>'+'Plain words of the story go on here. '.repeat(20)+'</p>',P='<p>Talk under the story.</p>';
+    const go=b=>dropComments(new DOMParser().parseFromString('<body>'+b+'</body>','text/html')).body.textContent;
+    const gone=x=>!go(long+x).includes('Talk under');
+    return [gone(`<div id="comments">${P}</div>`),gone(`<section class="CommentsSection">${P}</section>`),gone(`<ol class="comment-list"><li>${P}</li></ol>`),gone(`<div id="respond">${P}</div>`),gone(`<div id="disqus_thread">${P}</div>`),
+      !gone(`<div class="post comments-open">${P}</div>`),!gone(`<div class="has-comments">${P}</div>`),!gone(`<div class="commentary">${P}</div>`),!gone(`<div class="comment-page"><h1>T</h1>${P}</div>`),!gone('<pre><div class="comment">Talk under</div></pre>'),
+      go(`<div id="comments">${long}</div><p>A thread.</p>`).includes('Plain words')];});
+  ok('comments go by their class or id; wrappers, commentary, code and a page that is a discussion stay',kept_.every(Boolean)||console.log('  got',kept_));
   // Boxed callouts between the paragraphs, under a class Readability counts against them (Longevity Edition, 2026)
   const callouts=fixture('callout-boxes.html');
   const boxOld=await texts(callouts,ALL);

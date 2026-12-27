@@ -777,6 +777,40 @@ function boxCallouts(doc){
   return doc;
 }
 
+// A React page sent in pieces (LessWrong, 2026) holds them out of order: each late piece is a <div hidden id="S:n">, and a small
+// script, $RC("B:n","S:n"), puts it where its <template id="B:n"> waits. The import runs no scripts, so a post could come in
+// without its text. unstream makes the same moves, in the scripts' order: $RC and $RR put a piece in place of the template
+// and its stand-in, up to the closing <!--/$-->; $RS puts one in place of a placeholder.
+function unstream(doc){
+  const moves=[];doc.querySelectorAll('script').forEach(s=>{for(const m of s.textContent.matchAll(/\$R([CRS])\("([^"]+)","([^"]+)"/g)) moves.push(m);});
+  for(const [,kind,a,b] of moves){
+    const at=doc.getElementById(kind==='S'?b:a),piece=doc.getElementById(kind==='S'?a:b);
+    if(!at||!piece||piece.contains(at)) continue;
+    if(kind!=='S') for(let n=at.nextSibling,open=0,next;n;n=next){
+      next=n.nextSibling;
+      if(n.nodeType===8){if(/^\/[$&]$/.test(n.data)){if(!open) break;open--;}else if(/^[$&][?!~]?$/.test(n.data)) open++;}
+      n.remove();
+    }
+    at.replaceWith(...piece.childNodes);piece.remove();
+  }
+  return doc;
+}
+// The readers' comments under an article. Long ones outscore a short article, and Readability then keeps them with it or
+// instead of it. dropComments takes out each element whose class or id has a word for comments ("comments-area",
+// "CommentsSection", "comment-12", "disqus_thread", WordPress's "respond"). Kept: a wrapper that only tells the state
+// ("comments-open"), one holding an <h1>, code (a highlighter's class="comment"), and everything on a page that is itself a
+// discussion, with under 500 letters of paragraphs besides.
+function dropComments(doc){
+  const word=t=>{const w=t.replace(/([a-z])([A-Z])/g,'$1-$2').toLowerCase();
+    return /^(disqus(_thread)?|respond)$/.test(w)||(/(^|[-_])comments?($|[-_])/.test(w)&&!/(^|[-_])(open|closed|status|count|enabled|disabled|on|off|no|has|with|link|button|selection)($|[-_])/.test(w));};
+  const all=[...doc.querySelectorAll('[class],[id]')].filter(e=>PAGE_BLOCK.test(e.tagName)&&!e.closest('pre,code,p')
+    &&((e.getAttribute('class')||'')+' '+e.id).split(/\s+/).some(word)&&!e.querySelector('h1')),off=new Set(all);
+  const inside=e=>{for(let a=e;a;a=a.parentElement) if(off.has(a)) return true;return false;};
+  const left=[...doc.querySelectorAll('p')].filter(p=>!inside(p)).reduce((n,p)=>n+textKey(p.textContent).length,0);
+  if(left>=500) all.forEach(e=>e.remove());
+  return doc;
+}
+
 /* ---------- link import: the page's own text, to check an import is whole and fill its gaps ---------- */
 // pageBlocks: the page's text blocks in reading order (paragraphs, headings, list items, quotes, other boxes of
 // text) in the article's part of the page: the <main> or <article> holding the <h1>, widened until it holds most
@@ -868,11 +902,13 @@ function ownBlocks(el){
   const list=el.parentElement&&el.parentElement.tagName==='OL'?'ol':'ul',html=el.tagName==='LI'?`<${list}>${c.outerHTML}</${list}>`:c.outerHTML;
   return htmlToBlocks(html).filter(b=>b.text).map(b=>el.closest('blockquote')&&b.t==='p'?{...b,t:'quote'}:b);
 }
-// Link import's article extraction, as readable() in app.js runs it (and tools/import-audit.mjs): find the subtitle,
+// Link import's article extraction, as readable() in app.js runs it (and tools/import-audit.mjs): put a streamed page in
+// order, take out the readers' comments, find the subtitle,
 // box callouts, lift article headers, unwrap paragraphs, mark bare wrappers, Readability, blocks, subtitle first,
 // gaps filled. doc: the fetched page, parsed; changed in place. → Readability's article with .blocks and .page (a
 // copy of the page before Readability changed it; null with fill:false), or null.
 function importArticle(doc,o={}){
+  dropComments(unstream(doc));
   const dek=pageDek(doc); // before Readability, which changes the document
   markBareWrappers(unwrapParagraphs(liftArticleHeaders(boxCallouts(doc))));
   const page=o.fill===false?null:doc.cloneNode(true);
@@ -903,4 +939,4 @@ function pagesOf(d){
   }
   return out;
 }
-if(typeof module!=='undefined') module.exports={isPages,pagesOf,nbFold,tagSpans,tagsOf,pastedDate,linesFromPages,blocksFromLines,mdToBlocks,finalize,parseDate,isDateLine,inlineMD,firstUrl,isLoneUrl,noteHTML,noteText,editorToNote,firstUri,sharedLink,decodeBody,isKindleNotebook,kindleNotebook,kindleHighlights,mergeKindle,joinHighlights,withDek,heldShare,unmatched};
+if(typeof module!=='undefined') module.exports={isPages,pagesOf,unstream,dropComments,nbFold,tagSpans,tagsOf,pastedDate,linesFromPages,blocksFromLines,mdToBlocks,finalize,parseDate,isDateLine,inlineMD,firstUrl,isLoneUrl,noteHTML,noteText,editorToNote,firstUri,sharedLink,decodeBody,isKindleNotebook,kindleNotebook,kindleHighlights,mergeKindle,joinHighlights,withDek,heldShare,unmatched};
