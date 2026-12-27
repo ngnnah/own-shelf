@@ -121,7 +121,7 @@ Nhat: "the lesson page is a text page inside page view" and "furigana above the 
 
 Nhat: "change the navbar to fit all in one lines", "newer shelves should go to the top of the view", "allow drag drop to reoder the shelf".
 
-- `#shelf .sh-top` never wraps. Under 1240 px the buttons are icons; under 700 px Add to shelf and the search are too, and the search takes the whole line while it has the focus or holds a search.
+- `#shelf .sh-top` never wraps. Under 1240 px the buttons are icons; under 700 px Add to shelf and the search are too, and the search takes the line beside the logo while it has the focus or holds a search.
 - A new shelf goes on top of the list, and so do the shelves a restore file adds to an arranged list (`importShelf`). **Newest first** (`#shNewest`, beside + New shelf, hidden when nothing would move) sorts the shelves there already, with Undo: by the time in a shelf's id, or its oldest book's `added` for one that came in a restore file.
 - A shelf drags by its name (hold on a touch screen) or by the six-dot grip at the end of its line (no hold). In Grid a tile drags too: hold it 0.4 s, or drag with the mouse. A tile held and let go in place opens its dialog, as before.
 

@@ -2040,7 +2040,7 @@ html.an-lock,html.an-lock body{overflow:hidden}
 .an-li:hover{background:var(--paper)}
 /* the shelf's top bar is one line at every width (Nhat: "change the navbar to fit all in one lines"). Under 1240 px the buttons
    are icons (Add to shelf keeps its words down to 700 px). Under 700 px the search is an icon too: tapped, or holding a
-   search, it takes the whole line until it's cleared or left empty */
+   search, it takes the line beside the logo (which clears a search) until it's cleared or left empty */
 #shelf .sh-top{flex-wrap:nowrap;gap:.5rem}
 #shelf .sh-top>*{flex:none}
 #shelf .sh-top .search{flex:0 1 260px;min-width:0}
@@ -2061,10 +2061,10 @@ html.an-lock,html.an-lock body{overflow:hidden}
   #shelf .sh-top .search{order:0;flex:0 0 44px;height:44px}
   #shelf .sh-top .search input{height:44px;padding:0;color:transparent;cursor:pointer}
   #shelf .sh-top .search input::placeholder{color:transparent}
-  #shelf .sh-top .search:is(:focus-within,:has(input:not(:placeholder-shown))){flex:1 1 100%}
+  #shelf .sh-top .search:is(:focus-within,:has(input:not(:placeholder-shown))){flex:1 1 0}
   #shelf .sh-top .search:is(:focus-within,:has(input:not(:placeholder-shown))) input{padding:0 2.8rem 0 2.4rem;color:var(--ink);cursor:text}
   #shelf .sh-top .search:is(:focus-within,:has(input:not(:placeholder-shown))) input::placeholder{color:var(--muted)}
-  #shelf .sh-top:has(.search:is(:focus-within,:has(input:not(:placeholder-shown))))>:not(.search){display:none}
+  #shelf .sh-top:has(.search:is(:focus-within,:has(input:not(:placeholder-shown))))>:not(.search,.brand){display:none}
 }
 @media (max-width:360px){ /* 40 px wide, still 44 tall: seven in 288 px */
   #shelf .sh-top .btn:not(.x),#shelf .sh-top #setBtn{width:40px;min-width:0;padding:0}
