@@ -47,6 +47,16 @@ export async function quit(browser){const p=browser.process();await browser.clos
 // Either way the file gets a fresh browser context (like a new incognito window): its own storage, cache,
 // service workers and downloads, so nothing carries over from one file to the next.
 // o.args: extra Chrome flags; the file then gets its own Chrome even under run.mjs's shared one (offline.mjs maps the CDN hosts to a local server).
+// Runs in the page: true if a toast with a button was over the middle of sel, where page.click presses, and is now closed.
+function uncover(sel){
+  const t=document.querySelector('#toast');if(!t||!t.matches('.on.act')) return false;
+  let e;try{e=document.querySelector(sel);}catch(err){return false;} // a Puppeteer-only selector
+  if(!e||t.contains(e)) return false;
+  e.scrollIntoViewIfNeeded();t.getAnimations().forEach(a=>a.finish()); // where both end up, not where they are mid-slide
+  const r=e.getBoundingClientRect(),b=t.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;
+  if(x<b.left||x>b.right||y<b.top||y>b.bottom) return false;
+  t.classList.remove('on');return true;
+}
 export async function start(name,port,o={}){
   port+=Number(process.env.TEST_PORT_OFFSET||0);
   const srv=await serve(port);
@@ -66,6 +76,10 @@ export async function start(name,port,o={}){
     async newPage(){
       const p=await context.newPage();await p.setViewport({width:390,height:844,deviceScaleFactor:2});
       if(process.env.TEST_CPU_SLOWDOWN) await p.emulateCPUThrottling(Number(process.env.TEST_CPU_SLOWDOWN));
+      // A toast with a button ("Note saved · Undo") stays 6 s and takes the clicks meant for what it covers, such as Remove in
+      // Book details: page.click would press the toast and the next wait time out. Close it first if it covers the target.
+      const click=p.click.bind(p);
+      p.click=async(sel,opts)=>{if(await p.evaluate(uncover,sel)) console.log(`  (closed a toast that covered ${sel})`);return click(sel,opts);};
       p.on('pageerror',e=>errors.push('pageerror: '+e.message));
       p.on('console',m=>{if(m.type()==='error')errors.push('console: '+m.text());});
       return p;
