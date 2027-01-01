@@ -117,6 +117,17 @@ Nhat: "the lesson page is a text page inside page view" and "furigana above the 
 - Lesson cards (v80, 2026-12-27; Nhat: "improve layout, add mobile-first UI elements to help with learning"): a restore file's paragraph can say what it is with `les` (`LES` in `app.js`: jp, ro, mean, exjp, words, rule, q, a). `lessonHTML` draws each item as a box: Japanese large with a Listen button (the device's own Japanese voice), romaji, meaning. The bar at the top has Romaji and Quiz (kept in `prefs.lesNoRomaji`, `prefs.lesQuiz`); Quiz covers each meaning until tapped, and a page left behind is covered again. An `a` is always covered. Previous and Next lesson end the card. Text without `les` draws as before, with the bar and the two buttons.
 - Only the iPhone can confirm: selecting in a card (handles, the docked toolbar), a sideways swipe on a scrolling card, the Japanese font.
 
+## The Notebook's memory (v83, 2027-01-01)
+
+Nhat: "highlights and words... long to load. then fail", with iPhone Safari's "A problem repeatedly occurred" on `?view=notebook&tab=words`: the page ran out of memory. Every tab read every marked book whole, all at once; a manga chapter is several MB of pictures.
+
+- **Per tab** (`nbGather`): Highlights reads the books with a mark, Words only those with a coral highlight (To sort), Commonplace none. Once per opening.
+- **Three at a time** (`bookPool`, `BOOK_PAR`), each cut down to its entries before the next (`nbBook`); `bmCounts` uses it too. The reads save nothing on the device (`keep: false`).
+- **Small pictures** (`nbThumb`): a page's picture is kept as a copy 264 px on its short side.
+- **Kept while the app is open** (`NBC`): the next opening reads each book's marks, and the book only when they changed.
+- The export holds the entries, not the books (`gatherExport`).
+- Test: `tests/browser/notebookload.mjs`.
+
 ## The top bar and the shelves' order (v82, 2026-12-28)
 
 Nhat: "change the navbar to fit all in one lines", "newer shelves should go to the top of the view", "allow drag drop to reoder the shelf".
