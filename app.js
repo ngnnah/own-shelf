@@ -131,8 +131,17 @@ let bmCounting=null;
 function bmCounts(){
   const old=META.filter(m=>m.bm===undefined&&!(DOC&&DOC.id===m.id));
   if(!old.length) return bmCounting||Promise.resolve();
-  return bmCounting=(bmCounting||Promise.resolve()).then(()=>Promise.all(old.filter(m=>m.bm===undefined).map(async m=>{
-    const [d,s]=await Promise.all([DB.get('doc:'+m.id),DB.get('state:'+m.id)]);m.bm=d?bmLive(d,(s||{}).bm).length:((s||{}).bm||[]).length;await DB.put('meta:'+m.id,m);})));
+  return bmCounting=(bmCounting||Promise.resolve()).then(()=>bookPool(old.filter(m=>m.bm===undefined),async m=>{
+    const s=await DB.get('state:'+m.id),l=(s||{}).bm||[],d=l.length?await DB.get('doc:'+m.id,{keep:false}):null;m.bm=d?bmLive(d,l).length:l.length;await DB.put('meta:'+m.id,m);}));
+}
+// Reading many books: BOOK_PAR at a time, fn keeping only what it needs of each. A manga chapter is several MB of pictures, and
+// reading every marked one at once ran the iPhone out of memory (2027-01-01). → the results in the list's order; a book that
+// can't be read is undefined.
+const BOOK_PAR=3;
+async function bookPool(list,fn){
+  const out=new Array(list.length);let i=0;
+  await Promise.all(Array.from({length:Math.min(BOOK_PAR,list.length)},async()=>{while(i<list.length){const k=i++;try{out[k]=await fn(list[k]);}catch(e){console.warn('Reading a book',e);}}}));
+  return out;
 }
 const hasMarks=m=>m.hl>0||m.bm>0;
 async function saveMeta(){ if(!DOC) return; const m=metaFor(DOC,{...ST,hl:HL}); META=META.filter(x=>x.id!==m.id).concat(m); await DB.put('meta:'+m.id,m); }
@@ -2697,18 +2706,19 @@ function entriesFor(doc,hl,bm=[]){
 }
 async function gatherExport(){
   let books=[];
-  if(EX.scope==='book'&&DOC) books=[{doc:DOC,hl:HL,bm:ST.bm||[]}];
+  const part=(doc,hl,bm)=>({doc:{...doc,blocks:[]},entries:entriesFor(doc,hl,bm).filter(e=>!EX.notesOnly||e.note)}); // the book's text and pages aren't held
+  if(EX.scope==='book'&&DOC) books=[part(DOC,HL,ST.bm||[])];
   else{
     await bmCounts();
     let ms=META.filter(hasMarks).sort((a,b)=>b.added-a.added);
     if(EX.scope==='pick') ms=pickGroups().flatMap(g=>g.books).filter(m=>EX.pick.has(m.id));
     else if(EX.scope==='series'&&DOC){const ids=(seriesOf(DOC.id)||{ids:[DOC.id]}).ids;ms=ids.map(id=>META.find(m=>m.id===id)).filter(m=>m&&(hasMarks(m)||m.id===DOC.id));}
     for(const m of ms){
-      if(DOC&&m.id===DOC.id){books.push({doc:DOC,hl:HL,bm:ST.bm||[]});continue;} // the open book's highlights may not be saved yet
-      const d=await DB.get('doc:'+m.id),s=await DB.get('state:'+m.id);if(d&&s) books.push({doc:d,hl:s.hl||[],bm:s.bm||[]});
+      if(DOC&&m.id===DOC.id){books.push(part(DOC,HL,ST.bm||[]));continue;} // the open book's highlights may not be saved yet
+      const d=await DB.get('doc:'+m.id,{keep:false}),s=await DB.get('state:'+m.id);if(d&&s) books.push(part(d,s.hl||[],s.bm||[]));
     }
   }
-  return books.map(b=>({doc:b.doc,entries:entriesFor(b.doc,b.hl,b.bm).filter(e=>!EX.notesOnly||e.note)})).filter(b=>b.entries.length);
+  return books.filter(b=>b.entries.length);
 }
 // The books that have highlights, by shelf in shelf order (Unsorted last), each shelf's books in reading order.
 const pickGroups=()=>[...shelves().map(s=>s.id),''].map(id=>{
@@ -3185,7 +3195,8 @@ $('#linkPaste').onclick=()=>readClip().then(c=>{
 
 /* ================= notebook ================= */
 // Every highlight on the shelf, newest first. Read-only; the books are reloaded each time it opens.
-let NB={items:[],f:'all',book:'',run:0};
+// got: what this opening has read, 0 nothing, 1 the coral highlights (To sort), 2 every mark; wait: that read
+let NB={items:[],f:'all',book:'',run:0,got:0,wait:null};
 const nbCount=(n,w)=>`<b>${n}</b> ${w}${n===1?'':'s'}`;
 // The Notebook's address: ?view=notebook, plus tab=words|commonplace (Highlights is the default and has none), filter=
 // (Highlights: note, bm or a colour key; Words: words, facts or sort), inbook=<book id> (Highlights and Words) and
@@ -3218,20 +3229,57 @@ async function openNotebook(o={}){
   const tabP=nbTab(r.tab,true,r);
   $('#nbQ').value='';$('#nbStats').innerHTML='';$('#nbCtrl').classList.add('hidden');
   $('#nbList').innerHTML='<div class="empty">Gathering your highlights…</div>';
-  await bmCounts();if(run!==NB.run) return;
-  const books=(await Promise.all(META.filter(hasMarks).map(async m=>{const [d,s]=await Promise.all([DB.get('doc:'+m.id),DB.get('state:'+m.id)]);return d&&s?{doc:d,hl:s.hl||[],bm:s.bm||[]}:null;}))).filter(Boolean);
-  if(run!==NB.run) return;
-  sortLoaded(books);
-  NB.items=books.flatMap(({doc,hl,bm})=>entriesFor(doc,hl,bm).map(e=>Object.assign(e,{book:doc.id,title:doc.title,hay:nbFold([...(e.bm?[e.full]:e.text),e.pic?picWords(e.pic):'',noteText(e.note),doc.title,doc.author].join(' '))})))
-    .sort((a,b)=>(b.at||0)-(a.at||0));
+  NB.items=[];NB.got=0;NB.wait=null;
+  await nbGather(prefs.nbTab);await tabP;if(run!==NB.run) return;
+  nbSync();if(o.y) window.scrollTo(0,o.y);
+}
+// Reads the books a tab needs, once per opening: Highlights every book with a mark, Words the ones with coral highlights (To
+// sort), Commonplace none.
+function nbGather(tab){
+  const want=tab==='hl'?2:tab==='wd'?1:0;
+  if(want>NB.got){NB.got=want;NB.wait=nbRead(want===2,NB.run);}
+  return NB.wait;
+}
+async function nbRead(all,run){
+  const live=()=>run===NB.run&&nbShown();
+  if(all){await bmCounts();if(!live()) return;}
+  const got=(await bookPool(META.filter(all?hasMarks:m=>m.hl>0),m=>live()?nbBook(m,all):null)).filter(Boolean);
+  if(!live()) return;
+  if(!SORT.items) sortLoaded(got); // once read for Words, a visit to To sort goes on
+  if(!all) return;
+  NB.items=got.flatMap(c=>c.items).sort((a,b)=>(b.at||0)-(a.at||0));
   const bk=[...new Map(NB.items.map(e=>[e.book,e.title]))].sort((a,b)=>a[1].localeCompare(b[1]));
   $('#nbBook').innerHTML='<option value="">All books</option>'+bk.map(([id,t])=>`<option value="${id}">${esc(t)}</option>`).join('');
   $('#nbBook').value=NB.book;NB.book=$('#nbBook').value; // an unknown book is All books
   const nm=NB.items.filter(e=>e.bm).length,n=NB.items.length-nm;
   $('#nbStats').innerHTML=n||nm?`${nbCount(n,'highlight')} · ${nbCount(NB.items.filter(e=>e.note).length,'note')} · ${nbCount(bk.length,'book')}${nm?` · ${nbCount(nm,'bookmark')}`:''}`:'';
   $('#nbCtrl').classList.toggle('hidden',!NB.items.length);
-  renderNotebook();nbSync();
-  await tabP;if(run===NB.run&&o.y) window.scrollTo(0,o.y);
+  renderNotebook();
+}
+// What the Notebook shows of one book: its entries (items) and its coral highlights (sort), never the book itself. Kept while
+// the app is open, so the next opening reads only the marks, and the book again when they changed.
+const NBC=new Map();
+async function nbBook(m,all){
+  const db=DB,s=await db.get('state:'+m.id);if(!s) return null;
+  const hl=s.hl||[],bm=s.bm||[];
+  if(!all&&!hl.some(h=>h.color==='coral'&&!h.img)) return null;
+  const sig=JSON.stringify([libSig(m),m.title,m.author,hl,bm]),was=NBC.get(m.id);
+  if(was&&was.db===db&&was.sig===sig) return was;
+  const doc=await db.get('doc:'+m.id,{keep:false});if(!doc) return null;
+  const items=entriesFor(doc,hl,bm).map(e=>Object.assign(e,{book:doc.id,title:doc.title,hay:nbFold([...(e.bm?[e.full]:e.text),e.pic?picWords(e.pic):'',noteText(e.note),doc.title,doc.author].join(' '))}));
+  for(const e of items) for(const k of ['pic','pagePic']) if(e[k]) e[k]=await nbThumb(e[k]);
+  const c={db,sig,id:m.id,items,sort:sortItems(doc,hl)};NBC.set(m.id,c);return c;
+}
+// A page's picture is drawn at 88 px in the list: keep a small copy of a big one, not the page
+async function nbThumb(p){
+  if(!/^data:image\//.test(p.src||'')||p.src.length<6e4) return p;
+  try{
+    const img=new Image();img.src=p.src;await img.decode();
+    const k=Math.min(1,264/Math.min(img.width,img.height)),c=document.createElement('canvas');
+    c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+    const src=c.toDataURL('image/jpeg',.8);c.width=c.height=0;img.src='';
+    return {...p,src};
+  }catch(e){return p;}
 }
 function renderNotebook(){
   if(!NB.items.length){$('#nbList').innerHTML='<div class="empty">No highlights yet.<br>Select any passage while reading and pick a color.</div>';return;}
@@ -3267,7 +3315,7 @@ function nbTab(tab,opening,r){
   }
   $('#nbStats').classList.toggle('hidden',tab!=='hl');$('#wdStats').classList.toggle('hidden',tab!=='wd');$('#cpStats').classList.toggle('hidden',tab!=='cp');
   if(opening){$('#wdQ').value='';$('#wdBook').value='';WD.f=r&&tab==='wd'?r.f:'all';WD.want=r&&tab==='wd'?r.inbook:'';cpReset();CP.topic=r&&tab==='cp'?r.topic:'';}
-  else nbSync();
+  else{nbSync();nbGather(tab);}
   if(tab==='wd') return openWords(opening);
   if(tab==='cp') return openCommonplace();
 }
@@ -4100,21 +4148,22 @@ let SORT=sortReset();
 function sortReset(items=null){return {items,keep:new Set(),taps:new Map(),prev:new Map(),blank:new Map(),skipped:false};}
 // From the books the Notebook read: each coral highlight with its text (its blocks joined with a space) and its words,
 // each word's place in the text (a, z) and in its block (k: which segment, s, e).
-function sortLoaded(books){
+function sortLoaded(got){
   const added=id=>(META.find(m=>m.id===id)||{}).added||0;
-  SORT.items=[...books].sort((a,b)=>added(b.doc.id)-added(a.doc.id)).flatMap(({doc,hl})=>{
-    const coral=hl.filter(h=>h.color==='coral'&&!h.img);if(!coral.length) return []; // a picture has no words to sort
-    const blocks={},byId=new Map(coral.map(h=>[h.id,h]));
-    doc.blocks.forEach(b=>{if(b.text!==undefined) blocks[b.id]=b;});(doc.notes||[]).forEach(n=>{blocks[n.id]={id:n.id,text:n.text};});
-    return entriesFor(doc,coral).map(e=>{
-      const h=byId.get(e.id),segs=h.segs.filter(g=>blocks[g.pid]).map(g=>({pid:g.pid,s:g.s,e:g.e,b:blocks[g.pid]}));
-      let text='';const toks=[];
-      segs.forEach((g,k)=>{if(k) text+=' ';const t=g.b.text.slice(g.s,g.e),o=text.length;wordsIn(t).forEach(w=>toks.push({a:o+w.s,z:o+w.e,k,s:g.s+w.s,e:g.s+w.e}));text+=t;});
-      return {key:doc.id+'|'+h.id,bookId:doc.id,title:doc.title,section:e.section,h,segs,text,toks,hay:nbFold([text,noteText(h.note),doc.title,doc.author].join(' '))};
-    });
-  });
+  SORT.items=[...got].sort((a,b)=>added(b.id)-added(a.id)).flatMap(c=>c.sort);
   if($('#nbPanelWd').classList.contains('hidden')) return;
   if(WD.f==='sort') renderWords(); else wdChips();
+}
+function sortItems(doc,hl){
+  const coral=hl.filter(h=>h.color==='coral'&&!h.img);if(!coral.length) return []; // a picture has no words to sort
+  const blocks={},byId=new Map(coral.map(h=>[h.id,h]));
+  doc.blocks.forEach(b=>{if(b.text!==undefined) blocks[b.id]=b;});(doc.notes||[]).forEach(n=>{blocks[n.id]={id:n.id,text:n.text};});
+  return entriesFor(doc,coral).map(e=>{
+    const h=byId.get(e.id),segs=h.segs.filter(g=>blocks[g.pid]).map(g=>({pid:g.pid,s:g.s,e:g.e,b:blocks[g.pid]}));
+    let text='';const toks=[];
+    segs.forEach((g,k)=>{if(k) text+=' ';const t=g.b.text.slice(g.s,g.e),o=text.length;wordsIn(t).forEach(w=>toks.push({a:o+w.s,z:o+w.e,k,s:g.s+w.s,e:g.s+w.e}));text+=t;});
+    return {key:doc.id+'|'+h.id,bookId:doc.id,title:doc.title,section:e.section,h,segs,text,toks,hay:nbFold([text,noteText(h.note),doc.title,doc.author].join(' '))};
+  });
 }
 // the highlights the search and book filter let through
 function sortBase(){
