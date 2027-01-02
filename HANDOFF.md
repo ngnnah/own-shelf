@@ -1,6 +1,6 @@
 # Hand-off: own-shelf
 
-The note to read at the start of a session. Checked against `main` at v83 on 2027-01-02. It replaces a much longer one, now [docs/handoff-archive.md](docs/handoff-archive.md): **outdated**, but searchable for how a feature behaves or why it was made.
+The note to read at the start of a session. Checked against `main` at v84 on 2027-01-02. It replaces a much longer one, now [docs/handoff-archive.md](docs/handoff-archive.md): **outdated**, but searchable for how a feature behaves or why it was made.
 
 own-shelf is Nhat's reading app: books, pasted articles, web pages, Kindle notes, manga and an anime list, read mostly as an iPhone home-screen app. It runs on **GitHub Pages**, **Firebase** (Google sign-in, Firestore sync) and a **Cloudflare Worker** (link import).
 
@@ -12,8 +12,7 @@ own-shelf is Nhat's reading app: books, pasted articles, web pages, Kindle notes
 
 1. **Back up shelf on a big library.** `exportShelf` (`store.js`) loads every book, pictures included, into one object before writing the file. With many manga chapters it may run out of memory, as the Notebook did before v83. That is read from the code, not tested.
 2. **Try the features on a real iPhone** that have only run in headless Chrome: the list [below](#not-yet-tried-on-a-real-iphone).
-3. **Branch `lazy-notebook` (v84), in progress:** the Notebook a page at a time and kept on the device, covers drawn as you reach them, a shorter main page. Not in `main` as of this note.
-4. **Branch `book-pictures`, kept on purpose:** Nhat will return to finish it. Don't delete it. One commit from 2026-12-08: **Picture** in the selection toolbar adds an image after a paragraph, with Remove and Undo (`tests/browser/bookpictures.mjs`). Only the file picker is built, not paste or drop. It started at v14, so bring it up to date with `main` and give it a new `VERSION` first.
+3. **Branch `book-pictures`, kept on purpose:** Nhat will return to finish it. Don't delete it. One commit from 2026-12-08: **Picture** in the selection toolbar adds an image after a paragraph, with Remove and Undo (`tests/browser/bookpictures.mjs`). Only the file picker is built, not paste or drop. It started at v14, so bring it up to date with `main` and give it a new `VERSION` first.
 
 Every other branch on GitHub at this date was merged into `main` and is done with. Some went in as rewritten commits, so Git may still call them unmerged, and a few were later replaced or reverted.
 
@@ -54,7 +53,9 @@ Known gaps, none urgent: Commonplace steps 2 and 3 of its [spec](docs/superpower
 
 **Books of pages** (manga). `isPages`: every block is a picture, or `doc.layout` is `'pages'` (lesson chapters with text cards and furigana). They open in page view, right to left. Titles like "Name · 46.5. Title" make a series (`chapNum`, `seriesOf`, `shelfParts`).
 
-**Notebook.** `nbGather` reads only the books a tab needs, three at a time (`BOOK_PAR`), and keeps just what it shows.
+**Notebook.** The marks, which are small, give the order and the counts. Highlights shows 20 cards at a time (`NB_PAGE`) and reads a book only for a card on show or a search, two at once (`NB_PAR`). What it read is kept on the device (`nbBook`), so a reload carries on from there. Words reads only books with a Coral highlight, three at a time (`BOOK_PAR`).
+
+**Shelf.** Covers and list rows are drawn as you reach them (`lazyHTML`, `lzFill`), so the page doesn't hold the whole shelf.
 
 **Anime.** One record per show, `anime:<id>`, with a small index of its moments. Each moment's picture is its own record, `moment:<id>`, with a 320 px copy in `momentthumb:<id>`; lists read only the small copies. A show's status comes from its dates (`statusOf`). Pages: `?view=anime`, `&show=<id>`.
 
@@ -101,6 +102,7 @@ Known gaps, none urgent: Commonplace steps 2 and 3 of its [spec](docs/superpower
 - Fields under 16 px make iOS zoom in. Fix sideways overflow where it starts; `overflow.mjs` checks 375 and 320 px.
 
 **Shelf code**
+- Anything that acts on a whole shelf must work from `META`, or call `lzRest` first, never from the covers in the page.
 - A new kind of drop target must join the selector in `placeGhost`.
 - A new way to delete a word must call `deleteWord`.
 
