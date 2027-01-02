@@ -12,7 +12,7 @@
 import {start,enterLocalMode,addMarkdown,sleep,waitForFile} from './lib.mjs';
 import {SEMANTICS,SDK} from './fakefirebase.mjs';
 import {join} from 'node:path';
-import {readFileSync} from 'node:fs';
+import {readFileSync,writeFileSync} from 'node:fs';
 
 const FAKE={
   app:'export const initializeApp=c=>({options:c});',
@@ -109,6 +109,24 @@ await t.run(async()=>{
   const B=await cloudPage();
   await B.goto(t.base,{waitUntil:'networkidle0'});await B.waitForSelector('#reader:not(.hidden)');await frames(B);
   ok('B opens the book with A\'s bookmark',(await ribbons(B))===1);
+
+  // a picture added on A to a book B already holds: B shows it, and B's own edit of the book's details doesn't lose it
+  const png=await A.evaluate(()=>{const c=document.createElement('canvas');c.width=90;c.height=60;c.getContext('2d').fillRect(0,0,90,60);return c.toDataURL('image/png').split(',')[1];});
+  const pf=join(t.tmp,'pic.png');writeFileSync(pf,Buffer.from(png,'base64'));
+  await A.bringToFront();
+  await A.evaluate(()=>{const e=document.querySelectorAll('#col p.hp')[3];e.scrollIntoView({block:'center'});const r=document.createRange();r.selectNodeContents(e);getSelection().removeAllRanges();getSelection().addRange(r);});
+  await A.waitForSelector('#tool:not(.hidden) [data-a="pic"]');
+  const bookWrites=p=>p.evaluate(()=>window.__writes.filter(w=>w.path.includes('/books/')).length),bw=await bookWrites(A);
+  const [fc]=await Promise.all([A.waitForFileChooser(),A.click('#tool [data-a="pic"]')]);await fc.accept([pf]);
+  const pics=p=>p.$$eval('#col .bkrm',l=>l.length);
+  ok('A adds a picture without writing the book again',await until(async()=>(await pics(A))===1)&&(await bookWrites(A))===bw);
+  await B.bringToFront();
+  ok('B, which already held the book, draws A\'s picture with no reload',await until(async()=>(await pics(B))===1)&&await until(()=>B.$eval('#col .bkrm',b=>b.closest('figure').querySelector('img').src.startsWith('data:image/jpeg'))));
+  await B.evaluate(()=>document.querySelector('#barTitle').click());await B.waitForSelector('#detM:not(.hidden)');await B.type('#dAuthor',' Jr');await B.evaluate(()=>document.querySelector('#dSave').click());await sleep(600);
+  const held=await X.evaluate(()=>{const o=JSON.parse(localStorage.getItem('__fs'));return {pics:Object.keys(o).filter(k=>k.includes('/pics/')).length,inBook:Object.entries(o).some(([k,v])=>k.includes('/chunks/')&&JSON.stringify(v).includes('"img"'))};});
+  ok('B edits the book\'s details: the picture is still on the server and on both, and not in the text',held.pics===1&&!held.inBook&&(await pics(A))===1&&(await pics(B))===1);
+  await B.evaluate(()=>document.querySelector('#col .bkrm').click());
+  ok('B removes it: it leaves A too',await until(async()=>(await pics(A))===0&&(await pics(B))===0));
 
   // live: B adds a bookmark and a highlight; A takes them in with no reload and no save of its own
   await bookmark(B,2,3);await highlight(B,2,5);

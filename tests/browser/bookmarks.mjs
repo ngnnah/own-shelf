@@ -193,7 +193,10 @@ await t.run(async()=>{
     const text=Math.max(...[...g.getClientRects()].map(x=>x.right)),edge=r.right-parseFloat(cs.right),left=edge-parseFloat(cs.width);
     return {gap:left-text,edge,vw:innerWidth,pe:cs.pointerEvents,bg:cs.backgroundColor,w:parseFloat(cs.width)};}));
   const selectPara=async(s,p)=>{const pid=await pidOf(s,p);await scrollTo(s,p);await t.select(`#col .hp[data-pid="${pid}"]`);await sleep(100);return pid;};
-  const toolInfo=()=>page.evaluate(()=>{const tl=document.querySelector('#tool'),r=tl.getBoundingClientRect(),b=tl.querySelector('[data-a="bm"]'),kids=[...tl.children].map(k=>k.getBoundingClientRect()).filter(k=>k.width>0);
+  // Picture on a phone: the four colours on one row, Note, Word, Picture and Bookmark on the next, every target at least 44 px
+const twoRows=()=>page.evaluate(()=>{const row=q=>[...document.querySelectorAll(q)].map(b=>b.getBoundingClientRect()),a=row('#tool .sw'),b=row('#tool .tb,#tool .bmt'),same=l=>l.every(r=>Math.abs(r.top-l[0].top)<2&&r.width>=44&&r.height>=44);
+  return a.length===4&&b.length===4&&same(a)&&same(b)&&b[0].top>=a[0].bottom;});
+const toolInfo=()=>page.evaluate(()=>{const tl=document.querySelector('#tool'),r=tl.getBoundingClientRect(),b=tl.querySelector('[data-a="bm"]'),kids=[...tl.children].map(k=>k.getBoundingClientRect()).filter(k=>k.width>0);
     return {docked:tl.classList.contains('docked'),left:r.left,right:r.right,h:r.height,fits:tl.scrollWidth<=tl.clientWidth,oneRow:Math.max(...kids.map(k=>k.top+k.height/2))-Math.min(...kids.map(k=>k.top+k.height/2))<3,inside:kids.every(k=>k.left>=r.left-.5&&k.right<=r.right+.5),
       bm:!!b,label:b&&b.getAttribute('aria-label'),pressed:b&&b.getAttribute('aria-pressed'),filled:b&&b.querySelector('path').getAttribute('fill'),bw:b&&b.getBoundingClientRect().width,bh:b&&b.getBoundingClientRect().height,sw:Math.min(...[...tl.querySelectorAll('.sw')].map(x=>x.getBoundingClientRect().width))};});
   await phone(390);
@@ -205,7 +208,7 @@ await t.run(async()=>{
   const pA=await selectPara(1,2);
   let ti=await toolInfo();
   ok('selecting text at 390 px shows the toolbar with a Bookmark button, not pressed',ti.docked&&ti.bm&&ti.label==='Bookmark'&&ti.pressed==='false'&&ti.filled==='none'&&ti.bw>=30&&ti.bh>=34);
-  ok('the toolbar still fits at 390 px: one row, inside the screen',ti.fits&&ti.oneRow&&ti.inside&&ti.left>=0&&ti.right<=390&&ti.h<80);
+  ok('the toolbar still fits at 390 px: two rows (colours, then the buttons), inside the screen',ti.fits&&await twoRows()&&ti.inside&&ti.left>=0&&ti.right<=390&&ti.h<110);
   await page.screenshot({path:join(shots,'toolbar-390.png')});
   await page.click('#tool [data-a="bm"]');
   await until(()=>document.querySelectorAll('#col .hp.bmk').length===4);
@@ -253,7 +256,7 @@ await t.run(async()=>{
   geo=await ribbonGeo();
   ok('at 320 px the ribbons sit beside the text too',geo.length===5&&geo.every(g=>g.gap>=2&&g.edge<=g.vw));
   await selectPara(1,2);ti=await toolInfo();
-  ok('at 320 px the toolbar fits with the Bookmark button: one row, inside the screen, no wrapping',ti.docked&&ti.bm&&ti.fits&&ti.oneRow&&ti.inside&&ti.left>=0&&ti.right<=320&&ti.bw>=28&&ti.bh>=34);
+  ok('at 320 px the toolbar fits with the Bookmark button: two rows (colours, then the buttons), inside the screen',ti.docked&&ti.bm&&ti.fits&&await twoRows()&&ti.inside&&ti.left>=0&&ti.right<=320&&ti.bw>=28&&ti.bh>=34);
   ok('at 320 px each colour swatch is still wide enough to tap',ti.sw>=30);
   await page.screenshot({path:join(shots,'toolbar-320.png')});
   await noSideways('with the toolbar at 320 px');
