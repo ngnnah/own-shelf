@@ -55,5 +55,6 @@
  "scenes.mjs": 60.0,
  "bookpictures.mjs": 20.0,
  "firstbooks.mjs": 25.0,
- "easyshelf.mjs": 15.0
+ "easyshelf.mjs": 15.0,
+ "chapteropen.mjs": 25.0
 }

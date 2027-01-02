@@ -687,12 +687,15 @@ const errs=[];
   x=await lab(pics(8),[2,2,2,2],{},{fetch:async(id,n,only)=>{if(only) throw new Error('no');return [0,1,2,3].map(i=>({i,blocks:pics(2,i*2)}));}});g=await x.C.getMarked('x',['b3']);
   ok('marked: parts that can\'t be read: the whole book',g.doc.blocks.length===8);
 
-  // opened at a marked page: that page first, and the book whole and in order
-  x=await lab(pics(20),[2,2,2,2,2,2,2,2,2,2]);let seen=null,d=await x.C.get('doc:x',{see:{pid:'b13',at:-1,show:b=>{seen=[b.id,x.log.length];}}});
-  ok('see: the page is shown after one chunk of ten',seen.join()==='b13,1');
-  ok('see: no chunk is read twice, and the book comes whole, in order, and is saved so',x.log.length===10&&new Set(x.log).size===10&&d.blocks.map(b=>b.id).join()===pics(20).map(b=>b.id).join()&&x.log.saved.blocks.length===20);
-  x=await lab(pics(8),[2,2,2,2]);d=await x.C.get('doc:x',{see:{pid:'gone',at:-1,show:()=>{throw new Error('x');}}});
-  ok('see: a page that is nowhere: the book opens all the same',d.blocks.length===8);
+  // opened at a page: that one first, those after it next
+  const see=(o,part)=>({see:{at:-1,begin:async()=>o,part}});
+  x=await lab(pics(20),[2,2,2,2,2,2,2,2,2,2]);let seen=[],d=await x.C.get('doc:x',see({pid:'b13'},(p,n)=>seen.push(p.i+'/'+n)));
+  ok('see: the page\'s chunk first, then those after it, then those before',x.log.join()==='6,7,8,9,0,1,2,3,4,5'&&seen.join()===x.log.map(i=>i+'/10').join());
+  ok('see: the book comes whole, in order, and is saved so',d.blocks.map(b=>b.id).join()===pics(20).map(b=>b.id).join()&&x.log.saved.blocks.length===20);
+  x=await lab(pics(20),[2,2,2,2,2,2,2,2,2,2]);await x.C.get('doc:x',see({pg:9},()=>{}));ok('see: by the page\'s number',x.log[0]===4&&x.log.length===10);
+  x=await lab(lesson,[2,2,2,2,2,2,2],{layout:'pages'});await x.C.get('doc:x',see({pg:5},()=>{}));ok('see: a lesson from its start',x.log.join()==='0,1,2,3,4,5,6');
+  x=await lab(pics(8),[2,2,2,2]);d=await x.C.get('doc:x',see({pid:'gone'},()=>{throw new Error('x');}));
+  ok('see: a page that is nowhere: the book opens all the same',d.blocks.length===8&&x.log.length===4);
 
   // states
   const F=fakeFirestore();F.fs.documentId=()=>'id';F.fs.where=(f,o,l)=>{if(l.length>30) throw new Error('over 30');return l;};F.fs.query=(c,l)=>({...c,l});

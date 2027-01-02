@@ -1,5 +1,5 @@
 // own-shelf app (formerly Upwind). Started as a Claude artifact (Upwind); all data goes through the store.js adapters.
-import {MARKS_VERSION,makeLocal,makeCloud,clearDeviceCopy,backupParts,readBackup,importShelf,BOOKPLATE_MAX,PLATE_BYTES,validPlates,plateRefs,movePlates} from './store.js';
+import {blockNo,MARKS_VERSION,makeLocal,makeCloud,clearDeviceCopy,backupParts,readBackup,importShelf,BOOKPLATE_MAX,PLATE_BYTES,validPlates,plateRefs,movePlates} from './store.js';
 import {firebaseConfig,WORKER_URL} from './config.js';
 import * as AN from './anime.js';
 import {makeDownloads,queueMerge,queueDone,queueLine,queueLeft,QUEUE_TRIES,clearDownloads,expiredIds,sweepDue,agoLabel,totalBytes,dlDaysOf,DL_CHOICES,aheadWanted,lastChapterLine,shelfSummary,toFetch,estimateBytes,needsAsk,progressLine,firstChapters,groupDownloads,sizeText,rangeBetween,pickLine,inOrder} from './downloads.js';
@@ -1536,16 +1536,70 @@ let blockIndex={},order={},secOf={},picIndex={}; // picIndex: the open book's pi
 const BUSY_OUT=4000;
 let busyT=0;
 function busy(on){clearTimeout(busyT);$('#busy').classList.toggle('hidden',!on);$('#busyOut').classList.add('hidden');if(on) busyT=setTimeout(()=>$('#busyOut').classList.remove('hidden'),BUSY_OUT);}
-// The page asked for, over the screen while the rest of its chapter loads: only a picture, nothing of the book is open yet. It goes
-// once the reader has drawn that page (a picture not decoded yet would flash white between the two)
-let peekN=0;
-function peek(src){
-  const n=++peekN,i=new Image();i.src=src;i.alt='';
-  const put=()=>{if(n!==peekN) return;$('#peek').replaceChildren(i);$('#peek').classList.remove('hidden');$('#busy').classList.add('peeking');};
-  i.decode().then(put,()=>{});
+// The pages of a chapter that is still coming, over the screen: the one asked for and, in page view, those after it as they arrive, to
+// swipe on through. They are only looked at: nothing of the book is open until it is whole, so no place, mark or progress can be saved
+// from a part of it. The reader then opens at the page on screen, and this goes once the reader has drawn it (a picture not decoded
+// yet would flash white between the two).
+// PK: the chapter being shown: got (its chunks by number), n (how many), from (the first page's block, once known), pages (drawn), moved (swiped)
+let peekN=0,PK=null;
+const pkBox=$('#peek');
+function peekShow(){pkBox.classList.remove('hidden');$('#busy').classList.add('peeking');}
+// o: {src: a small copy to show first, pid: the block asked for, or pg: the page's number from 0, more: false for that page alone}
+function peekStart(o){
+  peekOff();PK={...o,got:new Map(),n:0,from:null,pages:[],moved:false};
+  pkBox.dir=pgRtl()?'rtl':'ltr';pkBox.classList.toggle('alone',o.more===false);
+  if(!o.src) return;
+  const k=PK,i=new Image();i.src=o.src;i.alt='';
+  i.decode().then(()=>{if(PK!==k||k.pages.length) return;const s=document.createElement('div');s.className='pks';s.append(i);pkBox.replaceChildren(s);peekShow();},()=>{});
 }
-function peekOff(){peekN++;$('#peek').classList.add('hidden');$('#peek').replaceChildren();$('#busy').classList.remove('peeking');}
-function peekDone(img){const n=++peekN,off=()=>{if(n===peekN) peekOff();};if(!img||$('#peek').classList.contains('hidden')) return off();Promise.race([img.decode().catch(()=>{}),new Promise(r=>setTimeout(r,800))]).then(off);}
+// a chunk has come: p {i, blocks}, n: how many the chapter has
+function peekPart(p,n){
+  const k=PK;if(!k) return;
+  k.got.set(p.i,p);k.n=n;$('#busyN').textContent=n>1?` ${k.got.size} of ${n}`:'';
+  const upTo=c=>{const l=[];for(;k.got.has(c);c++) l.push(...k.got.get(c).blocks);return {blocks:l,whole:c>=n};};
+  // a run of text goes on into the next chunk unless a picture or the chapter's end closes it
+  const closed=({blocks,whole})=>{const l=pagesOf({blocks});if(l.length&&l[l.length-1].text&&!whole) l.pop();return l;};
+  if(!k.from){
+    if(k.pid){if(p.blocks.some(b=>b.id===k.pid)) k.from={c:p.i,pid:k.pid};}
+    else{
+      const l=closed(upTo(0));
+      if(l.length>k.pg){const pid=l[k.pg].pid;k.from={c:[...k.got.values()].find(x=>x.blocks.some(b=>b.id===pid)).i,pid};}
+      else{const b=p.blocks.every(x=>x.t==='img')&&p.blocks.find(x=>blockNo(x.id)===k.pg);if(b) k.from={c:p.i,pid:b.id};} // numbered from 0, as the app numbers them
+    }
+    if(!k.from) return;
+  }
+  const r=upTo(k.from.c),at=r.blocks.findIndex(b=>b.id===k.from.pid),l=closed({...r,blocks:r.blocks.slice(at)}),was=k.pages.length;
+  k.pages=k.more===false?l.slice(0,1):l;
+  if(k.pages.length===was) return;
+  const add=k.pages.slice(was).map(p=>{const s=document.createElement('div');s.className='pks';
+    if(p.text){s.classList.add('txt');s.innerHTML='<div class="pkcard">'+p.blocks.filter(b=>b.les!=='a'&&!(b.les==='mean'&&prefs.lesQuiz)).map(b=>blockHTML(b,false,true).replace(/ id="h-[^"]*"/,'')).join('')+'</div>';}
+    return s;});
+  k.slides=(k.slides||[]).concat(add);
+  if(was){if(k.slides[0].isConnected){pkBox.append(...add);peekFill();}return;} // the first is still being decoded: they go in with it
+  const first=()=>{if(PK!==k) return;pkBox.replaceChildren(...k.slides);pkBox.scrollLeft=0;peekFill();peekShow();};
+  if(k.pages[0].text){first();return;}
+  const i=new Image();i.src=k.pages[0].blocks[0].src;i.alt='';add[0].append(i);i.decode().then(first,first);
+}
+const peekAt=()=>Math.min(PK.pages.length-1,Math.max(0,Math.round(Math.abs(pkBox.scrollLeft)/(pkBox.clientWidth||1))));
+function peekFill(){ // the pages near the one on screen hold their picture, as in the pager
+  if(!PK||!PK.pages.length) return;const at=peekAt();
+  [...pkBox.children].forEach((s,i)=>{const p=PK.pages[i],im=s.querySelector(':scope>img');if(!p||p.text) return;
+    if(Math.abs(i-at)<=2){if(!im){const e=document.createElement('img');e.alt='';e.decoding='async';e.draggable=false;e.src=p.blocks[0].src;s.append(e);}}else if(im) im.remove();});
+}
+let pkT=0,pkFinger=0;
+pkBox.addEventListener('scroll',()=>{if(!PK||!PK.pages.length) return;pkT=performance.now();if(peekAt()!==(PK.at||0)){PK.at=peekAt();PK.moved=true;peekFill();}},{passive:true});
+for(const k of ['touchstart','touchend','touchcancel']) pkBox.addEventListener(k,e=>{pkFinger=e.touches.length;pkT=performance.now();},{passive:true});
+pkBox.onclick=e=>{ // the sides turn the page, as in the pager
+  if(!PK||!PK.pages.length) return;const x=e.clientX/innerWidth,d=x<1/3?-1:x>2/3?1:0;
+  if(d){const to=Math.max(0,Math.min(PK.pages.length-1,peekAt()+(pgRtl()?-d:d)));pkBox.scrollTo({left:(pgRtl()?-1:1)*to*pkBox.clientWidth});}
+};
+// The chapter is whole: a swipe under way is let finish. → the page the reader should open at, if it isn't the one asked for
+async function peekEnd(){
+  for(const end=performance.now()+3000;PK&&performance.now()<end&&(pkFinger||performance.now()-pkT<160);) await new Promise(r=>setTimeout(r,40));
+  return PK&&PK.moved?PK.pages[peekAt()].pid:null;
+}
+function peekOff(){peekN++;PK=null;pkFinger=0;pkBox.classList.add('hidden');pkBox.classList.remove('done');pkBox.replaceChildren();$('#busy').classList.remove('peeking');$('#busyN').textContent='';}
+function peekDone(img){pkBox.classList.add('done');const n=++peekN,off=()=>{if(n===peekN) peekOff();};if(!img||$('#peek').classList.contains('hidden')) return off();Promise.race([img.decode().catch(()=>{}),new Promise(r=>setTimeout(r,800))]).then(off);}
 // A book that didn't open leaves the screen as it was: the pager back on its page (it had gone to the next chapter's slide), and at launch the shelf, never a blank screen
 function notOpened(forget){
   busy(false);peekOff();
@@ -1572,9 +1626,19 @@ async function openBookNow(id,opts,tok){
   if(fromShelf&&shelfOnly) shelfBack={id:shelfOnly,y:scrollY};
   busy(true);peekOff();
   const t0=performance.now();
-  // a marked page tapped in the Notebook: its small copy at once, then the page itself, while the rest of the chapter comes
-  const pk=opts&&opts.peek;if(pk) peek(pk.src);
-  const see=opts&&opts.pid&&(META.find(x=>x.id===id)||{}).words===0?{pid:opts.pid,at:pk?pk.at:-1,show:b=>{if(tok===openTok&&b.t==='img') peek(b.src);}}:undefined;
+  // a book of pages that has to be fetched: the page asked for first (a bookmark's, or the one last read), then those after it
+  const pages=(META.find(x=>x.id===id)||{}).words===0,pk=opts&&opts.peek;let see;
+  if(pages&&DB.kind==='cloud'&&!(opts&&opts.hl)&&!(opts&&opts.pg==='last')&&(pgMode()||opts&&opts.pid)){
+    see={at:pk?pk.at:-1,part:(p,n)=>{if(tok===openTok) peekPart(p,n);},
+      begin:async()=>{ // asked only when the book isn't on this device
+        if(opts&&opts.pid) return {pid:opts.pid};
+        let pg=opts&&opts.pg;
+        if(pg===undefined){const s=(await DB.states([id],{cached:true}).catch(()=>new Map())).get(id)||await DB.get('state:'+id).catch(()=>null);pg=s&&s.pg||0;}
+        if(tok===openTok) peekStart({pg});
+        return {pg};
+      }};
+    if(opts&&opts.pid) peekStart({pid:opts.pid,src:pk&&pk.src,more:pgMode()});
+  }
   let d,thrown=false;
   try{d=await DB.get('doc:'+id,see&&{see});}catch(e){console.warn('Opening a book',e);thrown=true;} // a read that throws must not leave "Loading…" on screen
   if(tok!==openTok) return;
@@ -1593,7 +1657,9 @@ async function openBookNow(id,opts,tok){
   // (other devices' marks) go to onRemoteState while this book is open.
   const w=await DB.openState(id,(s,info)=>onRemoteState(id,s,info));
   const st=w.state||{hl:[],pos:0,maxP:0,done:[]};
+  const onPage=await peekEnd(); // swiped on while it loaded
   if(tok!==openTok){w.close();return;} // another book was asked for meanwhile, or Cancel
+  if(onPage) opts={...opts,pid:onPage,pg:undefined};
   closeStateWatch(); // the book left behind
   const sm=META.find(x=>x.id===id);if(sm){st.shelf=sm.shelf||'';if(sm.score!==undefined) st.score=sm.score;} // a move or a score just before opening may not be in the state yet
   stWatch=w;
@@ -1601,7 +1667,7 @@ async function openBookNow(id,opts,tok){
   // from another device, once its snapshot comes, is taken (adoptFields)
   PICS.clear();DOC=withPics(d,st.pc);ST=st;ST.done=ST.done||[];if(!ST.pc) ST.pc=[];if(ST.pos===undefined) ST.pos=0;HL=ST.hl||[];if(!ST.bm) ST.bm=[];MARKED=marksSnap({hl:HL,bm:ST.bm,pc:ST.pc});SENT=fieldsOf(ST);serverSeen=w.state!==undefined||!w.fromCache;ST.opened=Date.now();landSeen=false;lastTick=Date.now();
   pgStart(d,opts);show('reader');buildReader();holdPos=PAGES&&!PGON;document.body.classList.remove('pgbars');busy(false);if(PGON) peekDone($(`#pager .pgs[data-i="${PGI}"]>img`));nbWhole(d);
-  if(DB.kind==='cloud'&&PAGES&&DB.docFrom){prefs.lastCh={ms:Math.round(performance.now()-t0),from:DB.docFrom(id)==='device'?'device':'server'};savePrefs();} // Settings, Downloads: how the last chapter opened
+  if(DB.kind==='cloud'&&PAGES&&DB.docFrom){prefs.lastCh={ms:Math.round(performance.now()-t0),from:DB.docFrom(id)==='device'?'device':'server',mb:Math.round(d.blocks.reduce((a,b)=>a+(b.src||b.text||'').length,0)/104857.6)/10};savePrefs();} // Settings, Downloads: how the last chapter opened
   pgAhead();
   ls.set('last',id);
   if(nav!=='none'&&new URLSearchParams(location.search).get('book')!==id){
@@ -5255,30 +5321,37 @@ function pagesSignIn(){
   pagesSign={uid:u.uid,p};p.catch(()=>{if(pagesSign&&pagesSign.p===p) pagesSign=null;});
   return p;
 }
-// The n chunks of a book, each read on its own, so a slow connection (chunks keep coming) can be told from a dead one (none for
-// PG_STALL ms: after iOS had the app in the background, Firestore can wait for ever on a connection that is gone). A dead one
-// is dropped and made anew, once, and only the chunks still missing are asked for again. Rejects when that stalls too.
-const PG_STALL=20000;
-async function pagesFetch(uid,id,n,only){ // only: the chunks to read, all of them without it
+// The n chunks of a book (only: these of them, in this order), PG_PAR at a time; part gets each as it comes. Firestore answers reads
+// made together only when the last of them is in (measured with its real SDK, 2027-01-02: 20 chunks asked for at once all came at
+// 8.9 s, three at a time from 1.5 s on), so all at once a slow chapter looked like a dead connection: after 20 s it was dropped and
+// begun again, and Yotsuba's chapter 1 took over a minute (v91 to v96). A connection that gives nothing for PG_STALL ms is dead (after
+// iOS had the app in the background Firestore can wait on it for ever): it is made anew and the chunks still missing are asked for, one
+// at a time. Rejects when a new connection gives nothing either.
+const PG_STALL=20000,PG_PAR=3;
+async function pagesFetch(uid,id,n,only,part){
   const u=fb&&fb.auth.currentUser;if(!u||u.uid!==uid) throw new Error('not signed in');
   await pagesSignIn();
-  const F=fb.F,db=pagesApp.db,got=new Map();
-  for(let turn=0;;turn++){
-    let t,stalled=false;
+  const F=fb.F,db=pagesApp.db,got=new Map(),list=only||Array.from({length:n},(_,i)=>i);
+  for(let par=PG_PAR;;par=1){
+    let t,stalled=false,over=false;const had=got.size;
     try{
       await new Promise((res,rej)=>{
         const beat=()=>{clearTimeout(t);t=setTimeout(()=>{stalled=true;rej(new Error('no answer from the server'));},ls.get('pgStall',PG_STALL));};beat();
-        Promise.all((only||Array.from({length:n},(_,i)=>i)).filter(i=>!got.has(i)).map(async i=>{
-          const s=await F.getDoc(F.doc(db,'users',uid,'books',id,'chunks',String(i)));
-          if(!s.exists()) throw new Error('a chunk is missing');
-          got.set(i,s.data());beat();
+        const left=list.filter(i=>!got.has(i));
+        Promise.all(Array.from({length:par},async()=>{
+          while(left.length&&!over){
+            const i=left.shift(),s=await F.getDoc(F.doc(db,'users',uid,'books',id,'chunks',String(i)));
+            if(over) return;
+            if(!s.exists()) throw new Error('a chunk is missing');
+            const d=s.data();got.set(i,d);beat();if(part) try{part(d);}catch(e){console.warn('Showing a page',e);}
+          }
         })).then(res,rej);
       });
       return [...got.values()];
     }catch(e){
-      if(!stalled||turn) throw e;
+      if(!stalled||(par===1&&got.size===had)) throw e;
       await Promise.race([F.disableNetwork(db).then(()=>F.enableNetwork(db)),new Promise(r=>setTimeout(r,2000))]).catch(()=>{});
-    }finally{clearTimeout(t);}
+    }finally{clearTimeout(t);over=true;}
   }
 }
 // A book written through the second app (store.js put('doc:'): the chunks are acknowledged by the server before it resolves,
@@ -5327,7 +5400,7 @@ function startCloud(user){
   for(const k of ['save','del']){const f=DL[k];DL[k]=async(...a)=>{const r=await f(...a);dlDirty();return r;};} // every change to what's on this device redraws the marks
   start(makeCloud(fb.F,fb.db,user.uid,{onError:syncError,marks:MARKS_VERSION,pages:{
     get:id=>DL.get(id),save:(id,d)=>DL.save(id,d),refresh:(id,d)=>DL.refresh(id,d),drop:id=>DL.del(id),
-    fetch:(id,n,only)=>pagesFetch(user.uid,id,n,only),write:(id,parts)=>pagesWrite(user.uid,id,parts),is:isPages,online:()=>navigator.onLine!==false}}));
+    fetch:(id,n,only,part)=>pagesFetch(user.uid,id,n,only,part),write:(id,parts)=>pagesWrite(user.uid,id,parts),is:isPages,online:()=>navigator.onLine!==false}}));
   setTimeout(()=>{if(DB&&DB.uid===user.uid) pagesSignIn().catch(e=>console.warn('Second Firestore sign-in',e));},800); // after the shelf is drawn
 }
 const siErr=m=>{$('#siErr').textContent=m||'';$('#siErr').classList.toggle('hidden',!m);};
