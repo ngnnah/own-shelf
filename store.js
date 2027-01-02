@@ -427,12 +427,21 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
     const out = new Map(), want = new Set(ids);
     if (!cached && !fs.query) { await Promise.all(ids.map(async id => { const s = await readState(id); if (s) out.set(id, s); })); return out; }
     const local = name => held(fs.getDocsFromCache(col(name))).then(s => new Map(s.docs.filter(d => want.has(d.id)).map(d => [d.id, d.data()])), () => new Map());
-    if (cached || offline()) {
+    if (cached) {
       const mine = await local('marks');
       const older = [...mine.values()].some(d => !d.base) ? await local('state') : new Map();
       for (const [id, md] of mine) if (md.base || older.has(id)) out.set(id, assemble(id, md, older.get(id)));
       return out;
     }
+    // no answer from the server (offline, or too slow): what this device holds of a book, even if that is one document of its two, as readState gives
+    const rest = async () => {
+      if (ids.every(id => out.has(id) || none.has(id))) return out;
+      const mine = await local('marks'), older = await local('state');
+      for (const id of ids) if (!out.has(id) && !none.has(id)) { const st = assemble(id, mine.get(id), older.get(id)); if (st) out.set(id, st); }
+      return out;
+    };
+    const none = new Set();   // the server says it has neither document
+    if (offline()) return rest();
     const list = (name, l) => within(fs.getDocs(fs.query(col(name), fs.where(fs.documentId(), 'in', l))), ms);
     const byDoc = s => new Map(s.docs.map(d => [d.id, d.data()]));
     const jobs = []; for (let i = 0; i < ids.length; i += 30) jobs.push(ids.slice(i, i + 30));
@@ -444,11 +453,11 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
         if (!rest.length || !sure) return;   // not the server's answer: a missing document may only be missing here
         const s2 = await list('state', rest), older = byDoc(s2);
         if (s2.metadata && s2.metadata.fromCache) return;
-        for (const id of rest) { const st = assemble(id, mine.get(id), older.get(id)); if (st) { out.set(id, st); unbased.push(id); } }
+        for (const id of rest) { const st = assemble(id, mine.get(id), older.get(id)); if (st) { out.set(id, st); unbased.push(id); } else none.add(id); }
       } catch (e) {}
     }));
     (async () => { for (const id of unbased) await fold(id); })();
-    return out;
+    return rest();
   }
   // the states being watched, each with its newest assembled state, which get() answers from without a read
   const watched = new Map();

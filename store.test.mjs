@@ -707,7 +707,10 @@ const errs=[];
   F.fs.getDocsFromCache=async c=>{const s=await all(c);return {...s,docs:s.docs.filter(x=>x.id!=='k5'&&!c.path.endsWith('/state'))};};
   F.docs.set('users/u/marks/half',{hlm:{z:{id:'z'}}});asks=0;m=await C.states([...ids,'half'],{cached:true});
   ok('states, cached: no server read; a book held only in part is left out, not shown with marks missing',asks===0&&m.size===70&&!m.has('k5')&&!m.has('half'));
-  dead.on=true;m=await C.states(ids.slice(0,40),{ms:30});ok('states: no answer: left out, no wait for ever',m.size===0);
+  dead.on=true;m=await C.states([...ids.slice(0,40),'half'],{ms:30});
+  ok('states: no answer: no wait for ever, and every mark this device holds, a half-held book\'s too',m.size===40&&!m.has('k5')&&m.get('k3').bm.length===1&&m.get('half').hl[0].id==='z');
+  F.fs.getDocsFromCache=async c=>{const s=await all(c);return {...s,docs:s.docs.filter(x=>c.path.endsWith('/state'))};};await F.fs.setDoc(F.fs.doc({},'users','u','state','old2'),{hl:[{id:'o2',color:'sun',segs:[]}]});
+  m=await C.states(['old2'],{ms:30});ok('states: no answer: a book with only the older marks here keeps them',m.get('old2')?.hl[0].id==='o2');
 }
 
 ok('no write errors',errs.length===0);
