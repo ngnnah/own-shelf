@@ -53,7 +53,7 @@ On the shelf, **Shelves** sort books into categories such as Travel or History. 
 - **Remove books.** Drag a book onto the bin in the shelf's bottom corner, or use **Book details**, then **Remove from shelf**. To remove several at once, right-click the bin (on a phone, press and hold it) and choose **Select books**: tap books to tick them, or a shelf's name to tick all its books, then tap **Delete**. Tapping the bin opens the Trash. Deleting a shelf asks whether its books go to Unsorted or to the Trash with it. A book with highlights asks you to type "yes" first.
 - **Undo.** After you remove a book, highlight, note, word, shelf or bookplate, a message offers **Undo** for a few seconds.
 - **Trash.** Settings, then Trash, keeps removed items for 30 days. Restore them there. "Delete forever" and "Empty Trash" cannot be undone, and ask you to type "yes".
-- **Backups.** Settings has backup and restore. Save a backup file now and then, especially if you use "this device only".
+- **Backups.** Settings has backup and restore. A big library comes as several files: tap the button again for each, keep them all, and pick them together to restore. Settings shows when you last backed up. Save a backup now and then, especially if you use "this device only".
 
 ## Your shelf stays yours
 

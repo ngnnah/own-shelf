@@ -82,7 +82,7 @@ export function makeLocal({ onError = () => {}, marks } = {}) {
         if (!v.bm && !(cur && cur.bm)) delete out.bm;
         return out;
       });
-      mem.set(k, v); if (!db) { ping(k); return; } try { await req(tx('readwrite').put(v, k)); } catch (e) { onError(e); } ping(k);
+      mem.set(k, v); if (!db) { ping(k); return; } try { await req(tx('readwrite').put(v, k)); if (/^(doc|moment):/.test(k)) mem.delete(k); } catch (e) { onError(e); } ping(k);   // a stored book isn't held in memory too: a restore writes hundreds
     },
     async del(k) { if (stale) return refuse(); mem.delete(k); if (!db) { ping(k); return; } try { await req(tx('readwrite').delete(k)); } catch (e) {} ping(k); },
     // a whole collection (anime: or moment:) and every change to it, from this tab or another: cb(list, false)
@@ -396,12 +396,10 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
           if (got) return got;
           if (!pages.online()) return undefined;
         }
-        let snap;
-        try { snap = await chunkDocs(id); } catch (e) { unreached.add(id); return undefined; }   // failed, or no answer in time
+        const snap = await chunkDocs(id);   // failed, or no answer in time: get rejects, never "not there"
         let parts = snap.docs.map(d => d.data()).sort((a, b) => a.i - b.i);
         if (parts.length < (head.nChunks || 0)) {
-          let s2;
-          try { s2 = await within(fs.getDocs(col('books', id, 'chunks')), waits.server); } catch (e) { unreached.add(id); return undefined; }
+          const s2 = await within(fs.getDocs(col('books', id, 'chunks')), waits.server);
           parts = s2.docs.map(d => d.data()).sort((a, b) => a.i - b.i);
         }
         // a book of pages short of its chunks is not the book: say there was no answer, don't show a part
@@ -562,7 +560,7 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
 }
 
 /* ---------------- backup and restore ---------------- */
-// Format: { app: 'upwind', version: 1, exported, books: [{ meta, doc, state }], words, entries, shelves, studyLog }.
+// Format (each file of a backup in parts too): { app: 'upwind', version: 1, exported, books: [{ meta, doc, state }], words, entries, shelves, studyLog }.
 // The artifact's "Back up shelf" button writes the same format, without words, entries, shelves and studyLog.
 // entries: the commonplace book's entries (entry:<id>); an older backup has none.
 // shelves: the shelf list ([{ id, name, score? }] in order; score is 1 to 7); each book's shelf id is in its state (state.shelf).
@@ -601,16 +599,104 @@ export async function movePlates(db, set) {
 // there are left out, so restoring twice, or over a book with its own, never doubles one.
 const validBookmarks = l => (Array.isArray(l) ? l : []).filter(x => x && typeof x.id === 'string' && x.id && typeof x.pid === 'string' && x.pid && Number.isFinite(x.at));
 const newBookmarks = (have, l) => l.filter(x => !(have || []).some(y => y.id === x.id || y.pid === x.pid));
-export async function exportShelf(db, metas, shelves, studyLog, bookplates) {
-  metas = metas || await db.all('meta:');
-  const books = [];
-  for (const meta of metas) {
-    const [doc, state] = await Promise.all([db.get('doc:' + meta.id), db.get('state:' + meta.id)]);
-    if (doc) books.push({ meta, doc, state: state || null });
-  }
+// Writes the backup as one file, or several when the library is big: a whole library in memory at once, or in one string
+// (512 MB at most in Chrome), fails. Yields { blob, n, last } file by file and holds one file's worth at a time, each book
+// turned into a Blob as soon as it is read. Every file is a backup of its own in the format above, which any version of the
+// app restores. The first holds the words, entries, shows, study log and bookplates, each one the shelf list, and a show's
+// pictures come after the books.
+// max: bytes a file may reach (a single larger book still gets its file).
+// res, filled as it goes: books (how many were written), missing (titles of those that couldn't be read, so aren't in it),
+// noMarks (titles of those whose highlights couldn't be read). onProgress({i, n, title}) is awaited before each book.
+export async function* backupParts(db, metas, { shelves, studyLog, bookplates, max = 100 * 1048576, onProgress = () => {}, res = {} } = {}) {
+  metas = [...(metas || await db.all('meta:'))];
+  Object.assign(res, { books: 0, missing: [], noMarks: [] });
+  const json = v => JSON.stringify(v), name = m => m.title || 'Untitled', exported = new Date().toISOString();
   const words = await db.all('word:'), entries = await db.all('entry:'), anime = await db.all('anime:');
-  const ids = new Set(anime.map(a => a.id)), moments = anime.length ? (await db.all('moment:')).filter(m => ids.has(m.animeId)) : [];   // the pictures of shows on the list
-  return { app: 'upwind', version: 1, exported: new Date().toISOString(), books, words, entries, ...(anime.length ? { anime, moments } : {}), ...(shelves ? { shelves } : {}), ...(studyLog ? { studyLog } : {}), ...(bookplates && bookplates.length ? { bookplates } : {}) };
+  let n = 0, size = 0, books = [], moments = [];
+  const close = last => {
+    const head = { app: 'upwind', version: 1, exported, ...(shelves ? { shelves } : {}) };
+    if (++n === 1) Object.assign(head, { words, entries, ...(anime.length ? { anime } : {}), ...(studyLog ? { studyLog } : {}), ...(bookplates && bookplates.length ? { bookplates } : {}) });
+    const list = l => l.flatMap((b, i) => i ? [',', b] : [b]);
+    const blob = new Blob([json(head).slice(0, -1), ',"books":[', ...list(books), ']', ...(moments.length || (n === 1 && anime.length) ? [',"moments":[', ...list(moments), ']'] : []), '}'], { type: 'application/json' });
+    size = 0; books = []; moments = [];
+    return { blob, n, last };
+  };
+  const full = b => size > 0 && size + b.size > max;
+  for (const [i, meta] of metas.entries()) {
+    await onProgress({ i, n: metas.length, title: meta.title || '' });
+    let b = null, state;
+    try {   // keep: false, so a backup doesn't fill the device with every book of the account
+      const [doc, st] = await Promise.all([db.get('doc:' + meta.id, { keep: false }), db.get('state:' + meta.id).catch(() => null)]);
+      state = st || null;
+      if (doc) b = new Blob([json({ meta, doc, state })]);
+    } catch (e) { console.warn('Backup: a book was left out', e); }
+    if (!b) { res.missing.push(name(meta)); continue; }
+    if (!state && (meta.hl || meta.bm)) res.noMarks.push(name(meta));
+    if (full(b)) yield close(false);
+    books.push(b); size += b.size; res.books++;
+  }
+  if (anime.length) {
+    const ids = new Set(anime.map(a => a.id)), all = (await db.all('moment:')).filter(m => ids.has(m.animeId));   // the pictures of shows on the list
+    while (all.length) {
+      const b = new Blob([json(all.shift())]);
+      if (full(b)) yield close(false);
+      moments.push(b); size += b.size;
+    }
+  }
+  yield close(true);
+}
+
+// Reads a backup file without holding it whole: the file is scanned once in slices, its small fields are parsed, and each
+// book and moment becomes a Later, read from the file when importShelf reaches it. So a single file of any size restores,
+// also one made before backups came in parts. Throws not_backup when the file isn't one JSON object from start to end (a
+// download cut short, say), before anything is written.
+class Later {
+  constructor(file, from, to) { Object.assign(this, { file, from, to }); }
+  async read() { return JSON.parse(await this.file.slice(this.from, this.to).text()); }
+}
+const now = x => x instanceof Later ? x.read() : x;
+const LATER = ['books', 'moments'], SLICE = 4 * 1048576;
+export async function readBackup(file, slice = SLICE) {
+  const bad = () => { throw new Error('not_backup'); };
+  const spans = [], lists = {};
+  let depth = 0, ended = false, inStr = false, esc = false;   // esc: the next byte is escaped
+  let at = 0, key = null, keyAt = 0, list = null, item = false;   // at: where the current value or list item starts; item: it holds something
+  for (let base = 0; base < file.size; base += slice) {
+    const buf = new Uint8Array(await file.slice(base, base + slice).arrayBuffer());
+    for (let i = base === 0 && buf[0] === 0xEF && buf[1] === 0xBB && buf[2] === 0xBF ? 3 : 0; i < buf.length; i++) {
+      if (inStr) {   // jump from quote to quote: nearly all of a file is inside strings
+        if (esc) { esc = false; continue; }
+        const q = buf.indexOf(34, i), end = q < 0 ? buf.length : q;
+        let k = end; while (k > i && buf[k - 1] === 92) k--;
+        const odd = (end - k) % 2 === 1;
+        i = end;
+        if (q < 0) esc = odd;
+        else if (!odd) { inStr = false; if (depth === 1 && key === null) key = [keyAt, base + q + 1]; }
+        continue;
+      }
+      const c = buf[i], pos = base + i;
+      if (c === 32 || c === 10 || c === 13 || c === 9) continue;
+      if (ended || (!depth && c !== 123)) bad();
+      if (c === 44 || c === 93 || c === 125) {   // , ] }
+        if (depth === 2 && list && c !== 125) { if (item) list.push(new Later(file, at, pos)); else if (c === 44) bad(); at = pos + 1; item = false; }
+        if (depth === 1 && c !== 93) { if (key) spans.push([key, [at, pos], list]); key = list = null; }
+        if (c !== 44) { depth--; if (!depth) ended = true; }
+        continue;
+      }
+      if (depth === 1 && c === 58) { at = pos + 1; key = await file.slice(...(key || bad())).text(); continue; }   // :
+      if (depth === 1 && c === 91 && LATER.some(l => key === `"${l}"`)) { list = lists[key.slice(1, -1)] = []; depth = 2; at = pos + 1; item = false; continue; }   // [
+      if (depth === 2 && list) item = true;
+      if (c === 34) { inStr = true; esc = false; if (depth === 1 && key === null) keyAt = pos; }
+      else if (c === 123 || c === 91) depth++;
+    }
+  }
+  if (!ended) bad();
+  const data = {};
+  for (const [k, span, l] of spans) {
+    if (l) continue;
+    try { data[JSON.parse(k)] = JSON.parse(await file.slice(...span).text()); } catch (e) { bad(); }
+  }
+  return Object.assign(data, lists);
 }
 
 // Adds books that aren't on the shelf yet (one in the Trash comes back with its stored content and state). For books
@@ -621,6 +707,7 @@ export async function exportShelf(db, metas, shelves, studyLog, bookplates) {
 // (so a starting shelf deleted in the backup stays deleted). → res.shelves when the stored list changed.
 // The backup's study log joins this one (mergeLog: per day, the larger counts). → res.studyLog when it changed.
 // All of them land in settings:app in one write.
+// data: a parsed backup, or what readBackup returns, whose books and moments are read from the file one at a time.
 // opts.res: the result object to fill, so a caller still has what was restored when this throws. opts.onProgress({phase,
 // i, n, title}) is awaited before each book ('books': i of n valid books, 0-based, its title) and before the notes
 // ('notes': words, entries); a caller that wants the page to paint returns a promise.
@@ -630,8 +717,8 @@ export async function importShelf(db, data, existing, metaFor, shelves = [], opt
   const have = new Set(existing.map(m => m.id));
   const res = Object.assign(opts.res || {}, { added: 0, merged: 0, highlights: 0, bookmarks: 0, metas: [], words: 0, entries: 0, anime: 0, moments: 0, animeIds: [] });
   const say = opts.onProgress || (() => {});
-  const valid = data.books.filter(b => { const id = b && b.doc && (b.doc.id || (b.meta && b.meta.id)); return id && Array.isArray(b.doc.blocks); });
-  res.total = valid.length; let seen = 0;
+  const isBook = b => !!(b && b.doc && (b.doc.id || (b.meta && b.meta.id)) && Array.isArray(b.doc.blocks));
+  res.total = data.books.filter(b => b instanceof Later || isBook(b)).length; let seen = 0;   // one still in the file counts until it is read
   if (Array.isArray(data.shelves) || data.studyLog || Array.isArray(data.bookplates)) {
     const set = (await db.get('settings:app')) || {}, mine = Array.isArray(set.shelves);
     let plateList = null;
@@ -652,10 +739,12 @@ export async function importShelf(db, data, existing, metaFor, shelves = [], opt
     }
     if (res.shelves || log || plateList) await db.put('settings:app', { ...set, ...(res.shelves ? { shelves: res.shelves } : {}), ...(log ? { studyLog: log } : {}), ...(plateList ? { bookplates: plateList } : {}) });
   }
-  for (const b of data.books) {
-    const id = b && b.doc && (b.doc.id || (b.meta && b.meta.id));
-    if (!id || !Array.isArray(b.doc.blocks)) continue;
-    res.at = b.doc.title || ''; res.seen = ++seen; await say({ phase: 'books', i: seen - 1, n: valid.length, title: res.at });
+  for (const x of data.books) {
+    if (x instanceof Later) { res.at = 'unreadable'; res.seen = seen + 1; }   // what the message says if reading it throws
+    const b = await now(x);
+    if (!isBook(b)) { if (x instanceof Later) res.total--; continue; }
+    const id = b.doc.id || b.meta.id;
+    res.at = b.doc.title || ''; res.seen = ++seen; await say({ phase: 'books', i: seen - 1, n: res.total, title: res.at });
     if (!have.has(id)) {
       // Not on the shelf. A book in the Trash (only its shelf entry is gone) keeps its stored content and state, which
       // may be newer than the backup's, and gains the backup's highlights missing by id; its content isn't written again.
@@ -692,7 +781,7 @@ export async function importShelf(db, data, existing, metaFor, shelves = [], opt
     const meta = metaFor(doc, state); await db.put('meta:' + id, meta);
     res.metas.push(meta); res.merged++; res.highlights += extra.length; res.bookmarks += moreBm.length;
   }
-  res.at = null; await say({ phase: 'notes', i: valid.length, n: valid.length });
+  res.at = null; await say({ phase: 'notes', i: res.total, n: res.total });
   // words: add missing ones; for words already saved, add examples they don't have (same book, block and place), a
   // missing meaning, and missing synonyms, antonyms and dictionary examples (mergeExtras); the rest stays.
   // Fact cards (kind 'fact', no term) are stored with the words: added when missing, else left alone.
@@ -724,7 +813,8 @@ export async function importShelf(db, data, existing, metaFor, shelves = [], opt
   }
   // anime: added when missing; one on both sides keeps the newer `up`. A moment's picture (a record of its own) is added
   // when missing, before the show that names it. Malformed ones are skipped (see validAnime, validMoment).
-  for (const m of Array.isArray(data.moments) ? data.moments : []) {
+  for (const x of Array.isArray(data.moments) ? data.moments : []) {
+    const m = await now(x);
     if (!validMoment(m) || await db.get('moment:' + m.id)) continue;
     await db.put('moment:' + m.id, m); res.moments++;
   }
