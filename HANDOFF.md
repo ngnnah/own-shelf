@@ -10,7 +10,7 @@ own-shelf is Nhat's reading app: books, pasted articles, web pages, Kindle notes
 
 ## Open work
 
-1. **Back up shelf on a big library.** `exportShelf` (`store.js`) loads every book, pictures included, into one object before writing the file. With many manga chapters it may run out of memory, as the Notebook did before v83. That is read from the code, not tested.
+1. **Back up shelf on a big library.** `exportShelf` (`store.js`) loads every book, pictures included, into one object before writing the file. With many manga chapters it may run out of memory, as the Notebook did before v83. That is read from the code, not tested. [Pull request 2](https://github.com/ngnnah/own-shelf/pull/2) (v85, not merged as of this note) writes the backup in parts, one book at a time.
 2. **Try the features on a real iPhone** that have only run in headless Chrome: the list [below](#not-yet-tried-on-a-real-iphone).
 3. **Branch `book-pictures`, kept on purpose:** Nhat will return to finish it. Don't delete it. One commit from 2026-12-08: **Picture** in the selection toolbar adds an image after a paragraph, with Remove and Undo (`tests/browser/bookpictures.mjs`). Only the file picker is built, not paste or drop. It started at v14, so bring it up to date with `main` and give it a new `VERSION` first.
 
