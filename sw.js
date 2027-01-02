@@ -7,13 +7,13 @@
 //   the extras (EXTRA below, own cache EXT, kept across versions, never part of the all-or-nothing install): the Firebase SDK,
 //     pdf.js with its worker, Readability and the page's fonts, stored at install and again when the app starts online
 //     ('warm'), each one only if not stored yet. The app launches offline, signed in, because of these.
-//   everything else from this site (the Scene pictures) and from a CDN: from EXT at once, and refreshed in the background (stale-while-revalidate, no waiting on a slow connection); stored when first used
+//   everything else from this site and from a CDN: from EXT at once, and refreshed in the background (stale-while-revalidate, no waiting on a slow connection); stored when first used
 //   everything else (Firestore, Google sign-in and its helper pages under __/, the link Worker): not touched
-const VERSION = 'v98-undo-aside';
+const VERSION = 'v99-no-scenes';
 const CACHE = 'own-shelf-' + VERSION;
 const EXT = 'own-shelf-ext';
 const SHELL = ['./', 'index.html', 'styles.css', 'parse.js', 'store.js', 'downloads.js', 'vocab.js', 'config.js', 'app.js', 'anime.js', 'anime-core.js', 'anime-lookup.js', 'anime-phrases.js', 'update.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/mark.svg', 'icons/mark-small.svg',
-  // what the Looks draw with (CSS url(), not scenes: those are 2 MB, a choice, kept once used)
+  // what the Looks draw with (CSS url())
   'art/ornaments/bookends-horse-pig.svg', 'art/ornaments/bookmark-peach.svg', 'art/ornaments/checkpoint-flag.svg', 'art/ornaments/corner-vine.svg', 'art/ornaments/divider-lotus.svg', 'art/ornaments/lily.svg', 'art/ornaments/peach.svg', 'art/ornaments/quill-inkpot.svg', 'art/ornaments/thien-mu-tower.svg', 'art/ornaments/wave-sun.svg', 'art/textures/leather-peach.webp', 'art/textures/paper-lotus-day.jpg', 'art/textures/paper-lotus-night.jpg', 'art/textures/vellum-river-day.jpg', 'art/textures/vellum-river-night.jpg', 'art/textures/washi-petals-day.jpg', 'art/textures/washi-petals-night.jpg', 'art/textures/waves-day.webp', 'art/textures/waves-night.webp', 'textures/leather.jpg', 'textures/parchment-day.jpg', 'textures/parchment-night.jpg', 'textures/roll.webp', 'textures/vellum-day.jpg', 'textures/vellum-night.jpg', 'textures/washi-day.jpg', 'textures/washi-night.jpg', 'textures/wave-img-day.svg', 'textures/wave-img-night.svg', 'textures/wave-land-day.svg', 'textures/wave-land-night.svg', 'textures/wood.webp', 'textures/woodblock.webp'];
 const shellUrls = new Set(SHELL.map(p => new URL(p, self.registration.scope).href));
 const CDN = /^https:\/\/(cdnjs\.cloudflare\.com|cdn\.jsdelivr\.net|www\.gstatic\.com|fonts\.googleapis\.com|fonts\.gstatic\.com)\//;

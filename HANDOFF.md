@@ -31,7 +31,7 @@ Known gaps, none urgent: Commonplace steps 2 and 3 of its [spec](docs/superpower
 | `config.js` | This deployment's Firebase values and Worker address: the only file a fork edits, so keep app settings out of it |
 | `worker/` | The Cloudflare Worker. Deployed by hand, not by a push |
 | `__/auth/` | Firebase's sign-in helper pages, copied unchanged |
-| `design/`, `textures/`, `art/`, `icons/` | The Looks, scenes and logo. `npm run icons` and `node design/export-looks.mjs` generate parts of them |
+| `design/`, `textures/`, `art/`, `icons/` | The Looks and logo. `npm run icons` and `node design/export-looks.mjs` generate parts of them |
 | `tests/`, `*.test.mjs`, `tools/` | Browser tests, unit tests, measuring scripts |
 
 ## How it works
@@ -128,7 +128,7 @@ No one has recorded a check of these. When Nhat confirms one, delete its line.
 - **Reading:** adding a picture to a book, and the selection toolbar's two rows; picture highlights and the page box; the note and word sheets above the keyboard, and whether dragging the page drops it; the scrubber; Book details and the date picker; the buttons at the end of a chapter and the shorter opening (v92).
 - **Notebook:** Highlights and Words on v95, with the full library: how soon do the cards come, and does a tapped manga bookmark, or a chapter from the shelf (v97), show its page within seconds and swipe while the rest loads? Also Commonplace and its swipe actions.
 - **Page view:** whether a stray edge swipe now goes only to the shelf. Lesson cards: selecting text, a sideways swipe on a scrolling card, the Japanese font.
-- **Looks and scenes:** smooth scrolling, Scroll's curled edges, the leather band under the notch.
+- **Looks:** smooth scrolling, Scroll's curled edges, the leather band under the notch.
 - **App:** opening offline while signed in, importing a PDF offline, the automatic reload after an update, real launch time.
 
 Confirmed on his iPhone: the main paste-and-read flow (2026-10-20), home-screen sign-in (2026-10-22), double tap to zoom out (2026-12-23).

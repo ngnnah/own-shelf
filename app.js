@@ -99,15 +99,6 @@ function applyLook(){
   const chrome=look==='classic'?'':getComputedStyle(root).getPropertyValue('--chrome').trim();
   for(const [m,c] of THEME_COLORS) m.content=chrome||c;
 }
-// Scenes: an optional public-domain painting behind the shelf and in the reader's bar or margins (art/scenes/CREDITS.md),
-// per device in prefs.scene (never synced), none by default. data-scene on <html> picks it; styles.css draws it.
-const SCENES={library:'Library',highlands:'Highlands',ship:'Ship',zen:'Zen garden',forest:'Forest',dark:'Dark fantasy',cabin:'Cabin',beach:'Beach',water:'Water village'};
-const sceneOf=()=>SCENES[prefs.scene]?prefs.scene:'';
-function applyScene(){
-  const sc=sceneOf(),root=document.documentElement;
-  if(sc) root.setAttribute('data-scene',sc); else root.removeAttribute('data-scene');
-  document.querySelectorAll('#sScene .sc').forEach(b=>{const on=b.dataset.scene===sc;b.setAttribute('aria-checked',on);b.tabIndex=on?0:-1;});
-}
 const THEME_COLORS=[...document.querySelectorAll('meta[name="theme-color"]')].map(m=>[m,m.content]);
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change',applyLook);
 function applyPrefs(){
@@ -2123,10 +2114,6 @@ const radioKeys=cls=>e=>{
   e.preventDefault();const n=bs[(i+d+bs.length)%bs.length];bs.forEach(b=>b.tabIndex=b===n?0:-1);n.focus();
 };
 $('#sLook').onkeydown=radioKeys('.lk');
-$('#sScene').innerHTML=[['','None'],...Object.entries(SCENES)].map(([k,n])=>`<button type="button" class="lk sc" role="radio" data-scene="${k}" aria-checked="false"><span class="lk-pic sc-pic" aria-hidden="true"${k?` style="background-image:url(art/scenes/t/${k}.webp)"`:''}></span><span class="lk-name">${n}</span><span class="lk-tick" aria-hidden="true">✓</span></button>`).join('');
-applyScene();
-$('#sScene').onclick=e=>{const b=e.target.closest('.sc');if(!b) return;prefs.scene=b.dataset.scene;savePrefs();applyScene();};
-$('#sScene').onkeydown=radioKeys('.sc');
 $('#bTheme').onclick=()=>{const dark=matchMedia('(prefers-color-scheme: dark)').matches;const cur=prefs.theme==='auto'?(dark?'dark':'light'):prefs.theme;prefs.theme=cur==='dark'?'light':'dark';savePrefs();applyPrefs();};
 $('#bToc').onclick=()=>{renderToc();openDrawer('#toc');};
 $('#bHl').onclick=()=>openDrawer('#drawer');
