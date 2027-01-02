@@ -215,7 +215,7 @@ await t.run(async()=>{
   await p.emulateMediaFeatures([{name:'prefers-color-scheme',value:'light'}]);await sleep(200);
   ok('the offline cache starts with no size limit (CACHE_SIZE_UNLIMITED)',await p.evaluate(()=>window.__cacheOpts&&window.__cacheOpts.cacheSizeBytes===-1));
   await p.click('#setBtn');await p.waitForSelector('#setM:not(.hidden)');
-  ok('signed in: Settings has "On this device" with the clear button',await vis('#sDevice',p)&&(await text('#devClear',p))==='Remove downloaded books');
+  ok('signed in: Settings has "On this device" with the clear button',await vis('#sDevice',p)&&(await text('#devClear',p))==='Clear this device’s copy');
   await p.waitForFunction(()=>document.querySelector('#sDevInfo').textContent.includes('This device holds about'),{timeout:5000}).catch(()=>{});
   ok('it says how much this device holds',/This device holds about \d/.test(await text('#sDevInfo',p)));
   await p.evaluate(()=>document.querySelector('#sDevice').scrollIntoView({block:'center'}));await sleep(200);
@@ -238,12 +238,19 @@ await t.run(async()=>{
   // unsynced writes: the dialog, then a refusal when Firestore doesn't confirm, with the instance left running
   await p.evaluate(()=>{localStorage.setItem('__pending','1');});
   await clickClear();
-  ok('the confirm dialog asks in the app\'s words',await confirmUp()&&(await text('#cfH',p))==='Remove downloaded books from this device?'&&(await text('#cfBody',p)).includes('They stay in your account and download again when you open them.'));
+  ok('the confirm dialog asks in the app\'s words',await confirmUp()&&(await text('#cfH',p))==='Clear this device’s copy?'&&(await text('#cfBody',p)).includes('Nothing is deleted from your account.'));
   await shotTo('settings-confirm-390-light');
   await p.click('#cfGo');
   const refused=await p.waitForFunction(()=>/haven’t synced/.test(document.querySelector('#setErr').textContent),{timeout:25000}).then(()=>true,()=>false);
   ok('writes not synced within the wait: refused with a plain message',refused);
-  ok('and nothing was terminated or cleared',(await log())==='wait'&&(await text('#devClear',p))==='Remove downloaded books');
+  ok('and nothing was terminated or cleared',(await log())==='wait'&&(await text('#devClear',p))==='Clear this device’s copy');
+
+  // the server doesn't answer (its daily limit is used up, say): the shelf couldn't load again, so nothing is cleared
+  await p.evaluate(()=>{localStorage.removeItem('__pending');localStorage.setItem('__aggfail','1');});
+  await clickClear();await confirmUp();await p.click('#cfGo');
+  await p.waitForFunction(()=>/account didn’t answer/.test(document.querySelector('#setErr').textContent),{timeout:8000}).catch(()=>{});
+  ok('no answer from the account: refused, nothing terminated or cleared',/account didn’t answer/.test(await err())&&(await log())==='wait');
+  await p.evaluate(()=>{localStorage.removeItem('__aggfail');});
 
   // Cancel in the dialog: nothing happens
   await p.evaluate(()=>{localStorage.removeItem('__pending');});
@@ -263,11 +270,14 @@ await t.run(async()=>{
   await p.reload({waitUntil:'networkidle0'});await p.waitForSelector('#shelf:not(.hidden)');
   await p.click('#setBtn');await p.waitForSelector('#setM:not(.hidden)');
   await p.evaluate(()=>{localStorage.removeItem('__fslog');window.__stay=1;});
+  await p.evaluate(async()=>{const c=await caches.open('own-shelf-ext');await c.put('art/old-painting.jpg',new Response('x'));await c.put('https://cdn.jsdelivr.net/kept.js',new Response('x'));localStorage.setItem('__prefsWas',localStorage.getItem('upwind:prefs')||'');});
   await p.click('#devClear');await confirmUp();await p.click('#cfGo');
   const reloaded=await p.waitForFunction(()=>!window.__stay,{timeout:8000}).then(()=>true,()=>false);
   await p.waitForSelector('#shelf:not(.hidden)');
   ok('success: the page reloads',reloaded);
   ok('in order: writes confirmed, terminated, cache cleared',(await log())==='wait,terminate,clear');
+  ok('files of older versions are gone; the libraries it needs offline and this device’s settings stay',await p.evaluate(async()=>{const c=await caches.open('own-shelf-ext');
+    return !(await c.match('art/old-painting.jpg'))&&!!(await c.match('https://cdn.jsdelivr.net/kept.js'))&&(localStorage.getItem('upwind:prefs')||'')===localStorage.getItem('__prefsWas');}));
   ok('the search index kept on the device is gone too',await p.evaluate(()=>new Promise(r=>{const q=indexedDB.open('own-shelf-libix',1);q.onupgradeneeded=()=>q.result.createObjectStore('ix');
     q.onsuccess=()=>{const g=q.result.transaction('ix').objectStore('ix').get('zz|marker');g.onsuccess=()=>{q.result.close();r(g.result===undefined);};};})));
 });

@@ -2,7 +2,7 @@
 import {CHUNK_BYTES,blockNo,MARKS_VERSION,makeLocal,makeCloud,clearDeviceCopy,backupParts,readBackup,importShelf,BOOKPLATE_MAX,PLATE_BYTES,validPlates,plateRefs,movePlates} from './store.js';
 import {firebaseConfig,WORKER_URL} from './config.js';
 import * as AN from './anime.js';
-import {staleCopies,makeDownloads,cloudEstimate,CLOUD_FREE,queueMerge,queueDone,queueLine,queueLeft,QUEUE_TRIES,clearDownloads,expiredIds,sweepDue,agoLabel,totalBytes,dlDaysOf,DL_CHOICES,aheadWanted,lastChapterLine,shelfSummary,toFetch,estimateBytes,needsAsk,progressLine,firstChapters,groupDownloads,sizeText,rangeBetween,pickLine,inOrder} from './downloads.js';
+import {staleCopies,makeDownloads,cloudEstimate,deviceParts,CLOUD_FREE,queueMerge,queueDone,queueLine,queueLeft,QUEUE_TRIES,clearDownloads,expiredIds,sweepDue,agoLabel,totalBytes,dlDaysOf,DL_CHOICES,aheadWanted,lastChapterLine,shelfSummary,toFetch,estimateBytes,needsAsk,progressLine,firstChapters,groupDownloads,sizeText,rangeBetween,pickLine,inOrder} from './downloads.js';
 import {reloadNow,FRESH_MS} from './update.js';
 import {wordId,normTerm,termKey,sentenceAround,isJapanese,isDue,schedule,nextLabel,dayStart,progress,dueByDay,LOG_DAYS,logReview,newOn,pruneLog,reviewsByDay,streak,cloze,datamuseUrl,parseDatamuse,wiktionaryUrl,parseWiktionary,baseForms,isFact,factId,factCloze,wordsIn,snapWords,
   datamuseRelUrl,parseDatamuseWords,wikitextUrl,parseWikitext,cleanText,parseList,parseExamples,mergeExtras} from './vocab.js';
@@ -766,7 +766,7 @@ $('#shSave').onclick=()=>{
    shelf on their own. Signed in only. The app's own store (downloads.js) holds the books; the account is never touched. ----- */
 // The marks: a small download mark on every chapter this device holds, on a shelf's page (Grid tiles, Contents rows, Covers),
 // signed in only. DLC caches id → bytes (one list per change, never per item); the stores that change what's held (save, del,
-// Remove downloaded books) call dlDirty, which reads it again and redraws the marks and the select bar's count.
+// Clear this device’s copy) call dlDirty, which reads it again and redraws the marks and the select bar's count.
 let DLC=new Map(),dlLoaded=false,dlT=0;
 const DLM='<svg class="dlm" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5v10M8 9.8l4 4 4-4M5 19.5h14"/></svg>';
 const dlOn=()=>!!(DL&&DB&&DB.kind==='cloud');
@@ -1526,7 +1526,7 @@ async function openDetails(id){
   detScore=m.score||0;drawScore();
   const z=sizeOf(m.words),chap=!z&&m.words===0&&!!DL;$('#dSizeRow').classList.toggle('hidden',!z&&!chap);$('#dSizeMins').classList.toggle('hidden',!z);
   if(z){$('#dSizeName').textContent=z.name;$('#dSizeMeta').textContent=`${m.words.toLocaleString()} word${m.words===1?'':'s'}`;$('#dSizeMins').textContent=fmtMins(z.mins);}
-  else if(chap){ // a manga chapter: its size where this device keeps it (Settings, Downloads on this device), signed in only
+  else if(chap){ // a manga chapter: its size where this device keeps it (Settings, Space on this device), signed in only
     $('#dSizeName').textContent='';$('#dSizeMeta').textContent='';$('#dSizeMins').textContent='';
     DL.list().then(list=>{if(detId!==id) return;const r=list.find(x=>x.id===id);$('#dSizeName').textContent=r?`${mbOne(r.bytes||0)} on this device`:"Not in this device's downloads";}).catch(()=>{});
   }
@@ -1728,7 +1728,7 @@ async function openBookNow(id,opts,tok){
   try{d=await DB.get('doc:'+id,see&&{see});}catch(e){console.warn('Opening a book',e);thrown=true;} // a read that throws must not leave "Loading…" on screen
   if(tok!==openTok) return;
   if(!d){
-    // a chapter taken off this device to save space (Settings, Downloads on this device), opened with no connection
+    // a chapter taken off this device to save space (Settings, Space on this device), opened with no connection
     const gone=DB.kind==='cloud'&&navigator.onLine===false&&(META.find(x=>x.id===id)||{}).words===0,goneText=DB.kind==='cloud'&&navigator.onLine===false&&(META.find(x=>x.id===id)||{}).words>0;
     // no answer from the server (a read that failed or timed out, twice) is not the same as the book being missing
     const lost=thrown||!!(DB.unreached&&DB.unreached(id));
@@ -4766,7 +4766,7 @@ function openSettings(){
   renderBookplates();bkLast();
   $('#sCloud').classList.toggle('hidden',!cloud);if(cloud) cloudSize();
   $('#sDevice').classList.toggle('hidden',!cloud); // in local mode this device's IndexedDB is the library: never offered
-  if(cloud){deviceInfo();dlRender();}
+  $('#sDevInfo').textContent='';$('#dvList').innerHTML='';if(cloud) dlRender();
   $('#trashN').textContent='Trash';DB.all('trash:').then(l=>{$('#trashN').textContent=trashLabel(l.length);},()=>{});
   // no answer at the start (too slow, or a forced reload, which no worker serves): ask the installed worker now
   if(!APPV&&navigator.serviceWorker) navigator.serviceWorker.getRegistration().then(r=>swVersion(r&&r.active)).then(v=>{if(v&&!APPV){APPV=v;showVersion();}},()=>{});
@@ -4809,13 +4809,27 @@ async function cloudSize(force){
   finally{if(my===czT) $('#czGo').disabled=false;}
 }
 $('#czGo').onclick=()=>cloudSize(true);
-// This device's downloaded copy (signed in only). The estimate is the whole site's: books, search index and the app's own files.
+// Space on this device (signed in only): the browser's figure for the whole site, and what it is made of (deviceParts, downloads.js).
 const mb=n=>n<1048576?`${Math.max(1,Math.round(n/1024))} KB`:n<1073741824?`${(n/1048576).toFixed(n<1.05e7?1:0)} MB`:`${(n/1073741824).toFixed(1)} GB`;
+// The app's own files: read once a visit, one at a time, when the section is opened
+let appSize=null;
+const appBytes=()=>appSize||(appSize=(async()=>{let n=0;
+  for(const k of await caches.keys()) if(k.startsWith('own-shelf-')){const c=await caches.open(k);for(const r of await c.keys()){const f=await c.match(r);if(f) n+=(await f.blob()).size;}}
+  return n;})().catch(()=>{appSize=null;return 0;}));
+let dvT=0;
 async function deviceInfo(){
-  const el=$('#sDevInfo');el.textContent='';
-  try{const e=navigator.storage&&navigator.storage.estimate&&await navigator.storage.estimate();if(e&&e.usage!=null) el.textContent=`This device holds about ${mb(e.usage)} (downloaded books, search and the app’s own files).`;}catch(err){}
+  const my=++dvT,db=DB,open=$('#sDevice').open;let usage=null;
+  try{const e=await navigator.storage.estimate();if(e&&e.usage>0) usage=e.usage;}catch(err){}
+  const downloads=totalBytes(DL?await DL.list():[]),app=open?await appBytes():0;
+  if(my!==dvT||db!==DB) return;
+  const d=deviceParts({usage,downloads,app});
+  dlValue($('#dlQ').classList.contains('hidden')?null:$('#dlV').textContent,d.told?mb(d.total):downloads?`${mb(downloads)} downloaded`:'');
+  $('#sDevInfo').textContent=d.told?`This device holds about ${mb(d.total)}, as estimated by the browser.`:'This browser doesn’t say how much space is used in all.';
+  if(open) $('#dvList').innerHTML=[['Downloaded chapters and books',downloads?mb(downloads):'None'],['The app itself, so it opens offline',app?mb(app):''],['Library, anime pictures and search',d.rest?mb(d.rest):'']]
+    .filter(r=>r[1]).map(r=>`<li class="dl-row"><span>${r[0]}</span><b>${r[1]}</b></li>`).join('');
 }
-/* ----- Downloads on this device: the books of pages this device keeps (downloads.js); signed in only ----- */
+$('#sDevice').addEventListener('toggle',()=>{if($('#sDevice').open&&DB&&DB.kind==='cloud') deviceInfo();});
+/* ----- Space on this device: the books of pages this device keeps (downloads.js); signed in only ----- */
 // Taken off this device: chapters the account says are finished and this device has not opened for the chosen days. Only the
 // app's own store is touched, never the account. At most once an hour (`force`: the choice just changed).
 let dlBusy=false;
@@ -4851,7 +4865,7 @@ async function dlRender(){
     const m=metaOf(r.id),t=(m&&m.title)||r.title||'Untitled';
     return `<li class="dl-row" data-id="${esc(r.id)}"><div class="dl-t"><b>${esc(t)}</b><small>${mbOne(r.bytes||0)} · last read ${esc(agoLabel(r.opened,now))}</small></div><button type="button" class="btn ghost dl-rm" aria-label="Remove ${esc(t)} from this device">Remove</button></li>`;}).join('');
   $('#dlLast').textContent=lastChapterLine(prefs.lastCh);
-  dlValue($('#dlQ').classList.contains('hidden')?null:$('#dlV').textContent,list.length?mbOne(totalBytes(list)):'None');
+  $('#dlClear').classList.toggle('hidden',!list.length);deviceInfo();
   $('#dlTotal').textContent=list.length?`${plural(list.length,'chapter')} on this device · ${mbOne(totalBytes(list))}`:'No chapters are saved on this device.';
 }
 $('#dlDays').onclick=e=>{const b=e.target.closest('button');if(!b) return;prefs.dlDays=+b.dataset.d;savePrefs();dlRender();dlSweep(true);};
@@ -4862,11 +4876,28 @@ $('#dlList').onclick=async e=>{
   else await DL.del(row.dataset.id);
   dlRender();toast('Removed from this device');
 };
+// Every chapter in the app's own store. Highlights, places and unsent changes are not in it (they are in Firestore's), so this can't lose one.
+$('#dlClear').onclick=async e=>{
+  const b=e.currentTarget,db=DB,dl=DL;if(!dl||db.kind!=='cloud') return;
+  $('#setErr').classList.add('hidden');
+  const list=await dl.list();
+  if(!await confirmTyped(`Remove ${plural(list.length,'chapter')} from this device?`,`Frees about ${mb(totalBytes(list))}. They stay in your account with their highlights, notes and place, and download again when you open them, which needs a connection.`,'Remove',true)||db!==DB) return;
+  b.disabled=true;
+  if(!$('#dlQ').classList.contains('hidden')) $('#dlQStop').click(); // or the queue would bring them back
+  for(const r of await dl.list()){await dl.del(r.id);const m=META.find(x=>x.id===r.id);if(m&&shelfOf(m)) dlHandle(shelfOf(m));}
+  b.disabled=false;
+  if((await dl.list()).length) setErr(DEV_WHY.error);else toast('Removed from this device');
+  dlRender();
+};
+// What the app stored along the way and no longer needs: files of this site outside the installed version (old paintings, say). The
+// version's own files and the libraries and fonts it needs offline stay.
+const dropOldFiles=async()=>{const c=await caches.open('own-shelf-ext');for(const r of await c.keys()) if(new URL(r.url).origin===location.origin) await c.delete(r);};
 const DEV_WHY={
   offline:'You’re offline. Connect first: changes not yet synced must reach your account before this device is cleared.',
-  pending:'Some changes haven’t synced to your account yet, so nothing was removed. Check your connection and try again.',
+  pending:'Some changes haven’t synced to your account yet, so nothing was removed. Check your connection and try again. If it goes on, Firebase’s free limit for today may be used up: try tomorrow.',
+  server:'Your account didn’t answer, so nothing was removed: the shelf couldn’t load again without it. Firebase’s free limit for today may be used up. Try again later.',
   tabs:'Another own-shelf tab or window is open. Close the others, then reload this page and try again.',
-  error:'Couldn’t remove the downloaded books. Reload this page and try again.'
+  error:'Couldn’t remove everything. Reload this page and try again.'
 };
 $('#devClear').onclick=async e=>{
   const b=e.currentTarget;
@@ -4874,13 +4905,13 @@ $('#devClear').onclick=async e=>{
   if(!DB||DB.kind!=='cloud'||!fb) return;
   $('#setErr').classList.add('hidden');
   if(navigator.onLine===false){setErr(DEV_WHY.offline);return;}
-  if(!await confirmTyped('Remove downloaded books from this device?','They stay in your account and download again when you open them.','Remove',true)) return;
-  const label=b.textContent;b.disabled=true;b.textContent='Removing…';
+  if(!await confirmTyped('Clear this device’s copy?','Nothing is deleted from your account. Changes not yet synced are sent first. The shelf and the books you open then download again.','Clear',true)) return;
+  const label=b.textContent;b.disabled=true;b.textContent='Clearing…';
   try{
     if(DOC){keepPos();await saveState(true);}
     syFlush();
-    const r=await clearDeviceCopy({db:fb.db,F:fb.F,flush:()=>DB.flush(),online:()=>navigator.onLine!==false,
-      after:async()=>{await clearDownloads();dlDirty();const d=await lixDb();if(d) d.close();LIX.p=null;await new Promise(res=>{const q=indexedDB.deleteDatabase('own-shelf-libix');q.onsuccess=q.onerror=q.onblocked=()=>res();});}});
+    const r=await clearDeviceCopy({db:fb.db,F:fb.F,flush:()=>DB.flush(),online:()=>navigator.onLine!==false,reach:()=>DB.counts(),
+      after:async()=>{await dropOldFiles().catch(()=>{});await clearDownloads();dlDirty();const d=await lixDb();if(d) d.close();LIX.p=null;await new Promise(res=>{const q=indexedDB.deleteDatabase('own-shelf-libix');q.onsuccess=q.onerror=q.onblocked=()=>res();});}});
     if(r.ok){location.reload();return;}
     setErr(DEV_WHY[r.why]||DEV_WHY.error);
     if(r.dead){b.textContent='Reload';b.dataset.reload='1';} // Firestore was shut down for the attempt: this page can't write until it reloads

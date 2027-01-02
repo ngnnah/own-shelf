@@ -5,7 +5,7 @@
 // with no answer says so (not "Couldn't find that text") and never leaves "Loading…" up; a chapter read in page view reads the
 // next one ahead into the app's store a few pages from its end (on line, data saver off, books of pages only), and the next
 // chapter then opens from this device; a chapter opened while the one before it is still being saved opens; Settings →
-// Downloads on this device says how the last chapter opened.
+// Space on this device says how the last chapter opened.
 // Usage: node tests/browser/chapterload.mjs [repo dir]   (TEST_PORT_OFFSET shifts the port; SHOTS_DIR: chapter-load-settings-390.png)
 // With a repo dir from before the change it prints the "before" times (the checks of the new behaviour fail there).
 import {join} from 'node:path';
@@ -146,10 +146,10 @@ await t.run(async()=>{
   ok('read ahead is faster than a read from the server ('+warm+' vs '+cold+' ms)',warm>0&&warm<cold);
   await toPage(p,PAGES-3);
   ok('the chapter after that is read ahead in turn',await waitIds(p,'ch1,ch2,ch3'));
-  // Settings → Downloads on this device
+  // Settings → Space on this device
   await home(p);await p.click('#setBtn');await p.waitForSelector('#setM:not(.hidden)');await until(()=>document.querySelector('#dlTotal').textContent!=='');await sleep(250);
   const line=await text('#dlLast',p);
-  ok('Settings, Downloads on this device: "'+line+'"',/^Last chapter: \d+\.\d s, from this device( · [\d.]+ MB)?$/.test(line));
+  ok('Settings, Space on this device: "'+line+'"',/^Last chapter: \d+\.\d s, from this device( · [\d.]+ MB)?$/.test(line));
   await p.click('#setM [data-cancel]');await p.waitForSelector('#setM',{hidden:true});
 
 

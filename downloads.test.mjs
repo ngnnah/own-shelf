@@ -1,8 +1,14 @@
 // downloads.js: the cleanup rule, the setting, the labels. (The IndexedDB side is tested in tests/browser/downloads.mjs.)
-import {cloudEstimate,queueMerge,queueDone,queueLine,queueLeft,expiredIds,sweepDue,agoLabel,totalBytes,recordBytes,dlDaysOf,DAY,SWEEP_EVERY,DL_CHOICES,aheadWanted,lastChapterLine,shelfSummary,toFetch,estimateBytes,needsAsk,progressLine,firstChapters,groupDownloads,sizeText,CHUNK_MAX,BIG_DOWNLOAD,rangeBetween,inOrder,pickLine} from './downloads.js';
+import {deviceParts,cloudEstimate,queueMerge,queueDone,queueLine,queueLeft,expiredIds,sweepDue,agoLabel,totalBytes,recordBytes,dlDaysOf,DAY,SWEEP_EVERY,DL_CHOICES,aheadWanted,lastChapterLine,shelfSummary,toFetch,estimateBytes,needsAsk,progressLine,firstChapters,groupDownloads,sizeText,CHUNK_MAX,BIG_DOWNLOAD,rangeBetween,inOrder,pickLine} from './downloads.js';
 import {ok,done} from './test-util.mjs';
 import {chunkBlocks} from './store.js';
 
+{ // Space on this device: the rest is what the browser counts beyond the chapters and the app; never below zero, null when it can't say
+  const a=deviceParts({usage:100,downloads:60,app:10}),b=deviceParts({usage:50,downloads:60,app:10}),c=deviceParts({usage:null,downloads:60,app:10});
+  ok('device parts: the rest',a.total===100&&a.rest===30&&a.told);
+  ok('device parts: an estimate below what was counted',b.total===70&&b.rest===0);
+  ok('device parts: no estimate',c.total===70&&c.rest===null&&!c.told);
+}
 // Account space: an estimate from the number of pieces (chunkBlocks) the books are stored in, against what they really take
 {
   let seed=7;const R=()=>(seed=seed*16807%2147483647)/2147483647,bytes=c=>c.reduce((a,x)=>a+JSON.stringify(x).length,0);

@@ -103,7 +103,7 @@ const notify=()=>{if(!WLAT) return setTimeout(()=>subs.forEach(s=>s.cb(isDocPath
 // and, offline (navigator.onLine false), a read fails as the SDK's does.
 export const memoryLocalCache=()=>({mem:1});
 export const initializeFirestore=(a,o)=>({mem:!!(o&&o.localCache&&o.localCache.mem),app:a}),getFirestore=()=>({}),persistentLocalCache=o=>{window.__cacheOpts=o;return {};},persistentMultipleTabManager=()=>({});
-// What the app's "Remove downloaded books" needs (pages.mjs): the options it started the cache with (window.__cacheOpts),
+// What the app's "Clear this device’s copy" needs (pages.mjs): the options it started the cache with (window.__cacheOpts),
 // writes that never confirm while localStorage.__pending is set, a cache another tab holds (failed-precondition) while
 // localStorage.__othertab is set, and localStorage.__fslog listing the calls in order.
 export const CACHE_SIZE_UNLIMITED=-1;

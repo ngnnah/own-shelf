@@ -5,7 +5,7 @@
 // device (the account keeps the books), and for a manga shelf an estimated size with a question above 200 MB. A novel shelf (a
 // series of text books) none of whose books is on the device gets its first three chapters in the background, once: never a
 // manga shelf, not offline, not with the data saver on, not a shelf already read from or removed. A restore file leaves only
-// those three on the device, not the whole novel. Settings → Downloads on this device groups a shelf's books in one row.
+// those three on the device, not the whole novel. Settings → Space on this device groups a shelf's books in one row.
 // A downloaded text book opens offline. (Library search, the Notebook, word lookups, export and the Kindle notebooks read
 // books through the same get('doc:'): libsearch.mjs, notebook.mjs, wordcard.mjs, kindle.mjs and the other files cover them.)
 // 44 px targets and no sideways scroll at 390 and 320 px.
@@ -144,7 +144,7 @@ await t.run(async()=>{
   await p.click('#shDevAll');
   ok('a small manga shelf asks nothing and downloads (3 of 3)',await waitLine(p,/^3 of 3 chapters on this device · /,10000)&&!(await vis('#confirmM',p)));
 
-  // ---- Settings → Downloads on this device groups by shelf
+  // ---- Settings → Space on this device groups by shelf
   await closeSheet(p);
   await gotoShelf(p,'sh1');await p.click('.sh-title');await p.waitForSelector('#shelfM:not(.hidden)');await sleep(300);
   await p.click('#shDevAll');await waitLine(p,/^6 of 6/,10000);await closeSheet(p);

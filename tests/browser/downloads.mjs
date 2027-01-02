@@ -1,12 +1,12 @@
-// Downloads on this device (signed in; Firebase faked, fakefirebase.mjs). A book of pages (a manga chapter: its blocks are
+// Space on this device (signed in; Firebase faked, fakefirebase.mjs). A book of pages (a manga chapter: its blocks are
 // all pictures, its header says no words) is read around Firebase's persistent store, by a second Firestore that keeps
 // nothing, and kept in the app's own IndexedDB database (downloads.js): the first open saves it there and not in the
-// persistent cache; the next opens from there, also offline; Settings → Downloads on this device lists it with its size and
+// persistent cache; the next opens from there, also offline; Settings → Space on this device lists it with its size and
 // when it was last read, and Remove takes it off (it downloads again when opened online; opened offline it says it was
 // removed from this device). The cleanup (at start and when the app comes back on screen, at most once an hour) removes a
 // chapter that is finished and not opened for the chosen days, keeps an unfinished one and a recent one, and does nothing on
 // Never. Text books, and a book already in the persistent cache, read as before. If the second Firestore fails the book still
-// opens. Local mode (not signed in) never removes anything. Remove downloaded books empties the app's store too.
+// opens. Local mode (not signed in) never removes anything. Clear this device’s copy empties the app's store too.
 // 44 px targets and no sideways scroll at 320 and 390 px. The choice is a device preference, never written to the account.
 // Usage: node tests/browser/downloads.mjs [repo dir]
 // Screenshots (when SHOTS_DIR is set): downloads-*.png there.
@@ -118,12 +118,12 @@ await t.run(async()=>{
   await home(p);
   await p.setOfflineMode(false);await sleep(200);
 
-  // ---- Settings → Downloads on this device
+  // ---- Settings → Space on this device
   await openId(p,'ch3');await home(p);await openId(p,'ch2');await home(p);
   for(let i=0;i<30&&(await dlIds(p))!=='ch1,ch2,ch3';i++) await sleep(100);
   await setOpened(p,'ch2',3);await setOpened(p,'ch3',1); // read 3 days ago, yesterday
   await openSettings(p);
-  ok('Settings: Downloads on this device, signed in only',await vis('#sDevice',p)&&/^Downloads on this device/.test(await text('#sDevice .st-n',p)));
+  ok('Settings: Space on this device, signed in only',await vis('#sDevice',p)&&/^Space on this device/.test(await text('#sDevice .st-n',p)));
   const rs=await rows(p);
   ok('three saved chapters listed, last read first',rs.length===3&&rs[0].t==='Test Manga · 1. One');
   ok('each with its size (MB, one decimal) and when it was last read',rs.every(r=>/^\d+\.\d MB · last read /.test(r.s))&&/last read today$/.test(rs[0].s)&&/last read yesterday$/.test(rs[1].s)&&/last read 3 days ago$/.test(rs[2].s));
@@ -223,14 +223,14 @@ await t.run(async()=>{
   ok('30 days is a choice too',await p.$eval('#dlDays button[data-d="30"]',b=>b.getAttribute('aria-pressed')==='true')&&await p.evaluate(()=>JSON.parse(localStorage.getItem('upwind:prefs')).dlDays===30));
   await p.evaluate(()=>[...document.querySelectorAll('#dlDays button')].find(b=>b.textContent==='7 days').click());await sleep(300);
 
-  // ---- Remove downloaded books empties the app's store
+  // ---- Clear this device’s copy empties the app's store
   await closeSettings(p);
   await openId(p,'ch1');await home(p);for(let i=0;i<30&&(await dlIds(p))!=='ch1,ch2';i++) await sleep(100);
   await openSettings(p);
   await p.evaluate(()=>{localStorage.removeItem('__fslog');window.__stay=1;});
   await p.click('#devClear');await p.waitForFunction(()=>!document.querySelector('#confirmM').classList.contains('hidden'),{timeout:3000});await p.click('#cfGo');
   await p.waitForFunction(()=>!window.__stay,{timeout:8000}).catch(()=>{});await p.waitForSelector('#shelf:not(.hidden)');
-  ok('Remove downloaded books: the app\'s own store is empty after it',(await dlIds(p))==='');
+  ok('Clear this device’s copy: the app\'s own store is empty after it',(await dlIds(p))==='');
   await openSettings(p);
   ok('and the list says so',/No chapters are saved/.test(await text('#dlTotal',p))&&(await rows(p)).length===0);
   await closeSettings(p);

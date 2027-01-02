@@ -7,7 +7,7 @@
 //     the Anime list with its posters and a show's page with the small copies of its moments all show, in a few seconds
 //   - the download queue is kept on the device: a Download all cut by a reload resumes by itself and finishes, with no question
 //     asked again (a manga shelf over 200 MB asks once); the select bar's Download goes on when the person leaves the shelf (Cancel
-//     stops it); Settings → Downloads on this device shows where it is, with Stop, which clears it
+//     stops it); Settings → Space on this device shows where it is, with Stop, which clears it
 // The CDN hosts (Firebase SDK, Google Fonts, cdnjs, jsDelivr, the poster host) are mapped to a local HTTPS server of this file
 // (Chrome's host rules and --ignore-certificate-errors), so the real worker fetches them; the connection is cut by emulating
 // "offline" on the page and on the worker. Needs openssl. Nothing here reaches the real sites.
@@ -143,7 +143,7 @@ await t.run(async()=>{
   await p.click('#setBtn');
   await p.waitForSelector('#setM:not(.hidden)');await until(()=>!document.querySelector('#dlQ').classList.contains('hidden'));
   const line=await p.$eval('#dlQTxt',e=>e.textContent);
-  ok('Settings → Downloads on this device shows the queue: "Downloading n of 30 · carries on while the app is open"',/^Downloading \d+ of 30 · carries on while the app is open$/.test(line)&&await vis('#dlQStop',p));
+  ok('Settings → Space on this device shows the queue: "Downloading n of 30 · carries on while the app is open"',/^Downloading \d+ of 30 · carries on while the app is open$/.test(line)&&await vis('#dlQStop',p));
   await p.click('#dlQStop');
   ok('Stop clears the queue and the line goes',await (async()=>{for(const end=Date.now()+4000;Date.now()<end;await sleep(100)) if(!(await lsGet(p,'dlQ'))&&!(await vis('#dlQ',p))) return true;return false;})());
   const atStop=await dlCount(p,/^M/);await sleep(1800);

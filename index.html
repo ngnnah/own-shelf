@@ -329,17 +329,19 @@
       <details class="bk-how"><summary>How backups work</summary><p class="set-hint">A JSON file with every book, highlight and note. A big library is saved as several files: keep them all, and pick them together to restore. Restoring skips books already on the shelf and adds any highlights they're missing.</p></details>
     </div>
     <div class="st-g">
-      <details class="st hidden" id="sDevice" name="set"><summary><span class="st-n">Downloads on this device</span><span class="st-v" id="dlV"></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></summary><div class="st-b">
+      <details class="st hidden" id="sDevice" name="set"><summary><span class="st-n">Space on this device</span><span class="st-v" id="dlV"></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></summary><div class="st-b">
+        <p class="sub" id="sDevInfo" role="status"></p>
+        <ul class="dl-list dv-list" id="dvList" aria-label="What takes up the space"></ul>
         <p class="sub dl-total" id="dlTotal"></p>
         <p class="set-hint dl-q hidden" id="dlQ" role="status" aria-live="polite"><span id="dlQTxt"></span> <button type="button" class="btn ghost" id="dlQStop">Stop</button></p>
         <ul class="dl-list" id="dlList" aria-label="Chapters saved on this device"></ul>
         <button type="button" class="btn ghost dl-all hidden" id="dlAll"></button>
+        <div class="set-row"><button type="button" class="btn ghost hidden" id="dlClear">Remove all chapters</button></div>
         <p class="set-hint dl-last" id="dlLast"></p>
         <div class="dl-set"><span id="dlDaysH">Remove read chapters after</span><div class="seg dl-seg" id="dlDays" role="group" aria-labelledby="dlDaysH"></div></div>
         <p class="set-hint">A manga chapter you read to its last page goes off this device once you haven’t opened it for that long. A chapter you haven’t finished stays. It stays in your account, with its highlights, notes and place, and downloads again when you open it. This choice is for this device only.</p>
-        <div class="set-row"><button class="btn ghost" id="devClear">Remove downloaded books</button></div>
-        <p class="set-hint">Frees space on this device: every downloaded book and chapter. Your books stay in your account and download again when you open them. Needs a connection, so anything not yet synced is sent first.</p>
-        <p class="set-hint" id="sDevInfo"></p>
+        <div class="set-row"><button class="btn ghost" id="devClear">Clear this device’s copy</button></div>
+        <p class="set-hint">Frees the most space: every downloaded book and chapter, the library’s copy and the search index. Nothing is deleted from your account, and you stay signed in. The shelf and the books you open download again. Needs a connection, so anything not yet synced is sent first.</p>
       </div></details>
       <details class="st hidden" id="sCloud" name="set"><summary><span class="st-n">Account space</span><span class="st-v" id="czV"></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></summary><div class="st-b">
         <span class="cg-bar" id="czBar"><i></i></span>

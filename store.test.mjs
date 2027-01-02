@@ -633,6 +633,10 @@ const errs=[];
   ok('clear: a failed wait stops it before terminate',!x.r.ok&&x.r.why==='pending'&&!x.log.includes('terminate'));
   x=await run({clear:Object.assign(new Error('x'),{code:'failed-precondition'})});
   ok('clear: another tab holds the cache → tabs, instance dead, no device caches removed',!x.r.ok&&x.r.why==='tabs'&&x.r.dead&&!x.log.includes('after'));
+  x=await run({},{reach:()=>Promise.reject(new Error('resource-exhausted'))});
+  ok('clear: the server refuses a read → nothing is cleared, the shelf could not load again',!x.r.ok&&x.r.why==='server'&&!x.r.dead&&x.log==='flush,wait');
+  x=await run({},{reach:()=>new Promise(()=>{}),wait:30});
+  ok('clear: nor when it never answers',!x.r.ok&&x.r.why==='server'&&!x.log.includes('terminate'));
   x=await run({clear:new Error('boom')});
   ok('clear: any other failure → error',!x.r.ok&&x.r.why==='error'&&x.r.dead);
 }
