@@ -2,7 +2,7 @@
 // also sometimes an arbitrary next chapter takes a long while to load. also ch163 to 164 load screen 'reading' for a long time."
 // What this holds: the second Firestore (books of pages) is signed in once, when the device signs in, not on the first chapter;
 // a second Firestore that fails or answers an empty snapshot, and a header read that fails once, still open the chapter; a read
-// with no answer says so (not "Couldn't find that text") and never leaves "Reading…" up; a chapter read in page view reads the
+// with no answer says so (not "Couldn't find that text") and never leaves "Loading…" up; a chapter read in page view reads the
 // next one ahead into the app's store a few pages from its end (on line, data saver off, books of pages only), and the next
 // chapter then opens from this device; a chapter opened while the one before it is still being saved opens; Settings →
 // Downloads on this device says how the last chapter opened.
@@ -117,13 +117,13 @@ await t.run(async()=>{
   ok('a header read that fails once: read again, the chapter opens',(await pages(p))>=PAGES&&!/Couldn't find|No answer/.test(await toast(p)));
 
 
-  // ---- no answer at all: it says so, and "Reading…" goes
+  // ---- no answer at all: it says so, and "Loading…" goes
   p=await boot();
   await p.evaluate(()=>{localStorage.setItem('__memfail','1');localStorage.setItem('__chunkfail','1');});
   await p.evaluate(()=>{window.__errs=[];window.addEventListener('unhandledrejection',e=>window.__errs.push(String(e.reason)));});
   await p.evaluate(()=>document.querySelector('[data-open="ch1"]').click());
   await sleep(2500);
-  ok('chunks that cannot be read: a message that there was no answer (not "Couldn\'t find that text"), the shelf stays, and Reading… is gone',/No answer from the server/.test(await toast(p))&&await vis('#shelf',p)&&!(await vis('#busy',p)));
+  ok('chunks that cannot be read: a message that there was no answer (not "Couldn\'t find that text"), the shelf stays, and Loading… is gone',/No answer from the server/.test(await toast(p))&&await vis('#shelf',p)&&!(await vis('#busy',p)));
   ok('and no error is left unhandled',(await p.evaluate(()=>window.__errs.length))===0);
 
 

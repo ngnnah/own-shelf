@@ -90,7 +90,7 @@ Known gaps, none urgent: Commonplace steps 2 and 3 of its [spec](docs/superpower
 **Data**
 - Firestore rejects `undefined` and arrays directly inside arrays.
 - A late Firestore snapshot can carry an older copy of a record this device has just changed. That lost anime moments until `mergeSnap`.
-- A read that gets no answer is not "missing". Keep the two apart, and never leave "Reading…" up after an error.
+- A read that gets no answer is not "missing". Keep the two apart, and never leave "Loading…" up: every read a book waits for has a time limit (`within` in `store.js`, `pagesFetch` in `app.js`), and the screen offers Cancel after 4 seconds. iOS can leave IndexedDB or a Firestore connection hanging, with no error, after the app was in the background.
 - Highlights are character offsets into a block's `text`. Never silently re-parse a stored book.
 - A picture highlight has `img: true` and an empty range. Check `h.img` before reading a highlight's text.
 - Count bookmarks with `bmLive`, never `st.bm.length`.
