@@ -8,7 +8,7 @@ import {join} from 'node:path';
 import {start} from './lib.mjs';
 import {FAKE,SDK} from './fakefirebase.mjs';
 
-const t=await start('chapteropen',8820);
+const t=await start('chapteropen',8830);
 const {ok,vis,text}=t;const P=20;
 await t.page.goto(t.base+'manifest.webmanifest');
 // page k is 400+k wide, so a picture says which page it is
@@ -23,10 +23,10 @@ const seed=(pics,P)=>{window.__seed=docs=>{
     for(let c=0;c<n;c++) docs.set(u+'books/'+id+'/chunks/'+c,{i:c,blocks:blocks.slice(c*per,c*per+per).map(b=>b.src?{...b,pad:'x'.repeat(60000)}:b)});
   };
   const img=(k,i=k)=>({id:'b'+i,sec:0,t:'img',src:pics[k]});
-  put('new','Lantern one',pics.map((_,k)=>img(k)),2);put('mid','Lantern two',pics.map((_,k)=>img(k)),2,{pg:7,maxP:.4,bmm:{k1:{id:'k1',pid:'b3',at:T}}});
+  put('new','Lantern one',pics.map((_,k)=>img(k)),2);put('out','Lantern three',pics.map((_,k)=>img(k)),2);put('mid','Lantern two',pics.map((_,k)=>img(k)),2,{pg:7,maxP:.4,bmm:{k1:{id:'k1',pid:'b3',at:T}}});
   const les=[];for(let k=0;k<6;k++){les.push(img(k,les.length));for(const [l,x] of [['jp','犬がいる'],['mean','There is a dog '+k],['q','Which one '+k],['a','Secret '+k]]) les.push({id:'b'+les.length,sec:0,t:'p',text:x,les:l,marks:[],fns:[]});}
   put('les','Lantern lesson',les,4,{},{layout:'pages'});
-  for(const k of ['new','mid','les']) for(const [p,v] of docs) if(p.startsWith(u+'books/'+k+'/chunks/')) v.blocks.forEach(b=>{if(b.pad) b.src+='#'+b.pad,delete b.pad;}); // (a data URL's fragment: weight without decoding)
+  for(const k of ['new','mid','les','out']) for(const [p,v] of docs) if(p.startsWith(u+'books/'+k+'/chunks/')) v.blocks.forEach(b=>{if(b.pad) b.src+='#'+b.pad,delete b.pad;}); // (a data URL's fragment: weight without decoding)
 };};
 await t.page.close();const p=t.page=await t.newPage();
 await p.setBypassServiceWorker(true);await p.setRequestInterception(true);
@@ -67,8 +67,9 @@ await t.run(async()=>{
   if(process.env.SHOTS_DIR) await p.screenshot({path:join(process.env.SHOTS_DIR,'chapter-loading-lesson-390.png')});
   ok('a lesson\'s text page shows, its answer left out',s.text.includes('犬がいる')&&s.text.includes('Which one 0')&&!s.text.includes('Secret')||console.log(s));
   ok('and the reader opens on it',await open()&&(await text('#barTitle small')).startsWith('2 / 12')||console.log(await text('#barTitle small')));
-  // given up
-  await boot();await p.evaluate(()=>{localStorage.setItem('__bw',100000);localStorage.setItem('upwind:pgStall',9000);});await p.reload({waitUntil:'domcontentloaded'});await p.waitForSelector('#shelf:not(.hidden) [data-open="new"]');await p.waitForFunction(()=>window.__pagesSignIns>0);
-  await tap('new');await peek();await p.waitForSelector('#busyOut:not(.hidden)',{timeout:8000});await p.click('#busyOut');
+  // given up: a chapter not opened above, since those are on the device by now
+  await boot();await p.evaluate(()=>{localStorage.setItem('__bw',100000);localStorage.setItem('upwind:pgStall',9000);});await p.reload({waitUntil:'domcontentloaded'});
+  await p.waitForSelector('#shelf:not(.hidden) [data-open="out"]');await p.waitForFunction(()=>window.__pagesSignIns>0);
+  await tap('out');ok('a slow one shows its page too',await peek());await p.waitForSelector('#busyOut:not(.hidden)',{timeout:8000});await p.click('#busyOut');
   ok('Cancel takes the pages away and leaves the shelf',await wait(()=>document.querySelector('#peek').classList.contains('hidden')&&document.querySelector('#busy').classList.contains('hidden'))&&await vis('#shelf')&&!(await vis('#reader')));
 });
