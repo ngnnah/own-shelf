@@ -1536,9 +1536,19 @@ let blockIndex={},order={},secOf={},picIndex={}; // picIndex: the open book's pi
 const BUSY_OUT=4000;
 let busyT=0;
 function busy(on){clearTimeout(busyT);$('#busy').classList.toggle('hidden',!on);$('#busyOut').classList.add('hidden');if(on) busyT=setTimeout(()=>$('#busyOut').classList.remove('hidden'),BUSY_OUT);}
+// The page asked for, over the screen while the rest of its chapter loads: only a picture, nothing of the book is open yet. It goes
+// once the reader has drawn that page (a picture not decoded yet would flash white between the two)
+let peekN=0;
+function peek(src){
+  const n=++peekN,i=new Image();i.src=src;i.alt='';
+  const put=()=>{if(n!==peekN) return;$('#peek').replaceChildren(i);$('#peek').classList.remove('hidden');$('#busy').classList.add('peeking');};
+  i.decode().then(put,()=>{});
+}
+function peekOff(){peekN++;$('#peek').classList.add('hidden');$('#peek').replaceChildren();$('#busy').classList.remove('peeking');}
+function peekDone(img){const n=++peekN,off=()=>{if(n===peekN) peekOff();};if(!img||$('#peek').classList.contains('hidden')) return off();Promise.race([img.decode().catch(()=>{}),new Promise(r=>setTimeout(r,800))]).then(off);}
 // A book that didn't open leaves the screen as it was: the pager back on its page (it had gone to the next chapter's slide), and at launch the shelf, never a blank screen
 function notOpened(forget){
-  busy(false);
+  busy(false);peekOff();
   if(DOC){if(PGON&&pgLeaving){pgLeaving=false;pgAlign();}}
   else if($('#reader').classList.contains('hidden')&&!onShelf()&&!nbShown()&&!AN.isOpen()){if(forget) ls.set('last',null);show('shelf');renderShelf();} // forget: the next launch doesn't try the same book again
 }
@@ -1560,10 +1570,13 @@ async function openBookNow(id,opts,tok){
   const fromShelf=onShelf(),nav=opts&&opts.nav;
   if(nbShown()) history.replaceState(Object.assign({},history.state,{y:scrollY}),''); // the Notebook's scroll, for Back (applyRoute)
   if(fromShelf&&shelfOnly) shelfBack={id:shelfOnly,y:scrollY};
-  busy(true);
+  busy(true);peekOff();
   const t0=performance.now();
+  // a marked page tapped in the Notebook: its small copy at once, then the page itself, while the rest of the chapter comes
+  const pk=opts&&opts.peek;if(pk) peek(pk.src);
+  const see=opts&&opts.pid&&(META.find(x=>x.id===id)||{}).words===0?{pid:opts.pid,at:pk?pk.at:-1,show:b=>{if(tok===openTok&&b.t==='img') peek(b.src);}}:undefined;
   let d,thrown=false;
-  try{d=await DB.get('doc:'+id);}catch(e){console.warn('Opening a book',e);thrown=true;} // a read that throws must not leave "Loading…" on screen
+  try{d=await DB.get('doc:'+id,see&&{see});}catch(e){console.warn('Opening a book',e);thrown=true;} // a read that throws must not leave "Loading…" on screen
   if(tok!==openTok) return;
   if(!d){
     // a chapter taken off this device to save space (Settings, Downloads on this device), opened with no connection
@@ -1587,7 +1600,7 @@ async function openBookNow(id,opts,tok){
   // no place stored (a book just added here, see addDoc) is the start, already sent: landing there sends nothing, and a place
   // from another device, once its snapshot comes, is taken (adoptFields)
   PICS.clear();DOC=withPics(d,st.pc);ST=st;ST.done=ST.done||[];if(!ST.pc) ST.pc=[];if(ST.pos===undefined) ST.pos=0;HL=ST.hl||[];if(!ST.bm) ST.bm=[];MARKED=marksSnap({hl:HL,bm:ST.bm,pc:ST.pc});SENT=fieldsOf(ST);serverSeen=w.state!==undefined||!w.fromCache;ST.opened=Date.now();landSeen=false;lastTick=Date.now();
-  pgStart(d,opts);show('reader');buildReader();holdPos=PAGES&&!PGON;document.body.classList.remove('pgbars');busy(false);
+  pgStart(d,opts);show('reader');buildReader();holdPos=PAGES&&!PGON;document.body.classList.remove('pgbars');busy(false);if(PGON) peekDone($(`#pager .pgs[data-i="${PGI}"]>img`));nbWhole(d);
   if(DB.kind==='cloud'&&PAGES&&DB.docFrom){prefs.lastCh={ms:Math.round(performance.now()-t0),from:DB.docFrom(id)==='device'?'device':'server'};savePrefs();} // Settings, Downloads: how the last chapter opened
   pgAhead();
   ls.set('last',id);
@@ -1599,7 +1612,7 @@ async function openBookNow(id,opts,tok){
   requestAnimationFrame(()=>{if(!DOC||DOC.id!==id) return; // Back before the first frame
     if(PGON){if(h&&!h.img) jumpTo(h);return;} // the pager is already on its page (pgSync); a text highlight is brought into the card's view
     const bp=opts&&opts.pid&&bmEl(opts.pid)||opts&&opts.pg!==undefined&&PAGES&&bmEl(pgPid(ST.pg));
-    const go=()=>{if(!DOC||DOC.id!==id) return;if(h)jumpTo(h);else if(bp)bp.scrollIntoView();else{window.scrollTo(0,ST.pos||0);pgAlignScroll();}holdPos=false;lastH=0;onScroll();};
+    const go=()=>{if(!DOC||DOC.id!==id) return;if(h)jumpTo(h);else if(bp)bp.scrollIntoView();else{window.scrollTo(0,ST.pos||0);pgAlignScroll();}peekOff();holdPos=false;lastH=0;onScroll();};
     // pages have no height until decoded: restore the place once they have (at most 8 s), so it isn't clamped short; the place isn't saved meanwhile (holdPos), or a scroll clamped by the short page would overwrite it
     if(PAGES) Promise.race([Promise.all([...document.querySelectorAll('#col figure.fig img')].map(im=>im.decode().catch(()=>{}))),new Promise(r=>setTimeout(r,8000))]).then(go);else go();});
   saveState();
@@ -2860,9 +2873,10 @@ let EX={scope:'book',pick:new Set(),fmt:prefs.exFmt||'md',notesOnly:false,byColo
 const COLORHEX={sun:'#F4C21B',mint:'#2FBF8A',coral:'#F2668A',sky:'#4E8FF0',amber:'#F28C28'};
 // A book's highlights in reading order as {id, at, text: [each block's part], note, color, section}; a picture
 // highlight has no text and its picture block as pic.
-function entriesFor(doc,hl,bm=[]){
+// pageNo: the page numbers, when doc has only some of its pages (getMarked)
+function entriesFor(doc,hl,bm=[],pageNo=null){
   const map={},sec={},ord={},pics={},pg={};let i=0,np=0;
-  const pagesBook=isPages(doc),pageAt=new Map(pagesBook?pagesOf(doc).map((p,k)=>[p.pid,k+1]):[]); // a picture's page number counts the text pages too
+  const pagesBook=isPages(doc),pageAt=pageNo||new Map(pagesBook?pagesOf(doc).map((p,k)=>[p.pid,k+1]):[]); // a picture's page number counts the text pages too
   doc.blocks.forEach(b=>{if(b.text!==undefined){map[b.id]=b.text;sec[b.id]=b.sec;ord[b.id]=i++;}else if(b.t==='img'){pics[b.id]=b;pg[b.id]=pageAt.get(b.id)||++np;sec[b.id]=b.sec;ord[b.id]=i++;}});
   (doc.notes||[]).forEach(n=>{map[n.id]=n.text;sec[n.id]=-1;ord[n.id]=i++;});
   const secOfPid=pid=>{const si=sec[pid];return si===-1?'Notes':(doc.sections[si]&&doc.sections.length>1?`${si+1}. ${doc.sections[si].title}`:'');};
@@ -3369,7 +3383,7 @@ $('#linkPaste').onclick=()=>readClip().then(c=>{
 // got: what this opening has read, 0 nothing, 1 the coral highlights (To sort), 2 every mark; wait: that read
 const NB_PAGE=20,NB_PAR=2;
 // items: an entry per mark, newest first, drawn NB_PAGE at a time (n shown); wait on one means its book hasn't been read, so its words aren't known
-let NB={items:[],f:'all',book:'',run:0,n:NB_PAGE,rank:new Map(),state:new Map(),want:[],wip:new Set(),busy:0,t:0,drawn:false,hl:null,wd:null,first:null};
+let NB={items:[],f:'all',book:'',run:0,n:NB_PAGE,rank:new Map(),state:new Map(),want:[],wip:new Set(),busy:0,t:0,drawn:false,hl:null,wd:null,first:null,marks:null};
 const nbCount=(n,w)=>`<b>${n}</b> ${w}${n===1?'':'s'}`;
 // The Notebook's address: ?view=notebook, plus tab=words|commonplace (Highlights is the default and has none), filter=
 // (Highlights: note, bm or a colour key; Words: words, facts or sort), inbook=<book id> (Highlights and Words) and
@@ -3402,7 +3416,7 @@ async function openNotebook(o={}){
   const tabP=nbTab(r.tab,true,r);
   $('#nbQ').value='';$('#nbStats').innerHTML='';$('#nbCtrl').classList.add('hidden');
   $('#nbList').innerHTML='<div class="empty">Gathering your highlights…</div>';
-  clearTimeout(NB.t);Object.assign(NB,{items:[],state:new Map(),want:[],wip:new Set(),t:0,drawn:false,hl:null,wd:null});if(!o.y) NB.n=NB_PAGE;$('#nbMore').classList.add('hidden');
+  clearTimeout(NB.t);Object.assign(NB,{items:[],state:new Map(),want:[],wip:new Set(),t:0,drawn:false,hl:null,wd:null,marks:null});if(!o.y) NB.n=NB_PAGE;$('#nbMore').classList.add('hidden');
   await nbGather(prefs.nbTab);await tabP;if(run!==NB.run) return;
   nbSync();
   if(o.y){while(prefs.nbTab==='hl'&&NB.n<nbView().list.length&&document.documentElement.scrollHeight<o.y+innerHeight){NB.n+=NB_PAGE;renderNotebook();}window.scrollTo(0,o.y);}
@@ -3411,28 +3425,53 @@ async function openNotebook(o={}){
 // highlights (To sort); Commonplace nothing.
 function nbGather(tab){return tab==='hl'?NB.hl=NB.hl||nbReadHl(NB.run):tab==='wd'?NB.wd=NB.wd||nbReadSort(NB.run):null;}
 const nbLive=run=>run===NB.run&&nbShown();
-// A book's marks from its reading state (small: no text, no pictures), once per opening
-function nbState(m){
-  if(!NB.state.has(m.id)) NB.state.set(m.id,DB.get('state:'+m.id).then(s=>({m,hl:(s&&s.hl)||[],bm:(s&&s.bm)||[],pc:(s&&s.pc)||[]})));
-  return NB.state.get(m.id);
+// The marks of every marked book (small: no text, no pictures), read once per opening and shared by the tabs: first what this device
+// holds (held), then the server's (now), which has other devices' marks. now has held's entry for a book the server didn't answer for.
+function nbMarks(){
+  if(NB.marks) return NB.marks;
+  const ids=META.filter(m=>hasMarks(m)||m.bm===undefined).map(m=>m.id),none=()=>new Map();
+  const held=DB.states(ids,{cached:true}).catch(none),now=DB.kind==='local'?held:Promise.all([held,DB.states(ids).catch(none)]).then(([a,b])=>new Map([...a,...b]));
+  return NB.marks={held,now,ids};
 }
+const nbMarksOf=(m,s)=>({m,hl:(s&&s.hl)||[],bm:(s&&s.bm)||[],pc:(s&&s.pc)||[]});
 async function nbReadSort(run){
-  const got=(await bookPool(META.filter(m=>m.hl>0),async m=>{if(!nbLive(run)) return null;const st=await nbState(m);return st.hl.some(h=>h.color==='coral'&&!h.img)?nbBook(st):null;})).filter(Boolean);
+  const mk=nbMarks(),held=await mk.held; // a server that is slow to answer isn't waited for when this device knows every book's marks
+  const now=await Promise.race([mk.now,...(mk.ids.every(i=>held.has(i))?[new Promise(r=>setTimeout(()=>r(held),2500))]:[])]);
+  if(!nbLive(run)) return;
+  const got=(await bookPool(META.filter(m=>m.hl>0),async m=>{if(!nbLive(run)) return null;const st=nbMarksOf(m,now.get(m.id));return st.hl.some(h=>h.color==='coral'&&!h.img)?nbBook(st):null;})).filter(Boolean);
   if(nbLive(run)&&!SORT.items) sortLoaded(got);
 }
 // Highlights (Nhat, 2027-01-02: "gathering your highlights take forever. seem like it crashes and retries on repeat", "we should add pagination. and also
 // lazy loading"). The marks alone give the order, the counts and the book list, so a book is read only when one of its cards is within the NB.n shown
 // (or a search needs its words), newest first, NB_PAR at a time. What it gave is kept on the device (nbBook), so a reload starts from there.
+// The list is drawn from the marks this device holds, and the server's answer changes only the books whose marks differ.
 async function nbReadHl(run){
-  const sts=(await bookPool(META.filter(m=>hasMarks(m)||m.bm===undefined),m=>nbLive(run)?nbState(m):null,8)).filter(Boolean);
-  if(!nbLive(run)) return;
-  nbPrune();
-  for(const {m,bm} of sts) if(m.bm===undefined&&!bm.length){m.bm=0;DB.put('meta:'+m.id,m);} // from before bookmarks: see bmCounts
-  NB.rank=new Map(sts.map((x,i)=>[x.m.id,i]));
-  NB.items=sts.flatMap(st=>{const c=nbHave(st);return c?c.items:[...st.hl.map(h=>({id:h.id,at:h.at,note:h.note||'',color:h.color})),...st.bm.map(b=>({id:b.id,at:b.at,bm:true,pid:b.pid,note:'',color:''}))].map((e,i)=>({...e,i,wait:true,book:st.m.id,title:st.m.title}));});
-  nbSort();nbTally();
+  const ms=META.filter(m=>hasMarks(m)||m.bm===undefined),{held,now}=nbMarks();
+  NB.rank=new Map(ms.map((m,i)=>[m.id,i]));
   const first=new Promise(res=>{NB.first=res;});
-  nbSoon();return first;
+  const take=(got,last)=>{
+    if(!nbLive(run)) return;
+    const fresh=new Map();
+    for(const m of ms){
+      if(!got.has(m.id)) continue;
+      const st=nbMarksOf(m,got.get(m.id)),was=NB.state.get(m.id);
+      if(last&&m.bm===undefined&&!st.bm.length){m.bm=0;DB.put('meta:'+m.id,m);} // from before bookmarks: see bmCounts
+      if(was&&JSON.stringify([was.hl,was.bm,was.pc])===JSON.stringify([st.hl,st.bm,st.pc])) continue;
+      NB.state.set(m.id,st);NB.wip.delete(m.id);fresh.set(m.id,st);
+    }
+    if(!fresh.size&&!last) return;
+    if(fresh.size) NB.items=NB.items.filter(e=>!fresh.has(e.book)).concat([...fresh.values()].flatMap(nbWaiting));
+    if(!NB.items.length&&!last) return; // nothing to show yet, and the server may know more
+    if(fresh.size||!NB.drawn){nbSort();nbTally();nbSoon();}
+  };
+  held.then(g=>{take(g,false);if(nbLive(run)) nbPrune();});
+  now.then(g=>take(g,true));
+  return first;
+}
+// a book's entries: as kept from an earlier read, else one per mark that waits for its book
+function nbWaiting(st){
+  const c=nbHave(st);if(c) return c.items;
+  return [...st.hl.map(h=>({id:h.id,at:h.at,note:h.note||'',color:h.color})),...st.bm.map(b=>({id:b.id,at:b.at,bm:true,pid:b.pid,note:'',color:''}))].map((e,i)=>({...e,i,wait:true,book:st.m.id,title:st.m.title}));
 }
 const nbSort=()=>NB.items.sort((a,b)=>(b.at||0)-(a.at||0)||NB.rank.get(a.book)-NB.rank.get(b.book)||a.i-b.i);
 function nbTally(){
@@ -3447,8 +3486,8 @@ function nbTally(){
 function nbPump(){
   while(NB.busy<NB_PAR&&nbShown()){
     const id=NB.want.find(x=>!NB.wip.has(x));if(!id) return;
-    const run=NB.run;NB.wip.add(id);NB.busy++;
-    nbState(META.find(m=>m.id===id)||{id}).then(nbBook).catch(e=>{console.warn('Reading a book',e);return null;}).then(c=>{NB.busy--;if(run===NB.run) nbGot(id,c);nbPump();});
+    const run=NB.run,st=NB.state.get(id);NB.wip.add(id);NB.busy++;
+    nbBook(st).catch(e=>{console.warn('Reading a book',e);return null;}).then(c=>{NB.busy--;if(run===NB.run&&NB.state.get(id)===st) nbGot(id,c);nbPump();}); // marks that changed meanwhile: it is read again
   }
 }
 // A book that can't be read (offline, never opened here) leaves the list, as its words aren't known
@@ -3461,7 +3500,7 @@ function nbGot(id,c){
 function nbSoon(){
   const v=nbView();nbLoad(v);
   if(!v.wait){clearTimeout(NB.t);NB.t=0;renderNotebook();}
-  else if(!NB.t) NB.t=setTimeout(()=>{NB.t=0;if(nbShown()) renderNotebook();},NB.drawn?250:600);
+  else if(!NB.t) NB.t=setTimeout(()=>{NB.t=0;if(nbShown()) renderNotebook();},250);
 }
 function nbLoad(v){NB.want=[...new Set([...v.top.filter(e=>e.wait),...v.rest].map(e=>e.book))];nbPump();}
 // What the Notebook shows of one book: its entries (items) and its coral highlights (sort), never the book itself. Kept while the app is open (NBC)
@@ -3474,15 +3513,22 @@ async function nbBook(st){
   const db=DB,{m,hl,bm,pc}=st,sig=nbSig(st),kept=await lixDo('readonly',s=>s.get(nbKey(m.id)));
   let c=kept&&kept.sig===sig?kept:null;
   if(!c){
-    const bare=await db.get('doc:'+m.id,{keep:false});if(!bare) return null;
-    const doc=withPics(bare,pc);let whole=true;
-    const items=entriesFor(doc,hl,bm).map((e,i)=>Object.assign(e,{i,book:doc.id,title:doc.title,hay:nbFold([...(e.bm?[e.full]:e.text),e.pic?picWords(e.pic):'',noteText(e.note),doc.title,doc.author].join(' '))}));
+    // of a manga chapter only the marked pages, where the store can read them alone (getMarked)
+    const pids=[...new Set([...hl.flatMap(h=>(h.segs||[]).map(g=>g.pid)),...bm.map(b=>b.pid)])].filter(Boolean);
+    const got=m.words===0&&!pc.length&&db.getMarked?await db.getMarked(m.id,pids):{doc:await db.get('doc:'+m.id,{keep:false})};if(!got||!got.doc) return null;
+    const doc=withPics(got.doc,pc);let whole=true;
+    const items=entriesFor(doc,hl,bm,got.pageNo).map((e,i)=>Object.assign(e,{i,book:doc.id,title:doc.title,hay:nbFold([...(e.bm?[e.full]:e.text),e.pic?picWords(e.pic):'',noteText(e.note),doc.title,doc.author].join(' '))}));
     for(const e of items) if(e.pic&&e.pic.pic){const r=await db.get('pic:'+e.pic.id).catch(()=>null);if(r&&r.src) e.pic={...e.pic,src:r.src}; else{e.pic={...e.pic,src:picBlank(e.pic)};whole=false;}} // a picture not here yet isn't kept as missing
     for(const e of items) for(const k of ['pic','pagePic']) if(e[k]) e[k]=await nbThumb(e[k]);
-    c={sig,id:m.id,items,sort:sortItems(doc,hl)};
+    c={sig,id:m.id,items,sort:sortItems(doc,hl)};if(got.part) c.part=true;if(got.at) c.at=Object.fromEntries(pids.filter(p=>got.at.has(p)).map(p=>[p,got.at.get(p)])); // at: the chunk each mark is in, for opening it
     if(db===DB&&whole) await lixDo('readwrite',s=>s.put(c,nbKey(m.id)));
   }
   c={...c,db};NBC.set(m.id,c);return c;
+}
+// A chapter opened whole: what was kept of it from some of its pages is made again from all of them, next time the Notebook needs it
+async function nbWhole(doc){
+  const k=nbKey(doc.id),c=await lixDo('readonly',s=>s.get(k));
+  if(c&&c.part){NBC.delete(doc.id);lixDo('readwrite',s=>s.delete(k));}
 }
 // Books no longer on the shelf leave the device copy
 async function nbPrune(){
@@ -3543,7 +3589,8 @@ const nbSeen=typeof IntersectionObserver==='function'?new IntersectionObserver(e
 $('#nbMore').onclick=nbMoreNow;
 // a new search or filter starts from the first page
 const nbFilter=()=>{NB.n=NB_PAGE;renderNotebook();};
-const nbOpen=c=>{if(c&&getSelection().isCollapsed) openBook(c.dataset.book,c.dataset.bmk?{pid:c.dataset.pid}:{hl:c.dataset.hl});};
+const nbOpen=c=>{if(c&&getSelection().isCollapsed) openBook(c.dataset.book,c.dataset.bmk?{pid:c.dataset.pid,peek:nbPeek(c.dataset.book,c.dataset.pid)}:{hl:c.dataset.hl});};
+function nbPeek(id,pid){const c=NBC.get(id),e=c&&c.items.find(x=>x.bm&&x.pid===pid&&x.pagePic);return e?{src:e.pagePic.src,at:c.at&&pid in c.at?c.at[pid]:-1}:undefined;}
 $('#nbBack').onclick=()=>{if(history.state&&history.state.own==='notebook') history.back(); else goShelf();};
 $('#nbQ').oninput=nbFilter;
 $('#nbBook').onchange=()=>{NB.book=$('#nbBook').value;nbFilter();nbSync();};
@@ -5212,7 +5259,7 @@ function pagesSignIn(){
 // PG_STALL ms: after iOS had the app in the background, Firestore can wait for ever on a connection that is gone). A dead one
 // is dropped and made anew, once, and only the chunks still missing are asked for again. Rejects when that stalls too.
 const PG_STALL=20000;
-async function pagesFetch(uid,id,n){
+async function pagesFetch(uid,id,n,only){ // only: the chunks to read, all of them without it
   const u=fb&&fb.auth.currentUser;if(!u||u.uid!==uid) throw new Error('not signed in');
   await pagesSignIn();
   const F=fb.F,db=pagesApp.db,got=new Map();
@@ -5221,7 +5268,7 @@ async function pagesFetch(uid,id,n){
     try{
       await new Promise((res,rej)=>{
         const beat=()=>{clearTimeout(t);t=setTimeout(()=>{stalled=true;rej(new Error('no answer from the server'));},ls.get('pgStall',PG_STALL));};beat();
-        Promise.all(Array.from({length:n},(_,i)=>i).filter(i=>!got.has(i)).map(async i=>{
+        Promise.all((only||Array.from({length:n},(_,i)=>i)).filter(i=>!got.has(i)).map(async i=>{
           const s=await F.getDoc(F.doc(db,'users',uid,'books',id,'chunks',String(i)));
           if(!s.exists()) throw new Error('a chunk is missing');
           got.set(i,s.data());beat();
@@ -5280,7 +5327,7 @@ function startCloud(user){
   for(const k of ['save','del']){const f=DL[k];DL[k]=async(...a)=>{const r=await f(...a);dlDirty();return r;};} // every change to what's on this device redraws the marks
   start(makeCloud(fb.F,fb.db,user.uid,{onError:syncError,marks:MARKS_VERSION,pages:{
     get:id=>DL.get(id),save:(id,d)=>DL.save(id,d),refresh:(id,d)=>DL.refresh(id,d),drop:id=>DL.del(id),
-    fetch:(id,n)=>pagesFetch(user.uid,id,n),write:(id,parts)=>pagesWrite(user.uid,id,parts),is:isPages,online:()=>navigator.onLine!==false}}));
+    fetch:(id,n,only)=>pagesFetch(user.uid,id,n,only),write:(id,parts)=>pagesWrite(user.uid,id,parts),is:isPages,online:()=>navigator.onLine!==false}}));
   setTimeout(()=>{if(DB&&DB.uid===user.uid) pagesSignIn().catch(e=>console.warn('Second Firestore sign-in',e));},800); // after the shelf is drawn
 }
 const siErr=m=>{$('#siErr').textContent=m||'';$('#siErr').classList.toggle('hidden',!m);};
