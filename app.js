@@ -153,7 +153,7 @@ async function saveMeta(){ if(!DOC) return; const m=metaFor(DOC,{...ST,hl:HL}); 
    saveState (commit and the bookmark functions call it), which runs syncMarks at once, never debounced. The store's own
    snapshots (onRemoteState) bring in other devices' marks; they are the truth, so there is nothing to merge. */
 const markMap=l=>new Map((l||[]).map(m=>[m.id,JSON.stringify(m)]));
-let MARKED={hl:new Map(),bm:new Map()};
+let MARKED={hl:new Map(),bm:new Map(),pc:new Map()};
 let sendSeq=0;           // counts the syncs that sent something: a remote state read before a later send is stale
 const GONE=new Set();    // highlights removed on another device while open in the note box or toolbar: not written back
 // the store's calls for the difference between a list and the ids and JSON it was read as → {sets, dels}
@@ -166,16 +166,16 @@ const markOps=(kind,{sets,dels})=>[...sets.map(m=>({kind,set:m})),...dels.map(i=
 function syncMarks(){
   if(!DOC||!ST||!DB) return;
   const ops=[];
-  for(const [kind,all] of [['hl',HL],['bm',ST.bm||[]]]){
+  for(const [kind,all] of [['hl',HL],['bm',ST.bm||[]],['pc',ST.pc||[]]]){
     const list=kind==='hl'?all.filter(m=>!GONE.has(m.id)):all,d=markDiff(MARKED[kind],list);
     if(d.sets.length||d.dels.length){ops.push(...markOps(kind,d));MARKED[kind]=markMap(list);}
   }
   if(ops.length){sendSeq++;DB.markBatch(DOC.id,ops);}
 }
 // The same for a book that isn't open: its state was read as `before` (marksSnap), edited, and is now `st`. One write.
-const marksSnap=st=>({hl:markMap(st.hl),bm:markMap(st.bm)});
+const marksSnap=st=>({hl:markMap(st.hl),bm:markMap(st.bm),pc:markMap(st.pc)});
 async function pushMarks(id,st,before){
-  const ops=[...markOps('hl',markDiff(before.hl,st.hl)),...markOps('bm',markDiff(before.bm,st.bm))];
+  const ops=[...markOps('hl',markDiff(before.hl,st.hl)),...markOps('bm',markDiff(before.bm,st.bm)),...markOps('pc',markDiff(before.pc,st.pc))];
   if(ops.length) await DB.markBatch(id,ops);
 }
 // The plain fields the open book has changed since they were last sent (or read): only these go out, so a device that
@@ -280,8 +280,13 @@ function onRemoteState(id,st,info){
   const bms=(st.bm||[]).map(b=>JSON.parse(JSON.stringify(b)));
   if(JSON.stringify(bms)!==JSON.stringify(ST.bm||[])){ST.bm=bms;bmChanged=true;}
   MARKED.bm=markMap(ST.bm);
-  if(!changed&&!bmChanged) return;
+  // added pictures: entries replaced as a list; the page is drawn again at the same place
+  const pcs=JSON.parse(JSON.stringify(st.pc||[])),pcKey=l=>(l||[]).map(p=>p.id+'@'+p.pid).sort().join(),pcChanged=pcKey(pcs)!==pcKey(ST.pc);
+  ST.pc=pcs;
+  MARKED.pc=markMap(ST.pc);
+  if(!changed&&!bmChanged&&!pcChanged) return;
   ST.hl=HL;
+  if(pcChanged) redrawPics();
   if(changed){rerender([...dirty]);updateCount();}
   bmRefresh();
   const m=META.find(x=>x.id===id);if(m&&(m.hl!==HL.length||m.bm!==bmLive(DOC,ST.bm).length)) saveMeta();
@@ -1355,13 +1360,15 @@ async function mergeInto(d,hl,quiet){
   if(open){keepPos();await saveState(true);}
   const old=open?DOC:await DB.get('doc:'+id),st=(open?{...ST,hl:HL}:await DB.get('state:'+id))||{hl:[],pos:0,maxP:0,done:[]};
   const before=marksSnap(st);
-  const r=old?mergeKindle(old,st.hl||[],d,hl):{hl,added:hl.length,dropped:0,recoloured:{}};
+  const added=new Set((st.pc||[]).map(p=>p.id)),onPic=h=>h.img&&added.has(h.segs[0].pid),picHls=(st.hl||[]).filter(onPic); // a highlight on an added picture stays with it
+  const r=old?mergeKindle(old,(st.hl||[]).filter(h=>!onPic(h)),d,hl):{hl,added:hl.length,dropped:0,recoloured:{}};
   if(r.same) return null;
   if(old) ['added','color','title','author','written','writtenSort','source'].forEach(k=>{d[k]=old[k];}); else d.added=Date.now();
-  st.hl=r.hl;
+  st.hl=r.hl.concat(picHls);
+  if(r.map&&st.pc) st.pc=movePics(st.pc,old.blocks,r.map,d.blocks);
   if(r.map) st.bm=(st.bm||[]).filter(b=>r.map[b.pid]).map(b=>({...b,pid:r.map[b.pid]})); // a bookmark follows its passage to the new id, or goes with it
   await DB.put('doc:'+id,d);await pushMarks(id,st,before); // the highlights that changed, added or dropped, each on its own
-  if(open){HL=st.hl;ST.hl=HL;ST.bm=st.bm||[];MARKED={hl:markMap(HL),bm:markMap(ST.bm)};} // the open book is reloaded by the caller
+  if(open){HL=st.hl;ST.hl=HL;ST.bm=st.bm||[];ST.pc=st.pc||[];MARKED=marksSnap({hl:HL,bm:ST.bm,pc:ST.pc});} // the open book is reloaded by the caller
   const m=metaFor(d,st);META=META.filter(x=>x.id!==id).concat(m);await DB.put('meta:'+id,m);
   if(open&&quiet) await openBook(id);
   return {added:r.added,dropped:r.dropped,recoloured:r.recoloured};
@@ -1441,7 +1448,7 @@ $('#dSave').onclick=async()=>{
   d.title=$('#dTitle').value.trim()||d.title;d.author=$('#dAuthor').value.trim();d.written=$('#dWritten').value.trim();d.writtenSort=parseDate(d.written);
   const src=$('#dSource').value.trim();d.source=/^https?:\/\//i.test(src)?src:'';
   const pick=$('#dCover [aria-pressed="true"]');if(pick&&!isKindleId(d.id)) d.color=+pick.dataset.c;
-  if(fields()!==was) await DB.put('doc:'+d.id,d); // only the shelf changed: no doc write
+  if(fields()!==was) await DB.put('doc:'+d.id,bareDoc(d)); // only the shelf changed: no doc write
   // the shelf goes in the reading state (the open book's saves on its own); a state that can't be read isn't overwritten
   const open=!!(DOC&&DOC.id===d.id),sh=$('#dShelf').value,st=open?ST:await DB.get('state:'+d.id);
   if(st&&((st.shelf||'')!==sh||(st.score||0)!==detScore)){
@@ -1520,7 +1527,7 @@ async function openBook(id,opts){
   stWatch=w;
   // no place stored (a book just added here, see addDoc) is the start, already sent: landing there sends nothing, and a place
   // from another device, once its snapshot comes, is taken (adoptFields)
-  DOC=d;ST=st;ST.done=ST.done||[];if(ST.pos===undefined) ST.pos=0;HL=ST.hl||[];if(!ST.bm) ST.bm=[];MARKED={hl:markMap(HL),bm:markMap(ST.bm)};SENT=fieldsOf(ST);serverSeen=w.state!==undefined||!w.fromCache;ST.opened=Date.now();landSeen=false;lastTick=Date.now();
+  PICS.clear();DOC=withPics(d,st.pc);ST=st;ST.done=ST.done||[];if(!ST.pc) ST.pc=[];if(ST.pos===undefined) ST.pos=0;HL=ST.hl||[];if(!ST.bm) ST.bm=[];MARKED=marksSnap({hl:HL,bm:ST.bm,pc:ST.pc});SENT=fieldsOf(ST);serverSeen=w.state!==undefined||!w.fromCache;ST.opened=Date.now();landSeen=false;lastTick=Date.now();
   pgStart(d,opts);show('reader');buildReader();holdPos=PAGES&&!PGON;document.body.classList.remove('pgbars');$('#busy').classList.add('hidden');
   if(DB.kind==='cloud'&&PAGES&&DB.docFrom){prefs.lastCh={ms:Math.round(performance.now()-t0),from:DB.docFrom(id)==='device'?'device':'server'};savePrefs();} // Settings, Downloads: how the last chapter opened
   pgAhead();
@@ -1602,7 +1609,7 @@ function blockHTML(b,first,plain){
   if(b.t==='img'){
     // in the reader a tap picks the picture (the toolbar); its corner button, shown while picked, opens the viewer
     const h=!plain&&picHl(b.id),cap=b.caption?`<figcaption>${esc(b.caption)}</figcaption>`:'';
-    return `<figure class="fig${picCls(h)}" ${pid}${h?` data-h="${h.id}"`:''}${plain?'':' tabindex="0"'}><img src="${esc(b.src)}" alt="${esc(b.alt||'')}" loading="lazy" referrerpolicy="no-referrer">${cap}${plain?'':`<button class="zoom" tabindex="-1" aria-label="View larger" title="View larger">${ZOOM}</button>${b.added?'<button class="bkrm" type="button">Remove</button>':''}`}</figure>`;
+    return `<figure class="fig${picCls(h)}" ${pid}${h?` data-h="${h.id}"`:''}${plain?'':' tabindex="0"'}><img ${picAttrs(b)} alt="${esc(b.alt||'')}" loading="lazy" referrerpolicy="no-referrer">${cap}${plain?'':`<button class="zoom" tabindex="-1" aria-label="View larger" title="View larger">${ZOOM}</button>${b.pic?'<button class="bkrm" type="button">Remove</button>':''}`}</figure>`;
   }
   const les=LES.has(b.les)?` les-${b.les}`:'';
   return `<p class="hp${first&&b.text.length>140&&/^[A-Za-z"“]/.test(b.text)?' first':''}${les}"${les&&/jp$/.test(b.les)?' lang="ja"':''} ${pid}>${inlineHTML(b,plain)}</p>`;
@@ -1721,7 +1728,7 @@ function buildReader(){
   hd.onpointerdown=e=>{ptr=e.pointerType;};
   hd.onclick=e=>{clearTimeout(hdT);if(e.detail>1) return;hdT=setTimeout(()=>{if(DOC&&getSelection().isCollapsed) openDetails(DOC.id);},ptr==='mouse'?300:0);};
   col.querySelector('.hero .ed').onclick=()=>openDetails(DOC.id);
-  updateCount();observeCheckpoints();lastH=0;pgSync();
+  updateCount();observeCheckpoints();lastH=0;pgSync();watchPics(col);
 }
 function tocItems(){
   return DOC.sections.map((s,i)=>{
@@ -2467,11 +2474,12 @@ function updateCount(){
 // h: the highlight tapped (its colour marked, Remove); pic: a tapped picture's block id (no Word for a picture)
 function showTool(rect,h,pic){
   editing=h||null;picPid=pic||null;markPicked();
+  const two=!h&&!pic&&!!picAfter(pendingSegs); // Picture is offered: on a phone the buttons take a second row, so the colours keep their width
   // background-color, not the background shorthand, so the stylesheet's background-clip holds (styles.css, #tool .sw)
   tool.innerHTML=PICKS.map((c,i)=>{const m=`${esc(meaning(c[0]))} (${i+1})`;return `<button class="sw${h&&h.color===c[0]?' on':''}" style="background-color:var(--${c[0]}S)" data-c="${c[0]}" aria-label="${m}" title="${m}"></button>`;}).join('')+
-    `<span class="sep"></span><button class="tb" data-a="note">${h&&h.note?'Edit note':'Note'}</button>`+(h?`<button class="tb" data-a="del">Remove</button>`:pic?'':`<button class="tb" data-a="word">Word</button><button class="tb" data-a="pic">Picture</button>`+bmButton(pendingSegs&&pendingSegs[0]&&pendingSegs[0].pid))+(pic&&PAGES?bmButton(pic):''); // a page also takes the ribbon; a picture in a text book does not
+    `<span class="sep"></span><button class="tb" data-a="note">${h&&h.note?'Edit note':'Note'}</button>`+(h?`<button class="tb" data-a="del">Remove</button>`:pic?'':`<button class="tb" data-a="word">Word</button>`+(two?`<button class="tb" data-a="pic">Picture</button>`:'')+bmButton(pendingSegs&&pendingSegs[0]&&pendingSegs[0].pid))+(pic&&PAGES?bmButton(pic):''); // a page also takes the ribbon; a picture in a text book does not
   tool.classList.remove('hidden');
-  tool.classList.toggle('pgbox',PGON&&!!pic);
+  tool.classList.toggle('pgbox',PGON&&!!pic||two&&coarse);tool.classList.toggle('two',two);
   if(coarse){tool.classList.add('docked');return;}
   tool.classList.remove('docked');const w=tool.offsetWidth,hh=tool.offsetHeight;
   let top=rect.top-hh-10;if(top<70)top=rect.bottom+10;
@@ -2492,26 +2500,86 @@ tool.addEventListener('click',e=>{
     const pid=pendingSegs?pendingSegs[0].pid:picPid,had=bmList().find(x=>x.pid===pid);getSelection().removeAllRanges();hideTool();
     if(had) bmRemove(had.id); else bmAdd(pid);return;}
   if(b.dataset.a==='word'&&pendingSegs){saveWordFromSel(pendingSegs);return;}
-  if(b.dataset.a==='pic'&&pendingSegs){bkAfter=pendingSegs[0].pid;hideTool();$('#bkPic').click();return;}
+  if(b.dataset.a==='pic'&&pendingSegs){const pid=picAfter(pendingSegs);if(!pid) return;bkTo={book:DOC.id,pid};getSelection().removeAllRanges();hideTool();$('#bkPic').click();return;}
   if(b.dataset.a==='note'){let h=editing;if(!h&&pendingSegs){h=addHighlight(pendingSegs,null);getSelection().removeAllRanges();}else if(!h&&picPid) h=addPic(picPid,null);if(h)openNote(h,tool.getBoundingClientRect());hideTool();}
 });
-// Pictures in a book: Select text, Picture, pick an image; it lands after that paragraph as a block {t:'img',added:true}
-// (new id, so no highlight moves) with a Remove button. Removing shows "Removed · Undo".
-let bkAfter=null;
-async function saveBlocks(){keepPos();await saveState(true);await DB.put('doc:'+DOC.id,DOC);await openBook(DOC.id);}
-$('#bkPic').addEventListener('change',async e=>{
-  const f=e.target.files[0];e.target.value='';const at=DOC?DOC.blocks.findIndex(b=>b.id===bkAfter):-1;if(!f||at<0) return;
-  const src=await shrinkImage(f);if(!src){toast("Couldn't read that picture");return;}
-  DOC.blocks.splice(at+1,0,{t:'img',id:'p'+Date.now().toString(36)+Math.random().toString(36).slice(2,5),src,alt:'',sec:DOC.blocks[at].sec,added:true});
-  await saveBlocks();
-});
-async function removeBookPic(id){
-  const at=DOC.blocks.findIndex(b=>b.id===id);if(at<0) return;
-  const [blk]=DOC.blocks.splice(at,1),gone=HL.filter(h=>h.img&&h.segs[0].pid===id);
-  if(gone.length){HL=HL.filter(h=>!gone.includes(h));commit();}
-  await saveBlocks();
-  toast('Removed',{label:'Undo',run:async()=>{DOC.blocks.splice(at,0,blk);HL=HL.concat(gone);if(gone.length)commit();await saveBlocks();}});
+/* Pictures in a book: select text, Picture, pick an image; it lands after that paragraph, with a Remove button. The book's text is never
+   rewritten: the picture is its own record "pic:<id>" ({id, src}, at most PLATE_BYTES, never changed), and its place is an entry of the reading
+   state, ST.pc: [{id, pid, at, w, h}] (pid the block it follows), stored and synced one by one as bookmarks are. withPics puts a block
+   {t:'img', pic:true, id} in the open book for each, so highlights and the exports take it as any picture; bareDoc takes them out before a book is
+   saved. Not in books of pages. Removing one sends it to the Trash (kind 'picture') with its highlight; the record goes with Delete forever. */
+const PICS=new Map(); // the open book's added pictures read so far, id → data URL
+function withPics(doc,pc){
+  const blocks=(doc.blocks||[]).filter(b=>!b.pic);
+  if(!(pc||[]).length||isPages({...doc,blocks})) return blocks.length===(doc.blocks||[]).length?doc:{...doc,blocks};
+  const at=new Map(),ids=new Set(blocks.map(b=>b.id)),last=blocks[blocks.length-1];
+  for(const p of [...pc].sort((a,b)=>a.at-b.at||(a.id<b.id?-1:1))){const k=ids.has(p.pid)?p.pid:last&&last.id;if(!at.has(k)) at.set(k,[]);at.get(k).push(p);} // a place no longer in the book: the end
+  return {...doc,blocks:blocks.flatMap(b=>[b,...(at.get(b.id)||[]).map(p=>({t:'img',id:p.id,pic:true,src:'',alt:'',w:p.w,h:p.h,sec:b.sec}))])};
 }
+const bareDoc=doc=>({...doc,blocks:doc.blocks.filter(b=>!b.pic)});
+// Picture is offered on a selection that starts in the text of a book that isn't pages (not in a footnote): the block it would follow, else null
+const picAfter=segs=>{const pid=segs&&segs[0]&&segs[0].pid;return DOC&&!PAGES&&pid&&DOC.blocks.some(b=>b.id===pid)?pid:null;};
+// a newer Kindle export gives its passages new ids (map): a picture follows its passage, or the nearest one before it that is still there
+function movePics(pc,old,map,now){
+  const ord=old.filter(b=>!b.pic).map(b=>b.id);
+  return pc.map(p=>{let i=ord.indexOf(p.pid);while(i>=0&&!map[ord[i]]) i--;return {...p,pid:i>=0?map[ord[i]]:(now[0]||{}).id||p.pid};});
+}
+// An added picture's <img>: an empty one of its size until it is read, so nothing moves when it shows
+const picBlank=p=>'data:image/svg+xml,'+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${p.w||600}" height="${p.h||400}"/>`);
+const picAttrs=p=>p.pic&&!p.src?`src="${PICS.get(p.id)||picBlank(p)}"${PICS.has(p.id)?'':` data-pic="${esc(p.id)}"`}`:`src="${esc(p.src)}"`;
+// Reads the pictures near the screen only: a long book's are never all in memory at once by being opened
+const picSeen=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){picSeen.unobserve(e.target);readPic(e.target);}}),{rootMargin:'1200px 0px'});
+function watchPics(root){root.querySelectorAll('img[data-pic]').forEach(im=>picSeen.observe(im));}
+async function readPic(im){
+  const id=im.dataset.pic,db=DB;if(!id||!db) return;
+  const r=PICS.has(id)?{src:PICS.get(id)}:await db.get('pic:'+id).catch(()=>null);
+  if(db!==DB||!im.isConnected) return;
+  if(r&&typeof r.src==='string'){if(picIndex[id]) PICS.set(id,r.src);im.src=r.src;delete im.dataset.pic;return;}
+  const f=im.closest('figure');if(f&&!f.querySelector('.imgfail')) im.insertAdjacentHTML('afterend','<span class="imgfail">This picture isn’t on this device yet. Connect to the internet to see it.</span>');
+}
+addEventListener('online',()=>document.querySelectorAll('figure .imgfail').forEach(x=>{const im=x.previousElementSibling;if(im&&im.matches('img[data-pic]')){x.remove();readPic(im);}}));
+// The open book drawn again with the pictures ST.pc names, the paragraph at the top of the screen staying where it is
+function redrawPics(){
+  const e=topBlock(),pid=e&&e.dataset.pid,top=e?e.getBoundingClientRect().top:0;
+  DOC=withPics(DOC,ST.pc);for(const id of [...PICS.keys()]) if(!ST.pc.some(p=>p.id===id)) PICS.delete(id);
+  buildReader();
+  const n=pid&&bmEl(pid);if(n) window.scrollTo({top:scrollY+n.getBoundingClientRect().top-top,behavior:'instant'});
+  onScroll();if($('#drawer').classList.contains('open')) renderDrawer();
+}
+let bkTo=null; // {book, pid}: where the picture being picked goes
+$('#bkPic').addEventListener('change',async e=>{
+  const f=e.target.files[0],to=bkTo;e.target.value='';bkTo=null;if(!f||!to) return;
+  const src=await shrinkImage(f);
+  if(!src||!src.startsWith('data:image/')){toast('That file isn’t a picture I can read.');return;}
+  if(src.length>PLATE_BYTES){toast(`Not added: the picture is ${kb(src.length)} KB, over ${kb(PLATE_BYTES)} KB. Try a smaller one.`);return;}
+  const im=new Image();im.src=src;await im.decode().catch(()=>{});
+  const now=Date.now(),p={id:'p'+now.toString(36)+Math.random().toString(36).slice(2,6),pid:to.pid,at:now,w:im.naturalWidth,h:im.naturalHeight};
+  DB.put('pic:'+p.id,{id:p.id,src}); // the picture first, then the place that names it
+  if(DOC&&DOC.id===to.book){PICS.set(p.id,src);ST.pc.push(p);saveState();redrawPics();}
+  else DB.markSet(to.book,'pc',p); // the book was left while the picture was being read
+  toast('Picture added');
+});
+function removeBookPic(id){
+  const p=ST.pc.find(x=>x.id===id);if(!p) return;
+  const gone=HL.filter(h=>h.img&&h.segs[0].pid===id),b=blockIndex[p.pid];
+  const e=toTrash('picture',{bookId:DOC.id,title:DOC.title,pic:p,items:gone,quote:b?wordsOf(b.text,12):''});
+  ST.pc=ST.pc.filter(x=>x.id!==id);if(gone.length) HL=HL.filter(h=>!gone.includes(h));
+  commit();redrawPics();movedToTrash(e);
+}
+// A picture back from the Trash, with its highlight, in the book it came from, open or not. Its record is still there.
+async function restorePic(e){
+  const id=e.bookId,open=!!(DOC&&DOC.id===id),p=e.pic;
+  const r=PICS.has(p.id)?true:await DB.get('pic:'+p.id).catch(()=>null);
+  if(!r) return navigator.onLine===false?'Can’t restore: its picture isn’t on this device. Connect to the internet and try again.':'Can’t restore: its picture is gone.';
+  const st=open?ST:(await DB.get('state:'+id))||{hl:[],pos:0,maxP:0,done:[]},before=open?null:marksSnap(st),hl=open?HL:(st.hl=st.hl||[]);
+  st.pc=st.pc||[];if(!st.pc.some(x=>x.id===p.id)) st.pc.push(p);
+  hl.push(...(e.items||[]).filter(h=>!hl.some(x=>x.id===h.id)));
+  if(open){commit();redrawPics();}
+  else{await pushMarks(id,st,before);const m=META.find(x=>x.id===id);if(m){m.hl=hl.length;DB.put('meta:'+id,m);}}
+  DB.del('trash:'+e.id);return '';
+}
+// The records of a book's added pictures, deleted with it. Not if the state can't be read: a picture left over is better than one lost.
+async function forgetPics(id,db){const s=await db.get('state:'+id).catch(()=>null);(s&&s.pc||[]).forEach(p=>db.del('pic:'+p.id));}
 let selT;
 function checkSel(){
   const sel=getSelection();
@@ -2662,6 +2730,7 @@ function renderDrawer(){
     card.querySelector('.q').onclick=()=>bmGo(id);card.querySelector('.q').onkeydown=e=>{if(e.key==='Enter')bmGo(id);};
     card.querySelector('[data-a="bmdel"]').onclick=()=>bmRemove(id);
   });
+  watchPics($('#drList'));
 }
 function jumpTo(h){closeDrawers();const at=PGON&&!h.img?'#pager':'#col';if(at==='#pager') pgGo(pgIdx(h.segs[0].pid));const m=document.querySelector(`${at} [data-h="${h.id}"]`);if(!m)return;m.scrollIntoView({block:'center',inline:'nearest'});document.querySelectorAll(`${at} [data-h="${h.id}"]`).forEach(x=>{x.classList.remove('flash');void x.offsetWidth;x.classList.add('flash');});}
 $('#segFmt').onclick=e=>{const b=e.target.closest('button');if(!b)return;prefs.fmt=b.dataset.fmt;savePrefs();applyPrefs();};
@@ -2679,7 +2748,7 @@ $('#clearAll').onclick=async()=>{
 const picWords=p=>p.caption||p.alt||(p.page?`Page ${p.page}`:'');
 const picLabel=p=>p.page?picWords(p):'Picture'+(picWords(p)?': '+picWords(p):'');
 const openPic=pid=>{const p=picIndex[pid];return p&&PAGES?{...p,page:pgIdx(pid)+1}:p;}; // the open book's picture, with its page number in a pages book
-const picCard=p=>`<span class="hpic"><img src="${esc(p.src)}" alt="${esc(p.alt||'')}" loading="lazy" referrerpolicy="no-referrer"><span>${picWords(p)?esc(picWords(p)):'<i>Picture</i>'}</span></span>`;
+const picCard=p=>`<span class="hpic"><img ${picAttrs(p)} alt="${esc(p.alt||'')}" loading="lazy" referrerpolicy="no-referrer"><span>${picWords(p)?esc(picWords(p)):'<i>Picture</i>'}</span></span>`;
 // a page bookmark: the page's picture as a picture highlight shows it, with "Page N" as its caption
 const pagePic=(p,label)=>`<span class="hpic"><img src="${esc(p.src)}" alt="" loading="lazy" referrerpolicy="no-referrer"><span>${esc(label)}</span></span>`;
 const picMd=p=>`![${(p.alt||p.caption||(p.page?picWords(p):'')).replace(/[[\]]/g,'')}](${p.src})`+(p.caption&&p.caption!==p.alt?`\n\n_${p.caption}_`:'');
@@ -2751,7 +2820,7 @@ async function gatherExport(){
     else if(EX.scope==='series'&&DOC){const ids=(seriesOf(DOC.id)||{ids:[DOC.id]}).ids;ms=ids.map(id=>META.find(m=>m.id===id)).filter(m=>m&&(hasMarks(m)||m.id===DOC.id));}
     for(const m of ms){
       if(DOC&&m.id===DOC.id){books.push(part(DOC,HL,ST.bm||[]));continue;} // the open book's highlights may not be saved yet
-      const d=await DB.get('doc:'+m.id,{keep:false}),s=await DB.get('state:'+m.id);if(d&&s) books.push(part(d,s.hl||[],s.bm||[]));
+      const d=await DB.get('doc:'+m.id,{keep:false}),s=await DB.get('state:'+m.id);if(d&&s) books.push(part(withPics(d,s.pc),s.hl||[],s.bm||[]));
     }
   }
   return books.filter(b=>b.entries.length);
@@ -3278,7 +3347,7 @@ function nbGather(tab){return tab==='hl'?NB.hl=NB.hl||nbReadHl(NB.run):tab==='wd
 const nbLive=run=>run===NB.run&&nbShown();
 // A book's marks from its reading state (small: no text, no pictures), once per opening
 function nbState(m){
-  if(!NB.state.has(m.id)) NB.state.set(m.id,DB.get('state:'+m.id).then(s=>({m,hl:(s&&s.hl)||[],bm:(s&&s.bm)||[]})));
+  if(!NB.state.has(m.id)) NB.state.set(m.id,DB.get('state:'+m.id).then(s=>({m,hl:(s&&s.hl)||[],bm:(s&&s.bm)||[],pc:(s&&s.pc)||[]})));
   return NB.state.get(m.id);
 }
 async function nbReadSort(run){
@@ -3332,18 +3401,20 @@ function nbLoad(v){NB.want=[...new Set([...v.top.filter(e=>e.wait),...v.rest].ma
 // What the Notebook shows of one book: its entries (items) and its coral highlights (sort), never the book itself. Kept while the app is open (NBC)
 // and on this device, beside the library's index (LIX, key "nb:<account>|<book id>"), so a book is read again only when its marks or text changed.
 const NBC=new Map(),NBX='nb:',nbKey=id=>NBX+lixNs()+'|'+id;
-const nbSig=({m,hl,bm})=>{const t=JSON.stringify([1,libSig(m),m.title,m.author,hl,bm]);return hash(t)+'.'+t.length;};
+const nbSig=({m,hl,bm,pc})=>{const t=JSON.stringify([1,libSig(m),m.title,m.author,hl,bm,...(pc&&pc.length?[pc]:[])]);return hash(t)+'.'+t.length;};
 const nbHave=st=>{const c=NBC.get(st.m.id);return c&&c.db===DB&&c.sig===nbSig(st)?c:null;};
 async function nbBook(st){
   const have=nbHave(st);if(have) return have;
-  const db=DB,{m,hl,bm}=st,sig=nbSig(st),kept=await lixDo('readonly',s=>s.get(nbKey(m.id)));
+  const db=DB,{m,hl,bm,pc}=st,sig=nbSig(st),kept=await lixDo('readonly',s=>s.get(nbKey(m.id)));
   let c=kept&&kept.sig===sig?kept:null;
   if(!c){
-    const doc=await db.get('doc:'+m.id,{keep:false});if(!doc) return null;
+    const bare=await db.get('doc:'+m.id,{keep:false});if(!bare) return null;
+    const doc=withPics(bare,pc);let whole=true;
     const items=entriesFor(doc,hl,bm).map((e,i)=>Object.assign(e,{i,book:doc.id,title:doc.title,hay:nbFold([...(e.bm?[e.full]:e.text),e.pic?picWords(e.pic):'',noteText(e.note),doc.title,doc.author].join(' '))}));
+    for(const e of items) if(e.pic&&e.pic.pic){const r=await db.get('pic:'+e.pic.id).catch(()=>null);if(r&&r.src) e.pic={...e.pic,src:r.src}; else{e.pic={...e.pic,src:picBlank(e.pic)};whole=false;}} // a picture not here yet isn't kept as missing
     for(const e of items) for(const k of ['pic','pagePic']) if(e[k]) e[k]=await nbThumb(e[k]);
     c={sig,id:m.id,items,sort:sortItems(doc,hl)};
-    if(db===DB) await lixDo('readwrite',s=>s.put(c,nbKey(m.id)));
+    if(db===DB&&whole) await lixDo('readwrite',s=>s.put(c,nbKey(m.id)));
   }
   c={...c,db};NBC.set(m.id,c);return c;
 }
@@ -4576,6 +4647,7 @@ async function restoreOne(f,run){
       if(r.added) parts.push(n(r.added,'book')); // a merge into books already here adds none
       if(r.highlights) parts.push(n(r.highlights,'highlight'));
       if(r.bookmarks) parts.push(n(r.bookmarks,'bookmark'));
+      if(r.pics) parts.push(n(r.pics,'picture'));
       if(r.words) parts.push(n(r.words,'word'));
       if(r.entries) parts.push(n(r.entries,'entry','entries'));
       if(r.anime) parts.push(n(r.anime,'anime show'));
@@ -4679,6 +4751,8 @@ function untrashPlates(){const ids=new Set(plates().map(p=>p.id));DB.all('trash:
 //   {id, kind:'highlights', deletedAt, bookId, title, items, quote}    items: the full highlight objects
 //   {id, kind:'note', deletedAt, bookId, title, hlId, text, quote, color}
 //   {id, kind:'bookmark', deletedAt, bookId, title, bm, quote}        bm: {id, pid, at} as it was in the state's bm list
+//   {id, kind:'picture', deletedAt, bookId, title, pic, items, quote}  pic: {id, pid, at, w, h} as it was in the state's pc list; items: its
+//                                                                     highlight; the picture stays as a record
 //   {id, kind:'word', deletedAt, title, word}                         word: the whole word (title is its term), or a
 //                                                                     fact card (title is its book's)
 //   {id, kind:'entry', deletedAt, title, entry}                       entry: the whole commonplace entry; title is its first line
@@ -4724,6 +4798,7 @@ async function restoreEntry(e){
   const id=e.bookId,open=!!(DOC&&DOC.id===id);
   const doc=open?DOC:await DB.get('doc:'+id);
   if(!doc) return 'Can’t restore: the book was deleted for good.';
+  if(e.kind==='picture') return restorePic(e);
   if(e.kind==='bookmark'){
     const st=open?ST:(await DB.get('state:'+id))||{hl:[],pos:0,maxP:0,done:[]},l=st.bm=st.bm||[],before=open?null:marksSnap(st);
     if(!l.some(x=>x.id===e.bm.id||x.pid===e.bm.pid)) l.push(e.bm); // one at that place already: it stays
@@ -4770,7 +4845,8 @@ function untrashShelves(){const ids=new Set(shelves().map(s=>s.id));DB.all('tras
 function forget(e,db=DB){
   db.del('trash:'+e.id);
   if(e.kind==='anime'||e.kind==='moment') AN.forget(e,db);
-  if(e.kind==='book'&&!META.some(m=>m.id===e.bookId)){db.del('doc:'+e.bookId);db.del('state:'+e.bookId);}
+  if(e.kind==='book'&&!META.some(m=>m.id===e.bookId)){db.del('doc:'+e.bookId);forgetPics(e.bookId,db).then(()=>{if(!META.some(m=>m.id===e.bookId)) db.del('state:'+e.bookId);});}
+  if(e.kind==='picture'&&e.pic) db.get('state:'+e.bookId).then(s=>{if(!((s&&s.pc)||[]).some(p=>p.id===e.pic.id)) db.del('pic:'+e.pic.id);}).catch(()=>{}); // unless it's back in the book
   if(e.kind==='bookplate'&&e.plate&&!plateRefs(SETTINGS.bookplates).some(p=>p.id===e.plate.id)){db.del('plate:'+e.plate.id);PLATE_SRC.delete(e.plate.id);} // unless it's back in the list
 }
 // once per start, quietly
@@ -4798,6 +4874,8 @@ function trashRow(e){
   } else if(e.kind==='shelf'){
     const n=META.filter(m=>m.shelf===e.shelf.id).length,k=(e.books||[]).length;what='Shelf';stripe='var(--plank)';
     body=`<p class="tr-meta">${n?plural(n,'book'):k?`${plural(k,'book')} deleted with it`:'No books'}</p>`;
+  } else if(e.kind==='picture'){
+    what='Picture';stripe='var(--wave)';body=`<img class="tr-plate" ${picAttrs({...e.pic,pic:true})} alt="">${e.quote?`<p class="tr-meta">After “${esc(e.quote)}”</p>`:''}`;
   } else if(e.kind==='bookmark'){
     what='Bookmark';stripe='var(--buoy)';body=`<p class="q">${esc(e.quote)}</p>`;
   } else if(e.kind==='highlights'){
@@ -4814,7 +4892,7 @@ function trashRow(e){
 }
 function renderTrash(){
   $('#trashList').innerHTML=TRASH.length?TRASH.map(trashRow).join(''):'<div class="empty">The Trash is empty.</div>';
-  $('#trashEmpty').classList.toggle('hidden',!TRASH.length);
+  $('#trashEmpty').classList.toggle('hidden',!TRASH.length);watchPics($('#trashList'));
 }
 async function openTrash(){
   closeModal('#setM');TRASH=[];$('#trashList').innerHTML='<div class="empty">Opening the Trash…</div>';$('#trashEmpty').classList.add('hidden');openModal('#trashM');

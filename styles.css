@@ -2100,6 +2100,8 @@ html.an-lock,html.an-lock body{overflow:hidden}
 #tool.docked.pgbox{flex-wrap:wrap;justify-content:center;border-radius:26px;padding:4px 6px;gap:2px}
 #tool.docked.pgbox .sep{display:block;flex:0 0 100%;width:auto;height:0;margin:0;background:none}
 #tool.docked.pgbox .tb,#tool.docked.pgbox .bmt{flex:1 1 0;min-width:44px;height:44px;padding:0 .3rem}
+/* Picture offered (a selection in a text book): on a narrow window with a mouse, two rows as well */
+@media (max-width:480px){#tool.two:not(.docked){flex-wrap:wrap;justify-content:center;border-radius:24px}#tool.two:not(.docked) .sep{display:block;flex:0 0 100%;width:auto;height:0;margin:0;background:none}}
 body:has(#tool.docked.pgbox:not(.hidden)) #toast{bottom:calc(env(safe-area-inset-bottom,0px) + 150px)} /* above the taller two-row box */
 
 /* In my own words: a passage you can write in (Nhat, 2026-12-11). Always framed, so it reads as a box ("NEED a frame -- i cant see it",

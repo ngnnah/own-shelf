@@ -3,7 +3,7 @@
 // A book's reading state ("state:<id>") has more: each highlight and each bookmark is its own entry, added, changed or
 // removed on its own, so no device's save can erase another's marks (HANDOFF.md, "How marks are stored"):
 //   markBatch(id, ops)                                     ops: [{kind, set: mark} | {kind, del: markId}], one write
-//   markSet(id, kind, mark), markDel(id, kind, markId)     kind: 'hl' or 'bm'; one-op batches
+//   markSet(id, kind, mark), markDel(id, kind, markId)     kind: 'hl', 'bm' or 'pc' (a picture added to the book); one-op batches
 //   putFields(id, fields)                                  the plain fields only (pos, pg, maxP, readMs, done, finished, shelf, score, opened)
 //   openState(id, cb, onErr) → Promise<{ state, close }>   the state now, then cb(state) on every change, this device's own
 //                                                          writes included (the cloud's snapshot is the truth)
@@ -13,14 +13,14 @@
 // book, a restore): it sets every mark and field it holds and removes nothing.
 // watchMeta calls cb(list) at least once with the current shelf, then again on remote changes.
 // Keys: "meta:<id>" (shelf entry), "doc:<id>" (book content), "state:<id>" (highlights,
-// position), "settings:app", "plate:<id>" (one bookplate's picture), "trash:<id>", "word:<id>", "entry:<id>".
+// position), "settings:app", "plate:<id>" (one bookplate's picture), "pic:<id>" (one picture added to a book), "trash:<id>", "word:<id>", "entry:<id>".
 import { mergeExtras, mergeLog, rubyBlock } from './vocab.js';
 
 /* ---------------- this device only (IndexedDB) ---------------- */
 // A score is a whole number 1 to 7 (1 to 5 stars, 6 and 7 all-time favourites); anything else is "not scored".
 export const validScore = n => Number.isInteger(n) && n >= 1 && n <= 7;
 const PLAIN = ['pos', 'pg', 'maxP', 'readMs', 'done', 'finished', 'shelf', 'score', 'opened'];   // a state's fields besides its marks
-const MARKS = ['hl', 'bm'];
+const MARKS = ['hl', 'bm', 'pc'];
 export const MARKS_VERSION = 2;
 export const STALE = 'a newer version is out, reload';   // the code of the error an out-of-date app gets (its message shows the code)
 const staleError = () => Object.assign(new Error('Reload: a newer version is out'), { code: STALE, stale: true });
@@ -78,8 +78,8 @@ export function makeLocal({ onError = () => {}, marks } = {}) {
     async put(k, v) {
       if (stale) return refuse();
       if (k.startsWith('state:')) return mutate(k.slice(6), cur => {   // a whole state adds to what is there
-        const out = { ...(cur || {}), ...v, hl: byId(cur && cur.hl, v.hl), bm: byId(cur && cur.bm, v.bm) };
-        if (!v.bm && !(cur && cur.bm)) delete out.bm;
+        const out = { ...(cur || {}), ...v, hl: byId(cur && cur.hl, v.hl), bm: byId(cur && cur.bm, v.bm), pc: byId(cur && cur.pc, v.pc) };
+        for (const kind of ['bm', 'pc']) if (!v[kind] && !(cur && cur[kind])) delete out[kind];
         return out;
       });
       mem.set(k, v); if (!db) { ping(k); return; } try { await req(tx('readwrite').put(v, k)); } catch (e) { onError(e); } ping(k);
@@ -151,6 +151,8 @@ export function makeLocal({ onError = () => {}, marks } = {}) {
 //                             an overlay: the older arrays with the maps on top, until base is true, then the maps alone
 //   settings/app              app settings that follow you between devices (helper URL, colour meanings, shelves,
 //                             the study log, the bookplate list [{ id, added }])
+//   pics/{id}                 one picture added to a book, { id, src } (src a data URL, under PLATE_BYTES); read cache-first, never changed.
+//                             Its place is in the book's marks/{id}, the map pcm: { id, pid, at, w, h }, pid the block it follows
 //   plates/{id}               one bookplate's picture, { id, src } (src a data URL, under PLATE_BYTES); read cache-first
 //   trash/{id}                deleted books, highlights and notes, kept 30 days (the app purges them)
 //   words/{id}                saved vocabulary with example sentences and a flashcard schedule (see vocab.js)
@@ -188,7 +190,7 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
   const col = (...p) => fs.collection(db, ...base, ...p);
   const split = k => { const i = k.indexOf(':'); return [k.slice(0, i), k.slice(i + 1)]; };
   const plain = v => v == null ? v : JSON.parse(JSON.stringify(v)); // drops undefined, keeps Firestore happy
-  const COLL = { meta: 'meta', state: 'state', settings: 'settings', trash: 'trash', word: 'words', entry: 'entries', plate: 'plates', anime: 'anime', moment: 'moments', momentthumb: 'momentthumbs' };   // key kind → collection
+  const COLL = { meta: 'meta', state: 'state', settings: 'settings', trash: 'trash', word: 'words', entry: 'entries', plate: 'plates', pic: 'pics', anime: 'anime', moment: 'moments', momentthumb: 'momentthumbs' };   // key kind → collection
   const LISTED = { meta: 'meta', trash: 'trash', word: 'words', entry: 'entries', anime: 'anime', moment: 'moments', momentthumb: 'momentthumbs' };   // key kinds that all(prefix) can list
   const pathFor = (kind, id) => COLL[kind] ? [COLL[kind], id] : null;
 
@@ -296,7 +298,7 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
   // A book's state is two documents, read as an overlay: the older state/{id} (arrays hl and bm, plain fields), which only
   // older apps write, and marks/{id} (maps hlm and bmm, plain fields, base). The maps win on the same id; a null entry
   // hides an older mark. Once marks/{id} says base: true the older document is no longer read.
-  const MAPF = { hl: 'hlm', bm: 'bmm' };
+  const MAPF = { hl: 'hlm', bm: 'bmm', pc: 'pcm' };
   const marksOf = (arr, map, useOlder) => {
     const out = new Map();
     if (useOlder) for (const m of Array.isArray(arr) ? arr : []) if (m && isId(m.id)) out.set(m.id, m);
@@ -308,9 +310,9 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
     if (md === undefined && ld === undefined) return undefined;
     const isBase = !!(md && md.base);
     baseOf.set(id, isBase);
-    const { hlm, bmm, base: _b, ...mine } = md || {};
+    const { hlm, bmm, pcm, base: _b, ...mine } = md || {};
     const { hl, bm, hlm: _1, bmm: _2, ...older } = (!isBase && ld) || {};
-    return { ...older, ...mine, hl: marksOf(ld && ld.hl, hlm, !isBase), bm: marksOf(ld && ld.bm, bmm, !isBase) };
+    return { ...older, ...mine, hl: marksOf(ld && ld.hl, hlm, !isBase), bm: marksOf(ld && ld.bm, bmm, !isBase), ...(pcm ? { pc: marksOf(null, pcm, false) } : {}) };   // pc: never in the older document
   }
   // The older document's marks and fields folded into marks/{id}, once, in a transaction: it reads the server's copy of
   // both documents, so it can't act on a stale cache (offline it fails, and the overlay serves). Entries already in the
@@ -402,10 +404,10 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
         return { ...rest, blocks: parts.slice(0, nChunks || parts.length).flatMap(p => p.blocks || []) };
       }
       const p = pathFor(kind, id); if (!p) return undefined;
-      // a plate, a moment and its small copy never change under their id: the device's copy is the one, the server only when there is none.
+      // a plate, a picture added to a book, a moment and its small copy never change under their id: the device's copy is the one, the server only when there is none.
       // opts.cached (the settings at launch): the device's copy if it has one, so the shelf doesn't wait on the network; the caller refreshes it with a plain get.
       let s;
-      if (kind === 'plate' || kind === 'moment' || kind === 'momentthumb') s = await cacheFirst(ref(...p));
+      if (kind === 'plate' || kind === 'pic' || kind === 'moment' || kind === 'momentthumb') s = await cacheFirst(ref(...p));
       else if (opts && opts.cached) { try { s = await fs.getDocFromCache(ref(...p)); } catch (e) {} if (!s || !s.exists()) s = await fresh(ref(...p)); }
       else s = await fresh(ref(...p));
       return s && s.exists() ? s.data() : undefined;
@@ -414,9 +416,9 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
       const [kind, id] = split(k);
       if (stale) return refuse();
       if (kind === 'state') {   // a whole state adds to what is there: a merge write of its fields, each mark an entry of its own
-        const { hl, bm, ...rest } = plain(v), data = { base: true }, fields = [new fs.FieldPath('base')];   // a book put whole has nothing older to fold in
+        const { hl, bm, pc, ...rest } = plain(v), data = { base: true }, fields = [new fs.FieldPath('base')];   // a book put whole has nothing older to fold in
         for (const [f, x] of Object.entries(rest)) { data[f] = x; fields.push(new fs.FieldPath(f)); }
-        for (const [kd, list] of [['hl', hl], ['bm', bm]]) for (const m of list || []) if (m && isId(m.id)) { (data[MAPF[kd]] ||= {})[m.id] = m; fields.push(new fs.FieldPath(MAPF[kd], m.id)); }
+        for (const [kd, list] of [['hl', hl], ['bm', bm], ['pc', pc]]) for (const m of list || []) if (m && isId(m.id)) { (data[MAPF[kd]] ||= {})[m.id] = m; fields.push(new fs.FieldPath(MAPF[kd], m.id)); }
         fs.setDoc(ref('marks', id), data, { mergeFields: fields }).catch(onError);
         return;
       }
@@ -450,7 +452,7 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
         return;
       }
       const p = pathFor(kind, id); if (!p) return;
-      if (kind === 'settings' || kind === 'trash' || kind === 'plate' || kind === 'anime' || kind === 'moment' || kind === 'momentthumb') { write(p, v); return; }   // rare: write straight away (the SDK sends writes in order, so a plate lands before the list that names it)
+      if (kind === 'settings' || kind === 'trash' || kind === 'plate' || kind === 'pic' || kind === 'anime' || kind === 'moment' || kind === 'momentthumb') { write(p, v); return; }   // rare: write straight away (the SDK sends writes in order, so a plate lands before the list that names it)
       pending.set(k, { p, v: plain(v) });
       if (!timer) timer = setTimeout(flush, delay);
     },
@@ -593,12 +595,31 @@ export async function movePlates(db, set) {
 // there are left out, so restoring twice, or over a book with its own, never doubles one.
 const validBookmarks = l => (Array.isArray(l) ? l : []).filter(x => x && typeof x.id === 'string' && x.id && typeof x.pid === 'string' && x.pid && Number.isFinite(x.at));
 const newBookmarks = (have, l) => l.filter(x => !(have || []).some(y => y.id === x.id || y.pid === x.pid));
+// The pictures added to a book (state.pc: [{ id, pid, at, w, h }], in reading order by pid, then at). In a backup the book carries their records as
+// `pics`, [{ id, src }]; a place whose picture isn't in the backup isn't restored.
+export const validPics = l => (Array.isArray(l) ? l : []).filter(x => x && isId(x.id) && !x.id.includes('/') && isId(x.pid) && Number.isFinite(x.at)).map(({ id, pid, at, w, h }) => ({ id, pid, at, w: +w || 0, h: +h || 0 }));
+export async function bookPics(db, state) {
+  const out = [];
+  for (const p of validPics(state && state.pc)) { const r = await db.get('pic:' + p.id); if (r && typeof r.src === 'string') out.push({ id: p.id, src: r.src }); }
+  return out;
+}
+// Writes the records of a backup's added pictures that `have` lacks, and returns their places. Records first, the places after.
+async function restorePics(db, b, have) {
+  const src = new Map(validPlates(b.pics).filter(p => p.src.length <= PLATE_BYTES).map(p => [p.id, p.src])), out = [];
+  for (const p of validPics(b.state && b.state.pc)) {
+    if (!src.has(p.id) || (have || []).some(x => x.id === p.id)) continue;
+    await db.put('pic:' + p.id, { id: p.id, src: src.get(p.id) }); out.push(p);
+  }
+  return out;
+}
 export async function exportShelf(db, metas, shelves, studyLog, bookplates) {
   metas = metas || await db.all('meta:');
   const books = [];
   for (const meta of metas) {
     const [doc, state] = await Promise.all([db.get('doc:' + meta.id), db.get('state:' + meta.id)]);
-    if (doc) books.push({ meta, doc, state: state || null });
+    if (!doc) continue;
+    const pics = await bookPics(db, state);
+    books.push({ meta, doc, state: state || null, ...(pics.length ? { pics } : {}) });
   }
   const words = await db.all('word:'), entries = await db.all('entry:'), anime = await db.all('anime:');
   const ids = new Set(anime.map(a => a.id)), moments = anime.length ? (await db.all('moment:')).filter(m => ids.has(m.animeId)) : [];   // the pictures of shows on the list
@@ -620,7 +641,7 @@ export async function importShelf(db, data, existing, metaFor, shelves = [], opt
   if (!data || data.app !== 'upwind' || !Array.isArray(data.books)) throw new Error('not_backup');
   if (data.version > 1) throw new Error('newer_version');
   const have = new Set(existing.map(m => m.id));
-  const res = Object.assign(opts.res || {}, { added: 0, merged: 0, highlights: 0, bookmarks: 0, metas: [], words: 0, entries: 0, anime: 0, moments: 0, animeIds: [] });
+  const res = Object.assign(opts.res || {}, { added: 0, merged: 0, highlights: 0, bookmarks: 0, pics: 0, metas: [], words: 0, entries: 0, anime: 0, moments: 0, animeIds: [] });
   const say = opts.onProgress || (() => {});
   const valid = data.books.filter(b => { const id = b && b.doc && (b.doc.id || (b.meta && b.meta.id)); return id && Array.isArray(b.doc.blocks); });
   res.total = valid.length; let seen = 0;
@@ -659,11 +680,13 @@ export async function importShelf(db, data, existing, metaFor, shelves = [], opt
         const moreBm = newBookmarks(state.bm, validBookmarks(b.state && b.state.bm));
         for (const h of extra) await db.markSet(id, 'hl', h);   // each mark on its own: nothing already stored is rewritten
         for (const x of moreBm) await db.markSet(id, 'bm', x);
+        for (const x of await restorePics(db, b, state.pc)) await db.markSet(id, 'pc', x);
         if (extra.length) state.hl = state.hl.concat(extra);
         if (moreBm.length) state.bm = (state.bm || []).concat(moreBm);
       } else {
         doc = { ...b.doc, id, blocks: b.doc.blocks.map(rubyBlock) }; state = { hl: [], pos: 0, maxP: 0, done: [], ...(b.state || {}) };
         if (state.bm) state.bm = validBookmarks(state.bm);
+        delete state.pc; const pc = await restorePics(db, b); if (pc.length) state.pc = pc;
         await db.put('doc:' + id, doc, { lean: true }); await db.put('state:' + id, state);
       }
       const meta = metaFor(doc, state); await db.put('meta:' + id, meta);
@@ -671,18 +694,22 @@ export async function importShelf(db, data, existing, metaFor, shelves = [], opt
       continue;
     }
     const incoming = (b.state && b.state.hl) || [], marks = validBookmarks(b.state && b.state.bm);
-    if (!incoming.length && !marks.length) continue;
+    const mayPics = validPics(b.state && b.state.pc).length > 0;
+    if (!incoming.length && !marks.length && !mayPics) continue;
     const state = (await db.get('state:' + id)) || { hl: [], pos: 0, maxP: 0, done: [] };
     const ids = new Set((state.hl || []).map(h => h.id));
     const extra = incoming.filter(h => h && h.id && !ids.has(h.id)), moreBm = newBookmarks(state.bm, marks);
-    if (!extra.length && !moreBm.length) continue;
+    if (!extra.length && !moreBm.length && !mayPics) continue;
     state.hl = (state.hl || []).concat(extra);
     if (moreBm.length) state.bm = (state.bm || []).concat(moreBm);
     const doc = await db.get('doc:' + id); if (!doc) continue;
+    const pc = mayPics ? await restorePics(db, b, state.pc) : [];
+    if (!extra.length && !moreBm.length && !pc.length) continue;
+    for (const x of pc) await db.markSet(id, 'pc', x);
     for (const h of extra) await db.markSet(id, 'hl', h);   // the backup's marks, each added on its own
     for (const x of moreBm) await db.markSet(id, 'bm', x);
     const meta = metaFor(doc, state); await db.put('meta:' + id, meta);
-    res.metas.push(meta); res.merged++; res.highlights += extra.length; res.bookmarks += moreBm.length;
+    res.metas.push(meta); res.merged++; res.highlights += extra.length; res.bookmarks += moreBm.length; res.pics += pc.length;
   }
   res.at = null; await say({ phase: 'notes', i: valid.length, n: valid.length });
   // words: add missing ones; for words already saved, add examples they don't have (same book, block and place), a

@@ -87,8 +87,8 @@ await t.run(async()=>{
   const sw=await page.$$eval('#tool .sw',b=>b.map(x=>({c:x.dataset.c,label:x.getAttribute('aria-label'),title:x.title})));
   ok('toolbar has 4 swatches, no Mint, amber last',same(sw.map(s=>s.c),['sun','coral','sky','amber']));
   ok('swatches are named by their meaning, with their key',same(sw.map(s=>s.label),['Lesser (1)','Facts & words (2)','Important (3)','Quotes (4)'])&&sw.every(s=>s.title===s.label));
-  ok('no Copy: Note and Word after the swatches',same(await page.$$eval('#tool .tb',b=>b.map(x=>x.textContent)),['Note','Word'])&&!(await page.$('#tool [data-a="copy"]')));
-  const fits=()=>page.$eval('#tool',e=>{const r=e.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.height<60;});
+  ok('no Copy: Note, Word and Picture after the swatches',same(await page.$$eval('#tool .tb',b=>b.map(x=>x.textContent)),['Note','Word','Picture'])&&!(await page.$('#tool [data-a="copy"]')));
+  const fits=()=>page.$eval('#tool',e=>{const r=e.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.height<(e.classList.contains('two')?110:60);});
   ok('toolbar fits a 390 px phone',await fits());
   ok('with a mouse, each swatch is a 46 px wide target',(await widths()).every(w=>w===46));
   await page.setViewport({width:360,height:740,deviceScaleFactor:2});await select(P(1));await sleep(400);

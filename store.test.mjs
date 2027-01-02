@@ -200,6 +200,23 @@ const errs=[];
   const q4=await importShelf(D2,backup,[],metaFor);
   ok('restore: an old backup without bookmarks still restores',q4.added===2&&q4.bookmarks===0&&(await D2.get('state:x')).bm===undefined);
 
+  // pictures added to a book ride beside it, each its own record; their places merge by id
+  const src='data:image/jpeg;base64,AAAA',pc=(id,pid)=>({id,pid,at:1,w:3,h:2});
+  const A3=makeLocal({marks:2});await A3.open();const pb=book('pz',[]);pb.state.pc=[pc('i1','b0'),pc('i2','b1'),pc('gone','b1')];
+  for(const i of ['i1','i2']) await A3.put('pic:'+i,{id:i,src});
+  await A3.put('doc:pz',pb.doc);await A3.put('state:pz',pb.state);await A3.put('meta:pz',metaFor(pb.doc,pb.state));
+  const bp=JSON.parse(JSON.stringify(await exportShelf(A3)));
+  ok('backup: a book carries its added pictures',bp.books[0].pics.map(p=>p.id).join()==='i1,i2');
+  const B3=makeLocal({marks:2});await B3.open();await importShelf(B3,bp,[],metaFor);
+  ok('restore: a new book brings its pictures, never a place without one',(await B3.get('state:pz')).pc.map(p=>p.id).join()==='i1,i2'&&(await B3.get('pic:i2')).src===src);
+  const F3=fakeFirestore(),C3=makeCloud(F3.fs,{},'u1',{onError:e=>errs.push(e),marks:2});const own3=book('pz',[]);own3.state.pc=[pc('i1','b0')];
+  await C3.put('pic:i1',{id:'i1',src});await C3.put('doc:pz',own3.doc);await C3.put('state:pz',own3.state);await C3.put('meta:pz',metaFor(own3.doc,own3.state));await C3.flush();
+  const q5=await importShelf(C3,bp,await C3.all('meta:'),metaFor),q6=await importShelf(C3,bp,await C3.all('meta:'),metaFor);
+  ok('restore: a book already there gains the missing picture, once',q5.pics===1&&q6.pics===0&&(await C3.get('state:pz')).pc.length===2&&F3.docs.has('users/u1/pics/i2'));
+  ok('cloud: a picture\'s place is an entry of pcm in marks/{id}, never in the book',Object.keys(F3.docs.get('users/u1/marks/pz').pcm).join()==='i1,i2');
+  const bad=JSON.parse(JSON.stringify(bp));bad.books[0].pics=[{id:'i1',src:'https://x.test/a.png'},{id:'a/b',src}];const D3=makeLocal({marks:2});await D3.open();
+  await importShelf(D3,bad,[],metaFor);ok('restore: malformed pictures are left out',!(await D3.get('state:pz')).pc);
+
   let e1='';try{await importShelf(B,{books:[]},[],metaFor);}catch(e){e1=e.message;}
   let e2='';try{await importShelf(B,{app:'upwind',version:2,books:[]},[],metaFor);}catch(e){e2=e.message;}
   ok('restore: rejects other files and newer versions',e1==='not_backup'&&e2==='newer_version');
