@@ -50,6 +50,13 @@ Known gaps, none urgent: Commonplace steps 2 and 3 of its [spec](docs/superpower
 - `withPics` puts the pictures into the open book's blocks and `bareDoc` takes them out: always save a book through `bareDoc`, so its text never holds them. A device with an older copy of the book would otherwise erase them.
 - A downloaded book shows its added pictures offline only after they have been seen once online.
 
+**Marked pages only** (v101, `slim` in `store.js`, `openSlim` in `app.js`). Finished manga can lose every page without a highlight or bookmark, to free up Firestore: one chapter (Book details), chosen chapters (the select bar) or a whole shelf (its dialog).
+- One transaction per chapter writes the marked pages as new chunks, deletes the rest and puts `slim: {at, n, no}` in the header (`no`: page number by block id) and `slim: at` in each chunk and the shelf entry. It is whole or not at all, never queued offline, and never writes a mark. Block ids stay, so marks don't move.
+- A header, chunk or downloaded copy whose `slim` differs from the shelf entry's is old: it is read again from the server (`current`, `ownCopy`, `slimSync`).
+- Book details saves only the header of a book of pages (`{head: true}`), so a device that was offline can't send the pages back. Don't add a whole `put('doc:')` for one.
+- Lesson chapters and any with text are refused. Reading a cut chapter changes no place, progress or finish (`pgPut`). A mark whose page is gone shows a blank page (`withGone`).
+- Restoring a file over such a chapter does nothing while it is on the shelf; after it is deleted, the file brings all its pages back.
+
 **Downloads.** Signed in, books are read through a second Firebase app with no disk cache and saved in the app's own IndexedDB, `own-shelf-downloads`, because Firestore's own cache can't drop one book. A paste, import or edit still takes the normal, persistent write: it may be the only copy of what Nhat typed. Pass `{keep: false}` to `get('doc:…')` for any read that only looks.
 
 **Offline.** `SHELL` in `sw.js` is one all-or-nothing unit, served from the cache. The Firebase SDK, pdf.js, Readability and fonts are kept beside it in `own-shelf-ext`.
@@ -125,12 +132,13 @@ Known gaps, none urgent: Commonplace steps 2 and 3 of its [spec](docs/superpower
 No one has recorded a check of these. When Nhat confirms one, delete its line.
 
 - **Adding:** Paste on the shelf and Paste link, with links copied in other apps.
+- **Marked pages only** (v101): one short chapter first, then a shelf; Save to files first with several files.
 - **Backup:** Back up shelf on the full library (is every file saved, one tap each?), and restoring those files together.
 - **Shelf:** dragging books and shelves, collapsing, Grid, the bin (on a phone it hides on the way down the page, v94) and Select books, library search; a series' row keeping its place after Back.
 - **Reading:** adding a picture to a book, and the selection toolbar's two rows; picture highlights and the page box; the note and word sheets above the keyboard, and whether dragging the page drops it; the scrubber; Book details and the date picker; the buttons at the end of a chapter and the shorter opening (v92).
 - **Notebook:** Highlights and Words on v95, with the full library: how soon do the cards come, and does a tapped manga bookmark, or a chapter from the shelf (v97), show its page within seconds and swipe while the rest loads? Also Commonplace and its swipe actions.
 - **Page view:** whether a stray edge swipe now goes only to the shelf. Lesson cards: selecting text, a sideways swipe on a scrolling card, the Japanese font.
-- **Settings:** the rows opening in place, and how close Account space is to what the Firebase console says (v100).
+- **Settings:** the rows opening in place, and how close Account space is to what the Firebase console says (v102).
 - **Looks:** smooth scrolling, Scroll's curled edges, the leather band under the notch.
 - **App:** opening offline while signed in, importing a PDF offline, the automatic reload after an update, real launch time.
 

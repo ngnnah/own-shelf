@@ -26,6 +26,8 @@ export function expiredIds(info, meta, days, now) {
   }).map(r => r.id);
 }
 export const sweepDue = (last, now) => !(last > 0) || now - last >= SWEEP_EVERY || last > now;
+// Copies from before a chapter was cut down to its marked pages, or after it came back whole: they no longer match the shelf
+export const staleCopies = (info, meta) => { const by = new Map(meta.map(m => [m.id, m])); return info.filter(r => by.has(r.id) && (r.slim || 0) !== (by.get(r.id).slim || 0)).map(r => r.id); };
 export const recordBytes = doc => JSON.stringify((doc && doc.blocks) || []).length;
 export const totalBytes = info => info.reduce((a, r) => a + (r.bytes || 0), 0);
 // "today", "yesterday", "3 days ago" (up to 13), then the date ("Nov 3", with the year when it is not this one)
@@ -182,14 +184,14 @@ export function makeDownloads(uid) {
     async save(id, doc) {
       const now = Date.now();
       return run(['info', 'books'], 'readwrite', (i, b) => {
-        b.put({ doc }, key(id)); i.put({ id, title: doc.title || '', bytes: recordBytes(doc), saved: now, opened: now }, key(id)); return true;
+        b.put({ doc }, key(id)); i.put({ id, title: doc.title || '', bytes: recordBytes(doc), saved: now, opened: now, ...(doc.slim ? { slim: doc.slim.at } : {}) }, key(id)); return true;
       }, false);
     },
     // the book was rewritten here (a title, a colour): keep the copy in step, only when there is one
     async refresh(id, doc) {
       return run(['info', 'books'], 'readwrite', (i, b) => {
         const g = i.get(key(id));
-        g.onsuccess = () => { if (g.result) { b.put({ doc }, key(id)); i.put({ ...g.result, title: doc.title || '', bytes: recordBytes(doc) }, key(id)); } };
+        g.onsuccess = () => { if (g.result) { b.put({ doc }, key(id)); i.put({ ...g.result, title: doc.title || '', bytes: recordBytes(doc), slim: doc.slim ? doc.slim.at : 0 }, key(id)); } };
         return true;
       }, false);
     },
