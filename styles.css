@@ -91,11 +91,41 @@ label.fl,div.fl{display:grid;gap:.3rem;font:600 .82rem var(--ui);color:var(--mut
 .sh-title:hover::after,.sh-title:focus-visible::after{opacity:.9}
 .sh-stats{font:400 1.12rem var(--display);color:var(--muted);margin:.6rem 0 0}
 .sh-stats b{color:var(--ink);font-weight:600}
+/* the shelf's own header is short, so the first books show without scrolling (v87; tests/browser/firstbooks.mjs): the name, the
+   counts and the motto share a line where they fit; on a phone the motto takes the second. #shelf: the Notebook and Anime keep theirs */
+#shelf .sh-hero{margin:1.5rem 0 .7rem}
+#shelf .qf:not(.hidden)+.sh-hero{margin-top:.7rem}
+#shelf .sh-hero>div{display:flex;flex-wrap:wrap;align-items:baseline;gap:.1rem .8rem;min-width:0;max-width:100%}
+#shelf .sh-hero h1{font-size:clamp(1.75rem,3.4vw,2.3rem);line-height:1.05;min-width:0}
+#shelf .sh-hero p{margin:0}
+#shelf .sh-motto{font-size:1.05rem}
+#shelf .sh-stats{font-size:1rem}
+#shelf .sh-hero::after{width:44px;height:44px} /* Lotus and River's ornament, no taller than the header */
+#shelf .cont{margin-bottom:.4rem}
+#shelf #recentWrap{margin-bottom:.5rem}
+#shelf .rc-main{margin-bottom:0}
+#shelf .sh-ctrl{margin-bottom:1rem}
+@media (max-width:600px){
+  #shelf .sh-hero::after{width:28px;height:28px;bottom:0} /* under the counts, past the end of the motto */
+  #shelf .sh-stats{order:1;font-size:.88rem}
+  #shelf .sh-motto{order:2;flex-basis:100%;font-size:.95rem}
+  /* two lines: Arrange by, then View with the shelf tools, which take a third when
+     Newest first is among them. The two labels are for screen readers */
+  #shelf .qf:not(.hidden)+.sh-hero{margin-block:.5rem}
+  #shelf #recentWrap{margin-bottom:.35rem}
+  #shelf .sh-ctrl{gap:.45rem .4rem;margin-bottom:.65rem}
+  #shelf .sh-ctrl>div>span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  #shelf .sh-ctrl>div:first-child{flex:0 0 100%}
+  #shelf #segView button{padding-inline:.45rem;font-size:.8rem}
+  #shelf .sh-tools{flex-wrap:nowrap;gap:.3rem}
+  #shelf .sh-tools button{flex:none;padding:.5rem;font-size:.8rem}
+  #shelf .shelf-row:not(.bare,.shut) .shelf-label{margin-bottom:.3rem}
+}
 .sh-ctrl{display:flex;gap:.8rem 1.2rem;flex-wrap:wrap;align-items:center;font:500 .85rem var(--ui);color:var(--muted);margin-bottom:1.6rem}
 .sh-ctrl span{margin-right:.3rem}
 /* six ways to arrange: narrower buttons keep them on one line on a phone; where even those don't fit (under about 360 px),
    the row wraps into a second line instead of widening the page */
-@media (max-width:440px){#segGroup button{padding-inline:.32rem;font-size:.8rem}#segGroup{flex-wrap:wrap;justify-content:center;max-width:100%;border-radius:22px}}
+@media (max-width:440px){#segGroup button{padding-inline:.26rem;font-size:.8rem}#segGroup{flex-wrap:wrap;justify-content:center;max-width:100%;border-radius:22px}}
 .cont{display:flex;gap:.7rem;align-items:center;width:100%;min-height:46px;background:var(--sheet);color:var(--ink);border:1.5px solid var(--rule);border-radius:14px;padding:.4rem .9rem .4rem .7rem;margin-bottom:1rem;text-align:left;cursor:pointer}
 @media (hover:hover){.cont:hover{border-color:var(--sea)}}
 .cont i{flex:none;width:6px;height:26px;border-radius:3px}
@@ -1711,7 +1741,9 @@ body.picking #shelfBody .cg-t.picked{outline:3px solid var(--sea);outline-offset
    chips under the search box, stars and a size label on a cover, a Score column in the List, Score and Size in Book details.
    The gold is darker than the design's #C99B48, which reads 1.8:1 on a Look's paper. On a cover a star keeps a thin
    outline in the cover's own text colour, so it shows on every cloth colour. */
-.qf{display:flex;flex-wrap:wrap;gap:6px;margin:1.5rem 0 0}
+.qf{display:flex;flex-wrap:wrap;gap:6px;margin:1.25rem 0 0}
+:root[data-look="ukiyoe"] .qf{margin-top:1.6rem} /* clear of the waves under the bar */
+:root[data-look="ukiyoe"] #shelf .qf.hidden+.sh-hero{margin-top:2rem}
 .qf .chip{position:relative;min-height:28px;padding:.2rem .75rem;font:500 .8rem var(--ui);background:color-mix(in srgb,var(--ink) 9%,var(--paper));cursor:pointer}
 .qf .chip::after{content:"";position:absolute;inset:-8px -3px} /* a finger-sized target around the small pill */
 .qf .chip[aria-pressed="true"]{background:var(--ink);color:var(--sheet)}
@@ -1790,6 +1822,8 @@ body.picking #shelfBody .cg-t.picked{outline:3px solid var(--sea);outline-offset
   :root[data-scene] :is(.sh-top,.sh-hero>div,.sh-ctrl,.bp-foot,.shelf-label){background:color-mix(in srgb,var(--paper) 97%,transparent);border-radius:14px}
   :root[data-scene] .sh-top{padding:.55rem .7rem}
   :root[data-scene] .sh-hero>div{padding:.7rem 1rem;max-width:100%}
+  :root[data-scene] #shelf .sh-hero>div{padding:.4rem .8rem}
+  :root[data-scene] #shelf .sh-ctrl{padding:.4rem .3rem}
   :root[data-scene] .sh-hero h1{font-size:clamp(2rem,9vw,2.9rem)}
   :root[data-scene] .sh-ctrl{padding:.6rem .8rem}
   :root[data-scene] .shelf-label{display:inline-block;padding:.2rem .7rem}
