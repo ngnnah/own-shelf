@@ -31,6 +31,7 @@ await t.run(async()=>{
   await addQuietEngine(t);
   const bookUrl=page.url();
   await page.click('#bHome');await page.waitForSelector('#shelf:not(.hidden)');
+  await page.waitForFunction(()=>!!navigator.serviceWorker.controller); // the first install is done: a page reloaded before that counts as a first install, which neither reloads nor shows the pill
   await page.reload({waitUntil:'networkidle0'});await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
   const swv=await page.evaluate(()=>new Promise(r=>{const c=new MessageChannel();c.port1.onmessage=e=>r(e.data);navigator.serviceWorker.controller.postMessage('version',[c.port2]);}));
 
