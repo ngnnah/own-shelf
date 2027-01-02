@@ -84,6 +84,13 @@ await t.run(async()=>{
   const ut=(await textures()).join();
   ok(`…and only its day textures (${ut})`,ut==='washi-day.jpg,wave-img-day.svg,wood.webp,woodblock.webp');
 
+  /* a device that had chosen a Scene (paintings behind the shelf, removed in v99) opens as the plain Look */
+  const plain=()=>page.evaluate(()=>['body','#shelf','.sh-top','.sh-ctrl'].map(q=>{const c=getComputedStyle(document.querySelector(q));return [c.backgroundColor,c.backgroundImage,c.padding,c.maxWidth].join();}).join('|'));
+  const noScene=await plain();
+  await page.evaluate(()=>{const p=JSON.parse(localStorage.getItem('upwind:prefs'));p.scene='forest';localStorage.setItem('upwind:prefs',JSON.stringify(p));});
+  await reload();
+  ok('a Scene chosen before v99 changes nothing: the same Look, no painting',await plain()===noScene&&await look()==='ukiyoe'&&await page.evaluate(()=>!performance.getEntriesByType('resource').some(r=>/scenes/.test(r.name))&&!document.documentElement.dataset.scene));
+
   /* the Look cards */
   await page.click('#setBtn');await page.waitForSelector('#setM:not(.hidden)');
   const cards=()=>page.$$eval('#sLook .lk',bs=>bs.map(b=>[b.dataset.look,b.getAttribute('aria-checked'),b.tabIndex]));

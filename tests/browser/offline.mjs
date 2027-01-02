@@ -114,7 +114,6 @@ await t.run(async()=>{
   ok('a Look\'s font, never asked for by the page, is stored as its latin subset only (the stylesheet and one font file)',g.u.some(x=>/css2\?family=IM\+Fell\+English/.test(x))&&g.u.filter(x=>/fonts\.gstatic\.com\/s\/IMFellEnglish/.test(x)).length===1&&g.u.some(x=>/IMFellEnglish-latin/.test(x)));
   const sh=await shellUrls(p);
   ok('the textures and ornaments the Looks draw with are in the shell cache at install (textures/, art/textures/, art/ornaments/)',['/textures/leather.jpg','/textures/wood.webp','/art/textures/waves-day.webp','/art/ornaments/peach.svg'].every(x=>sh.some(s=>s.endsWith(x))));
-  ok('the Scene pictures (2 MB) are not part of the install',!sh.some(s=>/art\/scenes\//.test(s))&&!g.u.some(x=>/art\/scenes\//.test(x)));
 
   // ---- the queue: Download all of ten, cut after a few by a reload, resumes by itself, finishes with no question
   await p.evaluate(()=>localStorage.setItem('__lat','250'));
