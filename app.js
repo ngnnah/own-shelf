@@ -1212,7 +1212,7 @@ async function readFile(f){
   return {blocks:/\.html?$/i.test(f.name)||/^\s*</.test(t)?htmlToBlocks(t):mdToBlocks(t),hint:nameTitle(f.name),author:'',source:''};
 }
 async function loadFile(f){
-  $('#impErr').classList.add('hidden');$('#dzHint').textContent='Reading '+f.name+'…';
+  $('#impErr').classList.add('hidden');$('#dzHint').textContent='Loading '+f.name+'…';
   try{pending=Object.assign({name:f.name},await readFile(f));}
   catch(e){console.error(e);pending=null;impErr(/pdf\.js/.test(e.message)?"The PDF reader didn't load. Try again, or paste the text instead.":"Couldn't read any text from that file. If it's a scanned PDF, paste the text instead.");}
   renderPending();detect();
@@ -1497,38 +1497,62 @@ $('#barTitle').onclick=()=>DOC&&openDetails(DOC.id);
 
 /* ================= reader ================= */
 let blockIndex={},order={},secOf={},picIndex={}; // picIndex: the open book's picture blocks by id (order and secOf hold them too)
+// The loading screen. It offers Cancel once a book takes long (BUSY_OUT ms): Back to where the reader was, or the shelf at launch.
+const BUSY_OUT=4000;
+let busyT=0;
+function busy(on){clearTimeout(busyT);$('#busy').classList.toggle('hidden',!on);$('#busyOut').classList.add('hidden');if(on) busyT=setTimeout(()=>$('#busyOut').classList.remove('hidden'),BUSY_OUT);}
+// A book that didn't open leaves the screen as it was: the pager back on its page (it had gone to the next chapter's slide), and at launch the shelf, never a blank screen
+function notOpened(forget){
+  busy(false);
+  if(DOC){if(PGON&&pgLeaving){pgLeaving=false;pgAlign();}}
+  else if($('#reader').classList.contains('hidden')&&!onShelf()&&!nbShown()&&!AN.isOpen()){if(forget) ls.set('last',null);show('shelf');renderShelf();} // forget: the next launch doesn't try the same book again
+}
+let openEnd=()=>{}; // ends the wait of whoever asked for the book now loading (openBook's answer)
+function cancelOpen(byHand){if($('#busy').classList.contains('hidden')) return;openTok++;notOpened(true);openEnd(byHand===true);}
+$('#busyOut').onclick=()=>cancelOpen(true);
+// The last book asked for wins; one that was cancelled, or asked for before it, opens nothing when its read ends.
+// → false when another book, or Back, took its place: its caller then leaves the screen and the address alone.
 async function openBook(id,opts){
+  const tok=++openTok;openEnd(false);
+  try{return await Promise.race([openBookNow(id,opts,tok).then(()=>tok===openTok),new Promise(r=>{openEnd=r;})]);}
+  catch(e){ // whatever went wrong, the loading screen goes
+    console.warn('Opening a book',e);if(tok!==openTok) return false;
+    if(DOC&&DOC.id===id){closeStateWatch();DOC=null;ST=null;HL=[];$('#reader').classList.add('hidden');} // half drawn
+    notOpened(true);toast(`This book couldn’t be opened (${clip(String(e&&e.message||e),80)})`);toastWait(9000);return true;
+  }
+}
+async function openBookNow(id,opts,tok){
   const fromShelf=onShelf(),nav=opts&&opts.nav;
   if(nbShown()) history.replaceState(Object.assign({},history.state,{y:scrollY}),''); // the Notebook's scroll, for Back (applyRoute)
   if(fromShelf&&shelfOnly) shelfBack={id:shelfOnly,y:scrollY};
-  $('#busy').classList.remove('hidden');
+  busy(true);
   const t0=performance.now();
   let d,thrown=false;
-  try{d=await DB.get('doc:'+id);}catch(e){console.warn('Opening a book',e);thrown=true;} // a read that throws must not leave "Reading…" on screen
+  try{d=await DB.get('doc:'+id);}catch(e){console.warn('Opening a book',e);thrown=true;} // a read that throws must not leave "Loading…" on screen
+  if(tok!==openTok) return;
   if(!d){
-    $('#busy').classList.add('hidden');
     // a chapter taken off this device to save space (Settings, Downloads on this device), opened with no connection
     const gone=DB.kind==='cloud'&&navigator.onLine===false&&(META.find(x=>x.id===id)||{}).words===0,goneText=DB.kind==='cloud'&&navigator.onLine===false&&(META.find(x=>x.id===id)||{}).words>0;
     // no answer from the server (a read that failed or timed out, twice) is not the same as the book being missing
     const lost=thrown||!!(DB.unreached&&DB.unreached(id));
     toast(gone?'This chapter was removed from this device to save space. Connect to the internet to download it again.':goneText?'This book isn’t on this device. Connect to the internet to download it.':lost?'No answer from the server for that text. Check the connection and open it again.':"Couldn't find that text");if(gone||goneText||lost) toastWait(9000);
-    if(!DOC&&$('#reader').classList.contains('hidden')&&!onShelf()){show('shelf');renderShelf();} // opened at start (the last book): never a blank screen
+    notOpened();
     return;
   }
   if(DB.kind==='cloud'&&DL){DL.touch(id);const om=META.find(x=>x.id===id);if(om&&shelfOf(om)) dlHandle(shelfOf(om));} // this device opened it now (its copy, if it keeps one); a shelf read from is no longer for the first-chapters rule
   resetFind(id);
-  closeStateWatch();const tok=++openTok;
   // read first: the save timers expect DOC and ST together. The read is the state's first snapshot; the ones after it
   // (other devices' marks) go to onRemoteState while this book is open.
   const w=await DB.openState(id,(s,info)=>onRemoteState(id,s,info));
   const st=w.state||{hl:[],pos:0,maxP:0,done:[]};
-  if(tok!==openTok){w.close();return;} // another book was asked for meanwhile: that one wins
+  if(tok!==openTok){w.close();return;} // another book was asked for meanwhile, or Cancel
+  closeStateWatch(); // the book left behind
   const sm=META.find(x=>x.id===id);if(sm){st.shelf=sm.shelf||'';if(sm.score!==undefined) st.score=sm.score;} // a move or a score just before opening may not be in the state yet
   stWatch=w;
   // no place stored (a book just added here, see addDoc) is the start, already sent: landing there sends nothing, and a place
   // from another device, once its snapshot comes, is taken (adoptFields)
   PICS.clear();DOC=withPics(d,st.pc);ST=st;ST.done=ST.done||[];if(!ST.pc) ST.pc=[];if(ST.pos===undefined) ST.pos=0;HL=ST.hl||[];if(!ST.bm) ST.bm=[];MARKED=marksSnap({hl:HL,bm:ST.bm,pc:ST.pc});SENT=fieldsOf(ST);serverSeen=w.state!==undefined||!w.fromCache;ST.opened=Date.now();landSeen=false;lastTick=Date.now();
-  pgStart(d,opts);show('reader');buildReader();holdPos=PAGES&&!PGON;document.body.classList.remove('pgbars');$('#busy').classList.add('hidden');
+  pgStart(d,opts);show('reader');buildReader();holdPos=PAGES&&!PGON;document.body.classList.remove('pgbars');busy(false);
   if(DB.kind==='cloud'&&PAGES&&DB.docFrom){prefs.lastCh={ms:Math.round(performance.now()-t0),from:DB.docFrom(id)==='device'?'device':'server'};savePrefs();} // Settings, Downloads: how the last chapter opened
   pgAhead();
   ls.set('last',id);
@@ -1660,12 +1684,14 @@ const ICO_LIST='<svg class="ico" viewBox="0 0 24 24" width="16" height="16" aria
 const ICO_RIB='<svg class="ico" viewBox="0 0 24 24" width="14" height="18" aria-hidden="true"><path d="M7 3.5h10v17l-5-4.2-5 4.2z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>';
 const seqTitle=(pre,t)=>{const p=pre.replace(/[^·:|–—-]*$/,'').trim();return p&&t.startsWith(p+' ')&&t.length>p.length+1?t.slice(p.length+1):t;};
 function seriesHTML(){
-  const sr=seriesOf(DOC.id);if(!sr) return {top:'',end:''};
-  const a=(b,cls,txt)=>`<a class="btn ghost ${cls}" href="${esc(appUrl('book',b.id))}" data-seq="${esc(b.id)}">${txt}</a>`;
+  const sr=seriesOf(DOC.id);if(!sr) return {top:'',end:'',series:false,rest:DOC.title,next:false};
+  const a=(b,cls,txt)=>`<a class="${cls}" href="${esc(appUrl('book',b.id))}" data-seq="${esc(b.id)}">${txt}</a>`;
   const t=b=>esc(seqTitle(sr.pre,b.title));
   return {
     top:sr.series?`<p class="seriesline">${sr.prev?`<a href="${esc(appUrl('book',sr.prev.id))}" data-seq="${esc(sr.prev.id)}" aria-label="Previous: ${esc(seqTitle(sr.pre,sr.prev.title))}">‹</a>`:'<span class="off">‹</span>'}<span><a class="sl-link" href="${esc(appUrl('shelf',sr.shelf))}" data-contents="${esc(sr.shelf)}">${ICO_LIST}<span>${esc(sr.name)}</span></a><span class="tail"> · ${sr.pos} of ${sr.total}</span></span>${sr.next?`<a href="${esc(appUrl('book',sr.next.id))}" data-seq="${esc(sr.next.id)}" aria-label="Next: ${esc(seqTitle(sr.pre,sr.next.title))}">›</a>`:'<span class="off">›</span>'}</p>`:'',
-    end:`<nav class="seq" aria-label="${esc(sr.name)}">${sr.prev?a(sr.prev,'prev',`<span aria-hidden="true">←</span> ${t(sr.prev)}`):'<span></span>'}<a class="btn ghost ct-link" href="${esc(appUrl('shelf',sr.shelf))}" data-contents="${esc(sr.shelf)}">${ICO_LIST}Contents</a>${sr.next?a(sr.next,'next',`${t(sr.next)} <span aria-hidden="true">→</span>`):'<span></span>'}</nav>`};
+    // the end of a chapter: what most readers want next leads, full width and filled; Previous and Contents share a row under it
+    end:`<nav class="seq" aria-label="${esc(sr.name)}">${sr.next?a(sr.next,'btn next',`<span>${t(sr.next)}</span> <span aria-hidden="true">→</span>`):''}${sr.prev?a(sr.prev,'btn ghost prev',`<span aria-hidden="true">←</span> <span>${t(sr.prev)}</span>`):''}<a class="btn ghost ct-link" href="${esc(appUrl('shelf',sr.shelf))}" data-contents="${esc(sr.shelf)}">${ICO_LIST}Contents</a></nav>`,
+    series:sr.series,rest:sr.series?seqTitle(sr.pre,DOC.title):DOC.title,next:!!sr.next};
 }
 document.addEventListener('click',e=>{const c=e.target.closest('a[data-contents]');if(c&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.button){e.preventDefault();closeDrawers();openContents(c.dataset.contents);return;}const a=e.target.closest('a[data-seq]');if(!a||e.metaKey||e.ctrlKey||e.shiftKey||e.button) return;e.preventDefault();(async()=>{const pgm=PGON;if(DOC){keepPos();await saveState(true);}openBook(a.dataset.seq,pgm?{nav:'replace'}:undefined);})();}); // this book's place is kept first, as leaving for the shelf does
 function buildReader(){
@@ -1674,15 +1700,17 @@ function buildReader(){
   const S=DOC.sections,N=S.length,mins=minsOf(DOC.words),nPages=PGS.length,pgs=`${nPages} page${nPages===1?'':'s'}`;
   $('#barTitle').innerHTML=esc(DOC.title)+`<small>${PAGES?pgs:mins+' min'}</small>`;
   document.title=DOC.title+' · own-shelf';
+  const sq=seriesHTML(),part=sq.rest!==DOC.title; // a chapter: the novel's name small over the chapter's own title, not one long title broken in three
   const tw=DOC.title.split(/\s+/),per=Math.ceil(tw.length/Math.min(3,tw.length)),lines=[];
   for(let i=0;i<tw.length;i+=per) lines.push(tw.slice(i,i+per).join(' '));
+  if(part) lines.splice(0,lines.length,DOC.title.slice(0,-sq.rest.length).trim(),sq.rest);
+  const hint=!PAGES&&!HL.length&&!META.some(m=>m.hl); // how to highlight: until the first highlight anywhere
   const by=(DOC.author?'by '+esc(DOC.author):'')+(DOC.source?`<a href="${esc(DOC.source)}" target="_blank" rel="noopener noreferrer">Original ↗</a>`:'');
-  const sq=seriesHTML();
-  let h=`<header class="hero"><h1${DOC.title.length>34?' class="long"':''} title="Edit details">${lines.map(l=>`<span class="ln">${esc(l)}</span>`).join('')}</h1>
+  let h=`<header class="hero${sq.series?' ser':''}"><h1 class="${part?'part':DOC.title.length>34?'long':''}" title="Edit details">${lines.map((l,i)=>`<span class="ln">${part&&!i?esc(l).replace(/\s*[·:|–—-]$/,'<i class="dot">$&</i>'):esc(l)}</span>`).join('')}</h1>
     <p class="byline">${by}<button class="ed${by?'':' solo'}" aria-label="Edit details" title="Edit details">${PENCIL}</button></p>
     <div class="log">${DOC.written?`<span>Written <b>${esc(DOC.written)}</b></span>`:''}${PAGES?`<span><b>${nPages}</b> page${nPages===1?'':'s'}</span>`:`<span><b>${DOC.words.toLocaleString()}</b> words</span><span><b>${mins}</b> min</span>`}${PAGES&&N<2?'':`<span><b>${N}</b> section${N>1?'s':''}</span>`}${DOC.notes.length?`<span><b>${DOC.notes.length}</b> notes</span>`:''}</div>${sq.top}
-    ${PAGES?'':`<div class="howto">Select text${DOC.blocks.some(b=>b.t==='img')?' or tap a picture':''} to highlight in ${PICKS.map(c=>`<span class="sw" style="background:var(--${c[0]}S)" title="${esc(meaning(c[0]))}"></span>`).join('')} · keys 1–${PICKS.length} work too</div>`}
-    ${N>1?`<details class="toc-inline"${N<=12?' open':''}><summary>Contents · ${N} sections</summary><ol class="tocl">${tocItems()}</ol></details>`:''}</header>`;
+    ${!hint?'':`<div class="howto">Select text${DOC.blocks.some(b=>b.t==='img')?' or tap a picture':''} to highlight in ${PICKS.map(c=>`<span class="sw" style="background:var(--${c[0]}S)" title="${esc(meaning(c[0]))}"></span>`).join('')} ${coarse?'':`· keys 1–${PICKS.length} work too`}</div>`}
+    ${N>1?`<details class="toc-inline"${N<=12&&!sq.series?' open':''}><summary>Contents · ${N} sections</summary><ol class="tocl">${tocItems()}</ol></details>`:''}</header>`;
   const pulls=pickPulls();let idx=0,wordsAfter=DOC.words;
   S.forEach((s,si)=>{
     const bl=DOC.blocks.filter(b=>b.sec===si);
@@ -1716,12 +1744,12 @@ function buildReader(){
     if(DOC.thanks) h+=`<p class="thanks">${esc(DOC.thanks)}</p>`;
     h+='</section>';
   }
-  h+=`<section class="land" id="land"><h2>The end.</h2><p id="landMsg"></p>${sq.end}<div class="acts"><button class="btn" id="landCopy">Copy all highlights</button><button class="btn ghost" id="landOpen">Review them</button><button class="btn ghost" id="landExp">Export</button><button class="btn ghost" id="landShelf">Back to shelf</button></div></section>`;
+  h+=`<section class="land" id="land"><h2>The end.</h2><p id="landMsg"></p>${sq.end}<div class="acts"><button class="btn${sq.next?' ghost':''}" id="landCopy">Copy all highlights</button><button class="btn ghost" id="landOpen">Review them</button><button class="btn ghost" id="landExp">Export</button><button class="btn ghost" id="landShelf">Back to shelf</button></div></section>`;
   col.innerHTML=h;
   col.querySelectorAll('.pull button').forEach(btn=>btn.onclick=()=>{const [pid,s,e]=btn.dataset.pq.split(':');addHighlight([{pid,s:+s,e:+e}],'sun','','Highlighted');});
   col.querySelectorAll('figure.fig img').forEach(im=>{im.onerror=()=>{const f=im.closest('figure');f.innerHTML=`<span class="imgfail">This image can't load here${/^https?:/.test(im.src)?` · <a href="${esc(im.src)}" target="_blank" rel="noopener noreferrer">open it</a>`:''}</span>`;};});
   $('#landCopy').onclick=copyAll;$('#landOpen').onclick=()=>openDrawer('#drawer');$('#landShelf').onclick=goShelf;$('#landExp').onclick=()=>openExport('book');
-  if(PAGES&&!DOC.blocks.some(b=>b.text)) $('#landCopy').classList.add('hidden'),$('#landExp').classList.add('hidden'); // nothing to copy or export: a page's highlights stay in the Highlights drawer and the Notebook
+  // updateCount shows these three once there is a highlight. A book of pictures never offers Copy or Export: a page's highlights stay in the Highlights drawer and the Notebook
   // The heading opens Details on every screen (phones hide the bar's title), on a plain tap only: not after selecting
   // its text. A mouse waits out a double click, which selects a word.
   const hd=col.querySelector('.hero h1');let ptr='',hdT=0;
@@ -2469,7 +2497,8 @@ async function unjoin(id,h,was){
 function penCount(){const c=$('#hlCount');if(c&&DOC) c.textContent=HL.length+bmSorted().length;}
 function updateCount(){
   penCount();const lm=$('#landMsg');if(!lm)return;const nn=HL.filter(h=>h.note).length;
-  lm.textContent=PAGES?'You made it to the end of the chapter.':HL.length?`You marked ${HL.length} highlight${HL.length>1?'s':''}${nn?` and wrote ${nn} note${nn>1?'s':''}`:''}. Take them with you.`:'You made it to the end. Select any passage above to highlight it, then copy everything from here.';
+  const txt=!PAGES||DOC.blocks.some(b=>b.text);$('#landOpen').classList.toggle('hidden',!HL.length);['#landCopy','#landExp'].forEach(s=>$(s).classList.toggle('hidden',!HL.length||!txt));
+  lm.textContent=PAGES?'You made it to the end of the chapter.':HL.length?`You marked ${HL.length} highlight${HL.length>1?'s':''}${nn?` and wrote ${nn} note${nn>1?'s':''}`:''}. Take them with you.`:'You made it to the end. Select any passage above to highlight it.';
 }
 // h: the highlight tapped (its colour marked, Remove); pic: a tapped picture's block id (no Word for a picture)
 function showTool(rect,h,pic){
@@ -4659,7 +4688,7 @@ $('#restoreFile').onchange=async e=>{
 // → true when the file was restored, false when it stopped (the line says why, and what had come in before)
 async function restoreOne(f,run){
   const name=f.name||'backup',pre=run.files>1?`${name}: `:'';
-  rsShow(`Reading ${clip(name,28)} (${mb(f.size)})…`,null);await rsPaint();
+  rsShow(`Loading ${clip(name,28)} (${mb(f.size)})…`,null);await rsPaint();
   let data;try{data=await readBackup(f);}catch(err){$('#rsLine').classList.add('hidden');setErr(`${pre}That file isn’t an own-shelf backup.`);return false;}
   const had=new Set(shelves().map(s=>s.id)),r={};
   const apply=()=>{ // what came in so far, on screen: after a failure too, so the books already restored show on the shelf
@@ -5144,11 +5173,31 @@ function pagesSignIn(){
   pagesSign={uid:u.uid,p};p.catch(()=>{if(pagesSign&&pagesSign.p===p) pagesSign=null;});
   return p;
 }
-async function pagesFetch(uid,id){
+// The n chunks of a book, each read on its own, so a slow connection (chunks keep coming) can be told from a dead one (none for
+// PG_STALL ms: after iOS had the app in the background, Firestore can wait for ever on a connection that is gone). A dead one
+// is dropped and made anew, once, and only the chunks still missing are asked for again. Rejects when that stalls too.
+const PG_STALL=20000;
+async function pagesFetch(uid,id,n){
   const u=fb&&fb.auth.currentUser;if(!u||u.uid!==uid) throw new Error('not signed in');
   await pagesSignIn();
-  const s=await fb.F.getDocs(fb.F.collection(pagesApp.db,'users',uid,'books',id,'chunks'));
-  return s.docs.map(d=>d.data());
+  const F=fb.F,db=pagesApp.db,got=new Map();
+  for(let turn=0;;turn++){
+    let t,stalled=false;
+    try{
+      await new Promise((res,rej)=>{
+        const beat=()=>{clearTimeout(t);t=setTimeout(()=>{stalled=true;rej(new Error('no answer from the server'));},ls.get('pgStall',PG_STALL));};beat();
+        Promise.all(Array.from({length:n},(_,i)=>i).filter(i=>!got.has(i)).map(async i=>{
+          const s=await F.getDoc(F.doc(db,'users',uid,'books',id,'chunks',String(i)));
+          if(!s.exists()) throw new Error('a chunk is missing');
+          got.set(i,s.data());beat();
+        })).then(res,rej);
+      });
+      return [...got.values()];
+    }catch(e){
+      if(!stalled||turn) throw e;
+      await Promise.race([F.disableNetwork(db).then(()=>F.enableNetwork(db)),new Promise(r=>setTimeout(r,2000))]).catch(()=>{});
+    }finally{clearTimeout(t);}
+  }
 }
 // A book written through the second app (store.js put('doc:'): the chunks are acknowledged by the server before it resolves,
 // and chunks left from an older, longer version are deleted). Rejects after 25 s, and the book is then written the normal way.
@@ -5196,7 +5245,7 @@ function startCloud(user){
   for(const k of ['save','del']){const f=DL[k];DL[k]=async(...a)=>{const r=await f(...a);dlDirty();return r;};} // every change to what's on this device redraws the marks
   start(makeCloud(fb.F,fb.db,user.uid,{onError:syncError,marks:MARKS_VERSION,pages:{
     get:id=>DL.get(id),save:(id,d)=>DL.save(id,d),refresh:(id,d)=>DL.refresh(id,d),drop:id=>DL.del(id),
-    fetch:id=>pagesFetch(user.uid,id),write:(id,parts)=>pagesWrite(user.uid,id,parts),is:isPages,online:()=>navigator.onLine!==false}}));
+    fetch:(id,n)=>pagesFetch(user.uid,id,n),write:(id,parts)=>pagesWrite(user.uid,id,parts),is:isPages,online:()=>navigator.onLine!==false}}));
   setTimeout(()=>{if(DB&&DB.uid===user.uid) pagesSignIn().catch(e=>console.warn('Second Firestore sign-in',e));},800); // after the shelf is drawn
 }
 const siErr=m=>{$('#siErr').textContent=m||'';$('#siErr').classList.toggle('hidden',!m);};
@@ -5293,7 +5342,7 @@ async function applyRoute(){
   if(AN.isOpen()&&!b){shelfOnly=s&&shelves().some(x=>x.id===s)?s:null;await goShelf(true);return;} // Back from the Anime page
   if(b){
     if(DOC&&DOC.id===b) return;
-    if(META.some(m=>m.id===b)) await openBook(b,{nav:'none'});
+    if(META.some(m=>m.id===b)){if(await openBook(b,{nav:'none'})===false) return;}
     else toast("That book isn’t on your shelf");
     if(DOC&&DOC.id===b) return;
     history.replaceState(null,'',shelfUrl());
@@ -5308,6 +5357,7 @@ async function applyRoute(){
 // Back or Forward with a dialog open closes it first (as Escape does: Details saves), then moves.
 addEventListener('popstate',async()=>{
   if(!DB) return;
+  cancelOpen(); // Back while a book loads gives that book up
   document.querySelectorAll('.modal:not(.hidden)').forEach(dismiss);
   const left=SRCH.on&&!(history.state&&history.state.own==='search'); // Back from the results: the box clears
   if(left){SRCH.on=false;$('#q').value='';syncClear();}

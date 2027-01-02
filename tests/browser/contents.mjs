@@ -230,7 +230,7 @@ await t.run(async()=>{
   // the end of a chapter
   await openBk('l3');
   await page.$eval('#land',e=>e.scrollIntoView());await sleep(200);
-  ok('the end of a chapter reads ← Previous, Contents, Next → in that order',await page.$$eval('#land .seq a',as=>as.map(a=>a.textContent.trim().replace(/\s+/g,' ')).join('|'))==='← 2. The Letter|Contents|10. The Storm →');
+  ok('the end of a chapter leads with Next →, then ← Previous and Contents',await page.$$eval('#land .seq a',as=>as.map(a=>a.textContent.trim().replace(/\s+/g,' ')).join('|'))==='10. The Storm →|← 2. The Letter|Contents');
   await page.screenshot({path:join(reach,'chapter-end-390.png')});
   await page.click('#land .seq a.ct-link');await onShelf();
   ok('the end-of-chapter Contents link opens the page on Contents',(await search())==='?shelf=fantasy'&&(await mode())==='contents');

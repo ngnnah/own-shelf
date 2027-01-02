@@ -333,6 +333,8 @@ body.dragging,body.dragging *{cursor:grabbing!important;-webkit-user-select:none
 #dropAll{position:fixed;inset:0;z-index:120;background:color-mix(in srgb,var(--sea) 85%,transparent);color:var(--sheet);display:grid;place-items:center;font:600 clamp(1.8rem,5vw,3.2rem) var(--display);pointer-events:none;opacity:0;transition:opacity .15s}
 #dropAll.on{opacity:1}
 #busy{position:fixed;inset:0;z-index:130;display:grid;place-items:center;background:rgba(30,20,12,.4);font:italic 500 1.5rem var(--display);color:#FBF6EA}
+#busy>div{display:grid;justify-items:center;gap:1.1rem}
+#busyOut{min-height:44px;background:#FBF6EA;color:#1E140C;font-style:normal}
 
 /* ================= READER BAR ================= */
 #bar{position:fixed;top:0;left:0;right:0;z-index:40;padding-top:env(safe-area-inset-top,0px);background:color-mix(in srgb,var(--paper) 88%,transparent);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid var(--rule)}
@@ -411,6 +413,15 @@ body.dragging,body.dragging *{cursor:grabbing!important;-webkit-user-select:none
 .hero h1.long{font-size:clamp(2.1rem,6vw,3.8rem);line-height:1}
 .hero h1 .ln{display:block}
 .hero h1 .ln:nth-child(2n){padding-left:.6em;color:var(--sea)}
+/* a chapter of a series opens close to its text: the novel's name small, the chapter's title under it */
+.hero.ser{padding:1.3rem 0 1rem}
+.hero h1.part{font-size:clamp(2rem,7vw,3.4rem);line-height:1.02}
+.hero h1.part .ln:first-child{font-size:.5em;line-height:1.3;letter-spacing:0;color:var(--muted)}
+.hero h1.part .dot{display:none}
+.hero h1.part .ln:nth-child(2){padding-left:0;color:inherit}
+.hero.ser .byline{margin-top:.5rem}
+.hero.ser .log{margin-top:.5rem}
+.hero.ser .toc-inline{margin-top:.8rem;padding:.7rem 1.1rem}
 .byline{font:600 1.15rem var(--display);margin:1.1rem 0 0}
 .byline a{font-weight:500;font-size:.9rem;margin-left:.6rem}
 /* the heading and a quiet pencil after the byline open Details (app.js) */
@@ -427,8 +438,12 @@ body.dragging,body.dragging *{cursor:grabbing!important;-webkit-user-select:none
 .seq{display:flex;gap:.6rem;margin:0 0 1rem;position:relative;z-index:1}
 .seq>*{flex:1 1 0;min-width:0}
 .seq a{text-decoration:none;font-family:var(--display);border-radius:18px;text-align:left;line-height:1.25;overflow-wrap:anywhere;justify-content:flex-start;font-size:1rem}
-.seq a.next{justify-content:flex-end;text-align:right}
-@media (max-width:420px){.seq{flex-direction:column}.seq>*{flex:none}.seq>span:empty{display:none}}
+/* the next chapter leads: filled, a row of its own; Previous and Contents share the row under it */
+.seq{flex-wrap:wrap}
+.seq a.next{flex:1 1 100%;justify-content:space-between;text-align:left;font-size:1.15rem;padding-block:.85rem}
+.seq a{min-height:44px;align-items:center}
+.seq a.prev{flex:1 1 9.5rem} /* at 320 px Contents goes under it, so its title never breaks inside a word */
+.seq a>span:not([aria-hidden]){min-width:0}
 .howto{margin-top:1.2rem;display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;font:500 .9rem var(--display);color:var(--muted)}
 .howto .sw{width:14px;height:14px;border-radius:4px}
 .toc-inline{margin-top:1.6rem;background:var(--sheet);border:1.5px solid var(--rule);border-radius:20px;padding:1rem 1.1rem}
@@ -772,7 +787,7 @@ pre.hp.bmk::after{right:5px}
 .opt>span{font:600 .85rem var(--display);color:var(--muted)}
 .chk{display:flex;gap:.55rem;align-items:center;font:600 .92rem var(--display);margin-top:1rem;cursor:pointer}
 .chk input{width:18px;height:18px;accent-color:var(--sea)}
-.prev{margin-top:1rem;max-height:220px;overflow:auto;background:var(--paper);border:1.5px solid var(--rule);border-radius:14px;padding:.8rem 1rem;font:.82rem/1.5 ui-monospace,"SF Mono",Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-word;color:var(--ink)}
+pre.prev{margin-top:1rem;max-height:220px;overflow:auto;background:var(--paper);border:1.5px solid var(--rule);border-radius:14px;padding:.8rem 1rem;font:.82rem/1.5 ui-monospace,"SF Mono",Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-word;color:var(--ink)}
 .expsum{font:500 .9rem var(--display);color:var(--muted);margin:.8rem 0 0}
 /* export: four scopes wrap on a narrow phone; the checklist of books scrolls inside the dialog */
 #expScope{flex-wrap:wrap;justify-content:flex-start;border-radius:20px;max-width:100%;box-sizing:border-box}
@@ -1048,6 +1063,8 @@ body:has(#noteBox:not(.hidden),#wordBox:not(.hidden),#entryBox:not(.hidden)) #to
    to the bottom (inside the safe area) when a long card scrolls, so they stay under the thumb. */
 #study{min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top,0px) + 1.2rem) clamp(1rem,4vw,3rem) 0;max-width:1240px;margin:0 auto}
 .sy-top{display:flex;align-items:center;gap:.7rem .9rem;flex-wrap:wrap}
+/* Study has no leather band behind its top line: the band's cream text would vanish on the page */
+:root:is([data-look="leather"],[data-look="lotus"]) .sy-top .home{color:var(--ink)}
 .sy-h{font:500 1.7rem/1 var(--display);margin:0}
 .sy-prog{font:500 .85rem var(--ui);color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
 .sy-mode{margin-left:auto}
@@ -1729,7 +1746,6 @@ body.picking #shelfBody .cg-t.picked{outline:3px solid var(--sea);outline-offset
 .toc-all .ico,.toc-all .chev{flex:none;color:var(--sea)}
 .toc-all:hover{border-color:var(--sea)}
 .seq a.ct-link{flex:none;justify-content:center;gap:.4rem;text-align:center;color:var(--sea)}
-@media (max-width:420px){.seq a.ct-link{width:100%}}
 .seriesline>span{min-width:0;flex:1;display:flex;align-items:center;gap:.3em;white-space:nowrap}
 .seriesline>span .tail{flex:none}
 .seriesline .sl-link{padding:.7rem 0}
@@ -2009,7 +2025,8 @@ body.picking #shelfBody .cg-t.picked{outline:3px solid var(--sea);outline-offset
 .an-fi .btns .btn{flex:1;justify-content:center;min-height:44px;padding:.4rem .8rem;font-size:.95rem}
 /* desktop */
 @media (min-width:900px){.an-ctrl{max-width:60rem}}
-#anime{min-height:100vh;padding:calc(env(safe-area-inset-top,0px) + 1.2rem) clamp(1rem,4vw,3rem) 4rem;max-width:1240px;margin:0 auto;overflow-x:clip}
+/* full width with the column held by its padding: overflow-x:clip on a 1240px box cut the Looks' top band short of the window's edges */
+#anime{--pad:clamp(1rem,4vw,3rem);min-height:100vh;padding:calc(env(safe-area-inset-top,0px) + 1.2rem) max(var(--pad),calc((100% - 1240px)/2 + var(--pad))) 4rem;overflow-x:clip}
 #anime .sh-hero{margin-top:1.8rem}
 #anime .nb-hero h1{font-size:clamp(2.4rem,7vw,4.2rem)}
 #anime .nb-hero .motto{font-size:1.15rem;margin-top:.5rem}

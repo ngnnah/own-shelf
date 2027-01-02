@@ -686,6 +686,10 @@ await t.run(async()=>{
   await touch(320,700);await lays('320');
   await page.setViewport({width:1280,height:800,deviceScaleFactor:1});
   await page.click('#anLay [data-lay="s"]');await until(()=>!!document.querySelector('.an-grid.s'));
+  // the Look's top band runs to both edges of the window (a clip on the column used to cut it short)
+  for(const w of [1280,1600]){await page.setViewport({width:w,height:800,deviceScaleFactor:1});
+    ok(`${w}: nothing clips the top band short of the window, no sideways scroll`,!(await wide())&&await page.$eval('#anime',e=>{const r=e.getBoundingClientRect();return r.left<=0&&r.right>=document.documentElement.clientWidth;}));}
+  await page.setViewport({width:1280,height:800,deviceScaleFactor:1});
   ok('1280: Grid S has no sideways scroll, 8 or 9 across',!(await wide())&&[8,9].includes(await page.$eval('.an-grid',g=>getComputedStyle(g).gridTemplateColumns.split(' ').length)));
   await page.click('#anLay [data-lay="l"]');await until(()=>!!document.querySelector('.an-grid.l'));
   ok('1280: Grid L has no sideways scroll, 4 across',!(await wide())&&(await page.$eval('.an-grid',g=>getComputedStyle(g).gridTemplateColumns.split(' ').length))===4);
