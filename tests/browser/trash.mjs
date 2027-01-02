@@ -99,7 +99,11 @@ await t.run(async()=>{
   must('note saved',(await text(card+' .nt'))==='Why this matters');
   await setNote(card,'');
   ok('clearing a note moves it to the Trash',(await toast())==='Moved to Trash · Undo'&&!(await page.$('#drList .nt')));
-  await t.closeDrawer();
+  must('the Undo message is still up',!!(await page.$('#toast.on.act')));
+  await page.$eval('#barTitle',e=>e.click());await page.waitForSelector('#detM:not(.hidden)');
+  ok('opening Book details closes the Undo message, which would cover its buttons',!(await page.$('#toast.on')));
+  await page.$eval('#detM [data-cancel]',e=>e.click());await hidden('#detM');
+  await t.closeDrawer(); // after: its Escape closes the message too
   label=await openTrash();r=await rows();
   ok('the Trash shows the note and the passage it was on',label==='Trash · 1 item'&&r[0].what==='Note'&&r[0].text.includes('Why this matters')&&r[0].text.includes(pText.slice(0,40)));
   await restore(0);await closeTrash();await openQuiet();

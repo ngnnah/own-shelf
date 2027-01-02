@@ -557,10 +557,11 @@ await t.run(async()=>{
   ok('and the poster is kept',await poll(async()=>((await byTitle('Real Lantern')).poster||'').startsWith('data:image/jpeg')));
   REAL.on=false;
   await page.goto(t.base+'?view=anime',{waitUntil:'networkidle0'});await page.waitForSelector('#anime:not(.hidden)');
-  await openCard('Real Lantern');await page.click('#anRemove');await until(()=>!document.querySelector('#anPage'));
+  await openCard('Real Lantern');await page.click('#anRemove');await until(()=>!document.querySelector('#anPage')&&document.querySelector('#toast.on.act'));
 
   /* ---------- remove a show: Trash and Undo ---------- */
   await openCard('Moss Cathedral');
+  ok('opening a show closes the last one’s Undo message, which would cover Remove',!(await page.$('#toast.on')));
   await page.click('#anRemove');
   await until(()=>!document.querySelector('#anPage'));
   ok('Remove: Moved to Trash · Undo, the card is gone, the record too',(await text('#toast')).includes('Moved to Trash')&&!(await byTitle('Moss Cathedral'))&&!(await sections()).some(s=>s.cards.includes('Moss Cathedral')));
