@@ -551,6 +551,8 @@ body.pgon #reader,body.pgon #rail,body.pgon #bar #hbar,body.pgon #bFind,body.pgo
 .pgcard .ljp .hp{flex:1;min-width:0;font-size:1.5rem;line-height:1.35;font-weight:600}
 .pgcard .lxe .ljp .hp{font-size:1.25rem;font-weight:500}
 .pgcard .ljp .hp:has(ruby){line-height:1.9}
+.pgcard .lx .hp:not(.les-jp,.les-exjp):has(ruby){line-height:2.1;margin-top:.2rem}
+.pgcard .lx .hp:not(.les-jp,.les-exjp) rt{font-size:max(.55em,9px)} /* the word-by-word line is small: its readings stay readable */
 .pgcard .lsay{flex:none;width:44px;height:44px;display:grid;place-items:center;padding:0;border:0;border-radius:50%;background:color-mix(in srgb,var(--sea) 14%,transparent);color:var(--sea)}
 .lsay svg{width:22px;height:22px}
 .pgcard .lx .les-ro{font:400 .9rem/1.4 var(--ui);color:var(--muted)}

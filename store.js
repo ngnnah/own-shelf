@@ -16,12 +16,12 @@
 // watchMeta calls cb(list) at least once with the current shelf, then again on remote changes.
 // Keys: "meta:<id>" (shelf entry), "doc:<id>" (book content), "state:<id>" (highlights,
 // position), "settings:app", "plate:<id>" (one bookplate's picture), "pic:<id>" (one picture added to a book), "trash:<id>", "word:<id>", "entry:<id>".
-import { mergeExtras, mergeLog, rubyBlock } from './vocab.js';
+import { mergeExtras, mergeLog, rubyBlock, rubyOf } from './vocab.js';
 
 /* ---------------- this device only (IndexedDB) ---------------- */
 // A score is a whole number 1 to 7 (1 to 5 stars, 6 and 7 all-time favourites); anything else is "not scored".
 export const validScore = n => Number.isInteger(n) && n >= 1 && n <= 7;
-const PLAIN = ['pos', 'pg', 'maxP', 'readMs', 'done', 'finished', 'shelf', 'score', 'opened'];   // a state's fields besides its marks
+const PLAIN = ['pos', 'pg', 'maxP', 'readMs', 'done', 'finished', 'shelf', 'score', 'opened', 'furi'];   // a state's fields besides its marks (furi: furigana added to a lesson, rubyOf in vocab.js)
 const MARKS = ['hl', 'bm', 'pc'];
 export const MARKS_VERSION = 2;
 export const STALE = 'a newer version is out, reload';   // the code of the error an out-of-date app gets (its message shows the code)
@@ -1039,6 +1039,32 @@ export async function importShelf(db, data, existing, metaFor, shelves = [], opt
     for (const x of moreBm) await db.markSet(id, 'bm', x);
     const meta = metaFor(doc, state); await db.put('meta:' + id, meta);
     res.metas.push(meta); res.merged++; res.highlights += extra.length; res.bookmarks += moreBm.length; res.pics += pc.length;
+  }
+  // furigana: readings for lesson chapters already on the shelf, [{ id, title, blocks: { block id: text with {漢字|かんじ} } }], from a file
+  // made for it. They go into the book's state (furi), never into its text, so highlights and the place stay. The chapter is the
+  // one with that id (its build number aside), title, or (renamed since) first word and chapter number, and with at least one line of the file in it; a line must match a block's text exactly (the named block's, else any
+  // other's), or it is left out and counted. → res.furi (chapters), furiLines (lines with new readings), furiLeft (lines that
+  // matched nothing), furiNot (titles not on the shelf or not readable now)
+  Object.assign(res, { furi: 0, furiLines: 0, furiLeft: 0, furiNot: [] });
+  const shelf = [...existing, ...res.metas.filter(m => !existing.some(x => x.id === m.id))];
+  for (const f of Array.isArray(data.furigana) ? data.furigana : []) {
+    if (!f || !f.blocks || typeof f.blocks !== 'object') continue;
+    const key = t => { const n = /\b(\d{1,4}(?:\.\d{1,2})?)[.):]\s+\S/.exec(t || ''); return n ? /^\S*/.exec(t)[0].toLowerCase() + ' ' + +n[1] : null; }, k = key(f.title), stem = i => String(i).replace(/(c\d+)-\d+$/, '$1');   // a rebuilt chapter's id ends in another number
+    const may = [x => x.id === f.id, x => stem(x.id) === stem(f.id), x => x.title === f.title, x => k && !x.words && key(x.title) === k].flatMap(is => shelf.filter(is));
+    const lines = new Set(Object.values(f.blocks).map(t => typeof t === 'string' ? rubyBlock({ t: 'p', text: t }).text : null));
+    let m = null, doc = null;
+    for (const x of new Set(may)) { doc = await db.get('doc:' + x.id, { keep: false }); if (doc && doc.blocks.some(b => b.text && lines.has(b.text))) { m = x; break; } doc = null; }   // one chapter in memory at a time
+    if (!doc) { res.furiNot.push(f.title || 'Untitled'); continue; }
+    const st = (await db.get('state:' + m.id)) || {}, had = st.furi || {}, add = {}, byId = new Map(doc.blocks.map(b => [b.id, b]));
+    for (const [bid, text] of Object.entries(f.blocks)) {
+      const r = typeof text === 'string' ? rubyBlock({ t: 'p', text }) : null;
+      if (!r || !r.ruby) { res.furiLeft++; continue; }
+      const own = byId.get(bid), to = own && own.text === r.text ? [own] : doc.blocks.filter(b => b.text === r.text && !Object.hasOwn(f.blocks, b.id));
+      if (!to.length) res.furiLeft++;
+      for (const b of to) if (b.t !== 'code' && rubyOf(b, { [b.id]: text }).length && had[b.id] !== text) add[b.id] = text;
+    }
+    const n = Object.keys(add).length;
+    if (n) { await db.putFields(m.id, { furi: { ...had, ...add } }); res.furi++; res.furiLines += n; }
   }
   res.at = null; await say({ phase: 'notes', i: res.total, n: res.total });
   // words: add missing ones; for words already saved, add examples they don't have (same book, block and place), a

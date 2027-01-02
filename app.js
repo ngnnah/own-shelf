@@ -4,7 +4,7 @@ import {firebaseConfig,WORKER_URL} from './config.js';
 import * as AN from './anime.js';
 import {staleCopies,makeDownloads,cloudEstimate,deviceParts,CLOUD_FREE,queueMerge,queueDone,queueLine,queueLeft,QUEUE_TRIES,clearDownloads,expiredIds,sweepDue,agoLabel,totalBytes,dlDaysOf,DL_CHOICES,aheadWanted,lastChapterLine,shelfSummary,toFetch,estimateBytes,needsAsk,progressLine,firstChapters,groupDownloads,sizeText,rangeBetween,pickLine,inOrder} from './downloads.js';
 import {reloadNow,FRESH_MS} from './update.js';
-import {wordId,normTerm,termKey,sentenceAround,isJapanese,isDue,schedule,nextLabel,dayStart,progress,dueByDay,LOG_DAYS,logReview,newOn,pruneLog,reviewsByDay,streak,cloze,datamuseUrl,parseDatamuse,wiktionaryUrl,parseWiktionary,baseForms,isFact,factId,factCloze,wordsIn,snapWords,
+import {rubyOf,wordId,normTerm,termKey,sentenceAround,isJapanese,isDue,schedule,nextLabel,dayStart,progress,dueByDay,LOG_DAYS,logReview,newOn,pruneLog,reviewsByDay,streak,cloze,datamuseUrl,parseDatamuse,wiktionaryUrl,parseWiktionary,baseForms,isFact,factId,factCloze,wordsIn,snapWords,
   datamuseRelUrl,parseDatamuseWords,wikitextUrl,parseWikitext,cleanText,parseList,parseExamples,mergeExtras} from './vocab.js';
 /* ================= utils ================= */
 const $=s=>document.querySelector(s);
@@ -1724,6 +1724,7 @@ async function openBookNow(id,opts,tok){
       }};
     if(opts&&opts.pid) peekStart({pid:opts.pid,src:pk&&pk.src,more:pgMode()});
   }
+  FURI=null;if(see) DB.states([id],{cached:true}).then(m=>{const s=m.get(id);if(tok===openTok&&s&&s.furi) FURI=s.furi;}).catch(()=>{}); // for a lesson read while the rest loads
   let d,thrown=false;
   try{d=await DB.get('doc:'+id,see&&{see});}catch(e){console.warn('Opening a book',e);thrown=true;} // a read that throws must not leave "Loading…" on screen
   if(tok!==openTok) return;
@@ -1750,7 +1751,7 @@ async function openBookNow(id,opts,tok){
   stWatch=w;
   // no place stored (a book just added here, see addDoc) is the start, already sent: landing there sends nothing, and a place
   // from another device, once its snapshot comes, is taken (adoptFields)
-  PICS.clear();DOC=withPics(withGone(d,st.hl,st.bm),st.pc);ST=st;ST.done=ST.done||[];if(!ST.pc) ST.pc=[];if(ST.pos===undefined) ST.pos=0;HL=ST.hl||[];if(!ST.bm) ST.bm=[];MARKED=marksSnap({hl:HL,bm:ST.bm,pc:ST.pc});SENT=fieldsOf(ST);serverSeen=w.state!==undefined||!w.fromCache;ST.opened=Date.now();landSeen=false;lastTick=Date.now();
+  FURI=st.furi||null;PICS.clear();DOC=withPics(withGone(d,st.hl,st.bm),st.pc);ST=st;ST.done=ST.done||[];if(!ST.pc) ST.pc=[];if(ST.pos===undefined) ST.pos=0;HL=ST.hl||[];if(!ST.bm) ST.bm=[];MARKED=marksSnap({hl:HL,bm:ST.bm,pc:ST.pc});SENT=fieldsOf(ST);serverSeen=w.state!==undefined||!w.fromCache;ST.opened=Date.now();landSeen=false;lastTick=Date.now();
   pgStart(d,opts);show('reader');buildReader();holdPos=PAGES&&!PGON;document.body.classList.remove('pgbars');busy(false);if(PGON) peekDone($(`#pager .pgs[data-i="${PGI}"]>img`));nbWhole(d);
   if(DB.kind==='cloud'&&PAGES&&DB.docFrom){prefs.lastCh={ms:Math.round(performance.now()-t0),from:DB.docFrom(id)==='device'?'device':'server',mb:Math.round(d.blocks.reduce((a,b)=>a+(b.src||b.text||'').length,0)/104857.6)/10};savePrefs();} // Settings, Downloads: how the last chapter opened
   pgAhead();
@@ -1768,6 +1769,7 @@ async function openBookNow(id,opts,tok){
     if(PAGES) Promise.race([Promise.all([...document.querySelectorAll('#col figure.fig img')].map(im=>im.decode().catch(()=>{}))),new Promise(r=>setTimeout(r,8000))]).then(go);else go();});
   saveState();
 }
+let FURI=null; // the open book's added furigana (ST.furi), set before its text is drawn, also while it loads
 function inlineHTML(b,plain){
   const t=b.text||'',L=t.length,cl=x=>Math.max(0,Math.min(L,x));
   const cuts=new Set([0,L]);const marks=b.marks||[];
@@ -1775,7 +1777,7 @@ function inlineHTML(b,plain){
   const fns=plain?[]:(b.fns||[]);fns.forEach(f=>cuts.add(cl(f.at)));
   const hs=[];if(!plain)HL.forEach(h=>h.segs.forEach(s=>{if(s.pid===b.id){hs.push({s:s.s,e:s.e,h});cuts.add(cl(s.s));cuts.add(cl(s.e));}}));
   const wds=plain?[]:wordSpans(b);wds.forEach(w=>{cuts.add(cl(w.s));cuts.add(cl(w.e));}); // saved words (see vocabulary)
-  const ruby=b.ruby||[];ruby.forEach(r=>{cuts.add(cl(r.s));cuts.add(cl(r.e));});
+  const ruby=rubyOf(b,FURI);ruby.forEach(r=>{cuts.add(cl(r.s));cuts.add(cl(r.e));});
   const c=[...cuts].sort((a,z)=>a-z);let out='';
   const fnAt=p=>fns.filter(f=>cl(f.at)===p).map(f=>`<button class="fn" data-n="${f.n}" aria-expanded="false" aria-label="Note ${f.n}">${f.n}</button>`).join('');
   for(let i=0;i<c.length-1;i++){
@@ -5014,6 +5016,13 @@ $('#restoreFile').onchange=async e=>{
     if(!RS.busy){$('#rsTxt').textContent=keep;if($('#setM').classList.contains('hidden')) toastOff();}
   }
 };
+// what a readings file did (importShelf, furigana); '' for a file without one
+function furiLine(r){
+  const l=[r.furi?`Furigana added to ${plural(r.furi,'chapter')}`:r.furiNot.length||r.furiLeft?'':'That furigana is already here'];
+  if(r.furiLeft) l.push(`${plural(r.furiLeft,'line')} didn’t match`);
+  if(r.furiNot.length) l.push(`not found: ${r.furiNot.map(t=>clip(t)).join(', ')}`);
+  const s=l.filter(Boolean).join(' · ');return s[0].toUpperCase()+s.slice(1);
+}
 // → true when the file was restored, false when it stopped (the line says why, and what had come in before)
 async function restoreOne(f,run){
   const name=f.name||'backup',pre=run.files>1?`${name}: `:'';
@@ -5036,6 +5045,7 @@ async function restoreOne(f,run){
     const nPl=apply(),newShelves=r.shelves?r.shelves.filter(s=>!had.has(s.id)).length:0,here=r.total-r.added;
     run.added+=r.added;run.here+=here;
     $('#rsTxt').textContent=`${pre}${plural(r.added,'book')} added, ${here} already here`;$('#rsBar').classList.add('hidden');
+    const furi=data.furigana?furiLine(r):'';if(furi) $('#rsTxt').textContent=pre+furi;
     if(!RS.q.length) closeModal('#setM');
     renderShelf();if(r.added) setTimeout(dlAuto,5000); // a novel just restored here gets its first chapters on this device
     if(!RS.q.length&&run.files===1){
@@ -5050,7 +5060,8 @@ async function restoreOne(f,run){
       if(r.moments) parts.push(n(r.moments,'moment'));
       if(newShelves) parts.push(n(newShelves,'shelf','shelves')); // one deleted since the backup is back on the list
       if(nPl) parts.push(n(nPl,'bookplate'));
-      toast(parts.length?`Restored ${parts.length>1?parts.slice(0,-1).join(', ')+' and '+parts.at(-1):parts[0]}`:'Everything in that backup is already here');
+      if(furi){toast(furi);if(r.furiLeft||r.furiNot.length) toastWait(9000);}
+      else toast(parts.length?`Restored ${parts.length>1?parts.slice(0,-1).join(', ')+' and '+parts.at(-1):parts[0]}`:'Everything in that backup is already here');
     }
     if(r.entries&&prefs.nbTab==='cp'&&!$('#notebook').classList.contains('hidden')) openCommonplace();
     return true;

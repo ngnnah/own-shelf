@@ -20,7 +20,7 @@ const lesson=[{t:'h',level:3,text:'Bubble 1'},{t:'p',text:'{今日|きょう}は
 const books=[
   book('les','Robot Lessons · 1. Weather',[pics[0],pics[1],...lesson,pics[2],pics[3],{t:'p',text:'Second lesson: {猫|ねこ} means cat. A brace like {a|b} stays.'}],{layout:'pages'}),
   book('cards','Robot Cards',[pics[0],{t:'h',level:3,text:'On this page'},{t:'p',les:'jp',text:'えらいぞ'},{t:'p',les:'ro',text:'erai zo'},{t:'p',les:'mean',text:'Good for you!'},
-    {t:'h',level:3,text:'Grammar'},{t:'p',les:'jp',text:'verb + に'},{t:'p',les:'mean',text:'A made-up point.'},{t:'p',les:'exjp',text:'{水|みず}を{飲|の}む'},{t:'p',les:'ro',text:'mizu o nomu'},{t:'p',les:'words',text:'水 water'},{t:'p',les:'mean',text:'to drink water'},
+    {t:'h',level:3,text:'Grammar'},{t:'p',les:'jp',text:'verb + に'},{t:'p',les:'mean',text:'A made-up point.'},{t:'p',les:'exjp',text:'{水|みず}を{飲|の}む'},{t:'p',les:'ro',text:'mizu o nomu'},{t:'p',les:'words',text:'水 water · を object · 飲む drink · 毎日 every day · 友達 friend'},{t:'p',les:'mean',text:'to drink water'},
     {t:'h',level:3,text:'N5: made up'},{t:'p',les:'rule',text:'A rule.'},{t:'p',les:'q',text:'A question?'},{t:'p',les:'a',text:'An answer.'},pics[1],{t:'p',les:'jp',text:'ねこ'},{t:'p',les:'mean',text:'cat'},pics[2]],{layout:'pages'}),
   book('pic','Plain Pictures',[pics[4],pics[0]]),
   book('txt','A Text Book',[{t:'p',text:'{東京|とうきょう} is a big city. '+'Plain words fill the paragraph. '.repeat(8)},pics[0]],{words:50})];
@@ -128,6 +128,18 @@ await t.run(async()=>{
   ok('a meaning shown is covered again when the page is left',!(await vis(C1+' .les-mean')));
   await press(C1+' [data-les="quiz"]');await press(C1+' [data-les="romaji"]');ok('both switch back',await vis(C1+' .les-mean')&&await vis(C1+' .les-ro'));
   await t.shot('parts-390');
+  // ---- a readings file: furigana on every kind of line of a chapter already here, its text and a highlight untouched
+  const before=await rec('doc:cards');
+  await toShelf();
+  const furi={b10:'{水|みず} water · を object · {飲|の}む drink · {毎日|まいにち} every day · {友達|ともだち} friend',b11:'to drink {水|みず}'};
+  writeFileSync(join(t.tmp,'furi.json'),JSON.stringify({app:'upwind',version:1,books:[],furigana:[{id:'cards',title:'Robot Cards',blocks:furi}]}));
+  await page.click('#setBtn');await page.waitForSelector('#setM:not(.hidden)');
+  await (await page.$('#restoreFile')).uploadFile(join(t.tmp,'furi.json'));
+  ok('the file says what it added, and what did not match',await until(()=>/Furigana added to 1 chapter · 1 line didn.t match/.test(document.querySelector('#toast').textContent)));
+  await openBook('Robot Cards');await until(s=>!!document.querySelector(s),C1+' .les-words rt');
+  ok('the word-by-word line has its reading above, 9 px or more, and no line is hidden under another',await page.$eval(C1+' .les-words',e=>{const rt=e.querySelector('rt'),a=rt.getBoundingClientRect(),up=e.previousElementSibling.getBoundingClientRect();return rt.textContent==='みず'&&parseFloat(getComputedStyle(rt).fontSize)>=9&&a.top>=up.bottom-1;}));
+  ok('the stored book is as it was',JSON.stringify(await rec('doc:cards'))===JSON.stringify(before)&&(await rec('state:cards')).furi.b10===furi.b10);
+  await t.shot('readings-390');
   await toShelf();
 
   // ---- the other two kinds of book are unchanged

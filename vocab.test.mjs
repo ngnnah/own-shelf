@@ -1,4 +1,4 @@
-import {normTerm,termKey,wordId,sentenceAround,cloze,newSrs,isDue,schedule,nextLabel,dayStart,progress,dueByDay,dayKey,logReview,newOn,pruneLog,reviewsByDay,streak,mergeLog,parseDatamuse,parseWiktionary,baseForms,isFact,factId,factBlank,factCloze,wordsIn,snapWords,rubyBlock,
+import {rubyOf,normTerm,termKey,wordId,sentenceAround,cloze,newSrs,isDue,schedule,nextLabel,dayStart,progress,dueByDay,dayKey,logReview,newOn,pruneLog,reviewsByDay,streak,mergeLog,parseDatamuse,parseWiktionary,baseForms,isFact,factId,factBlank,factCloze,wordsIn,snapWords,rubyBlock,
   datamuseRelUrl,parseDatamuseWords,wikitextUrl,parseWikitext,stripWiki,findWord,cleanText,parseList,exampleLine,parseExamples,mergeExtras} from './vocab.js';
 import {ok,done} from './test-util.mjs';
 
@@ -158,6 +158,8 @@ ok('mergeExtras: nothing to add is null, pictures included',mergeExtras(mine,{sy
 const furi=rubyBlock({id:'b',t:'p',text:'{今日|きょう}は{天気|てんき}。 {a|b} {漢|kan}'});
 ok('rubyBlock: the base text, readings as offsets; braces without a kanji base and a kana reading stay',furi.text==='今日は天気。 {a|b} {漢|kan}'&&JSON.stringify(furi.ruby)===JSON.stringify([{s:0,e:2,r:'きょう'},{s:3,e:5,r:'てんき'}]));
 ok('rubyBlock: code and plain blocks are left alone; a second pass changes nothing',rubyBlock({t:'code',text:'{空|そら}'}).text==='{空|そら}'&&rubyBlock(furi)===furi);
+{const b={id:'b1',t:'p',text:'猫と水 cat'},own={...b,ruby:[{s:0,e:1,r:'ねこ'}]};
+ok('rubyOf: added readings count only where their base text is the block\'s; else the block\'s own',rubyOf(b,{b1:'{猫|ねこ}と{水|みず} cat'}).length===2&&rubyOf(own,{b1:'{猫|ねこ}と{水|みず}'}).length===1&&rubyOf(own,null).length===1&&rubyOf(b,{b2:'{猫|ねこ}'}).length===0&&rubyOf(b).length===0);}
 const jp='今日はいい天気ですね。元気ですか。',js=sentenceAround(jp,11,13);
 ok('sentenceAround: a Japanese sentence ends at 。 with no space',js.text==='元気ですか。'&&js.text.slice(js.s,js.e)==='元気');
 
