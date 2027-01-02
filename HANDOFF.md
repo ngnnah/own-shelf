@@ -102,7 +102,7 @@ Known gaps, none urgent: Commonplace steps 2 and 3 of its [spec](docs/superpower
 - Fields under 16 px make iOS zoom in. Fix sideways overflow where it starts; `overflow.mjs` checks 375 and 320 px.
 
 **Shelf code**
-- Anything that acts on a whole shelf must work from `META`, or call `lzRest` first, never from the covers in the page.
+- Anything that acts on a whole shelf must work from `META`, or add the books `lzRest` returns, never from the drawn covers alone.
 - A new kind of drop target must join the selector in `placeGhost`.
 - A new way to delete a word must call `deleteWord`.
 
