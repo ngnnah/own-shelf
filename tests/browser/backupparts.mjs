@@ -7,7 +7,7 @@ import {readFileSync,readdirSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {start,sleep,enterLocalMode,waitForFile} from './lib.mjs';
 
-const t=await start('backupparts',8790);
+const t=await start('backupparts',8794);
 const {ok,must,vis,text,until}=t,page=t.page;
 const openSet=async()=>{await page.click('#setBtn');await page.waitForSelector('#setM:not(.hidden)');};
 const sideways=()=>page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1);
