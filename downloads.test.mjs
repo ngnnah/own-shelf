@@ -1,6 +1,22 @@
 // downloads.js: the cleanup rule, the setting, the labels. (The IndexedDB side is tested in tests/browser/downloads.mjs.)
-import {queueMerge,queueDone,queueLine,queueLeft,expiredIds,sweepDue,agoLabel,totalBytes,recordBytes,dlDaysOf,DAY,SWEEP_EVERY,DL_CHOICES,aheadWanted,lastChapterLine,shelfSummary,toFetch,estimateBytes,needsAsk,progressLine,firstChapters,groupDownloads,sizeText,CHUNK_MAX,BIG_DOWNLOAD,rangeBetween,inOrder,pickLine} from './downloads.js';
+import {cloudEstimate,queueMerge,queueDone,queueLine,queueLeft,expiredIds,sweepDue,agoLabel,totalBytes,recordBytes,dlDaysOf,DAY,SWEEP_EVERY,DL_CHOICES,aheadWanted,lastChapterLine,shelfSummary,toFetch,estimateBytes,needsAsk,progressLine,firstChapters,groupDownloads,sizeText,CHUNK_MAX,BIG_DOWNLOAD,rangeBetween,inOrder,pickLine} from './downloads.js';
 import {ok,done} from './test-util.mjs';
+import {chunkBlocks} from './store.js';
+
+// Account space: an estimate from the number of pieces (chunkBlocks) the books are stored in, against what they really take
+{
+  let seed=7;const R=()=>(seed=seed*16807%2147483647)/2147483647,bytes=c=>c.reduce((a,x)=>a+JSON.stringify(x).length,0);
+  for(const kb of [90,250,600]){
+    const made=Array.from({length:60},()=>{const c=chunkBlocks(Array.from({length:15+Math.floor(R()*10)},(_,i)=>({id:'b'+i,sec:0,t:'img',src:'x'.repeat(Math.round(kb*1024*(.5+R())))})));return {words:0,bytes:bytes(c),chunks:c.length};});
+    const real=made.reduce((a,b)=>a+b.bytes,0),e=cloudEstimate({chunks:made.reduce((a,b)=>a+b.chunks,0)},made.map(b=>({words:0})),made.slice(0,10));
+    ok(`the estimate of 60 chapters of ${kb} KB pictures is within 10%`,Math.abs(e.books/real-1)<.1);
+  }
+  const text=cloudEstimate({chunks:3},[{words:1000},{words:1000},{words:1000}]);
+  ok('text books count by their words, not as full pieces',text.books===24000&&text.total===24000);
+  const mix=cloudEstimate({chunks:11,moments:2},[{words:1000},{words:0}],[{words:0,bytes:5e6,chunks:10}],500);
+  ok('pages, text, moments and bookplates add up',mix.books===8000+10*5e5&&mix.moments===540e3&&mix.total===mix.books+mix.moments+500);
+  ok('an empty account takes nothing',cloudEstimate({chunks:0},[]).total===0);
+}
 
 const now=new Date(2026,11,10,15,0).getTime();
 const ago=d=>now-d*DAY;

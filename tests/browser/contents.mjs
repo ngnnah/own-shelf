@@ -162,9 +162,12 @@ await t.run(async()=>{
   ok('the reader\'s own back button keeps it too',Math.abs((await page.evaluate(()=>scrollY))-y0)<4);
   // reopen: a tap on Continue opens the book at its saved place
   await page.evaluate(()=>scrollTo(0,0));
+  // the shelf is drawn again as the book's state is saved: tap only once Continue is the book just read (failed twice on GitHub, 2027-01-02)
+  await until(id=>document.querySelector('#shelfBody .ct-go')?.dataset.open===id,tapId);
   const named=(await goText()).replace(/^Continue /,'').replace(/ · \d+%$/,'');
   await page.click('#shelfBody .ct-go');await t.reader();
-  ok('Continue opens the book it names (the one just read, as it is unfinished)',(await h1()).includes(named)&&(await search())==='?book='+tapId);
+  const got=[named,await h1(),await search(),tapId];
+  ok(`Continue opens the book it names (the one just read, as it is unfinished) (${got.join(' | ')})`,got[1].includes(named)&&got[2]==='?book='+tapId);
   await page.click('#bHome');await onShelf();
 
   /* ---------- the ways in ---------- */

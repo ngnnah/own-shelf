@@ -128,6 +128,24 @@ export function groupDownloads(info, shelfOf, nameOf) {
   return out;
 }
 
+/* ---- Settings → Account space: an estimate, no book is read ---- */
+export const CLOUD_FREE = 1073741824;   // what Firebase's free plan stores
+// What one record takes, where only their number is known (bytes): a moment or an added picture (a JPEG of at most 1280 px, as a
+// data URL) with its small copy, a show with its poster, a word, a Commonplace entry; PIECE: a full-size piece of a manga chapter.
+const EACH = { moments: 270e3, pics: 250e3, anime: 60e3, words: 1500, entries: 1500 }, PIECE = 580 * 1024, WORD = 8;
+// counts: store.js counts(). books: [{ words }], all of them, the Trash's too. samples: [{ words, bytes, chunks }], books whose
+// size this device knows (chunks only needed for those without words). plates: the bookplates' bytes. → { books, moments, other, total }
+export function cloudEstimate(counts, books, samples = [], plates = 0) {
+  const sum = (l, f) => l.reduce((a, x) => a + f(x), 0), ratio = (l, a, b, or) => { const d = sum(l, b); return d ? sum(l, a) / d : or; };
+  const perWord = ratio(samples.filter(s => s.words > 0), s => s.bytes, s => s.words, WORD);
+  const piece = Math.min(CHUNK_MAX, ratio(samples.filter(s => !s.words && s.chunks), s => s.bytes, s => s.chunks, PIECE));
+  const text = books.filter(b => b.words > 0).map(b => b.words * perWord);
+  const textPieces = sum(text, t => Math.max(1, Math.ceil(t / CHUNK_MAX)));   // the other pieces hold pictures
+  const size = { books: sum(text, t => t) + Math.max(0, counts.chunks - textPieces) * piece, moments: (counts.moments || 0) * EACH.moments,
+    other: plates + sum(['pics', 'anime', 'words', 'entries'], k => (counts[k] || 0) * EACH[k]) };
+  return { ...size, total: size.books + size.moments + size.other };
+}
+
 const NAME = 'own-shelf-downloads';
 let shared = null;
 const open = () => shared || (shared = new Promise(res => {

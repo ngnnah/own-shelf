@@ -2,7 +2,7 @@
 import {CHUNK_BYTES,blockNo,MARKS_VERSION,makeLocal,makeCloud,clearDeviceCopy,backupParts,readBackup,importShelf,BOOKPLATE_MAX,PLATE_BYTES,validPlates,plateRefs,movePlates} from './store.js';
 import {firebaseConfig,WORKER_URL} from './config.js';
 import * as AN from './anime.js';
-import {staleCopies,makeDownloads,queueMerge,queueDone,queueLine,queueLeft,QUEUE_TRIES,clearDownloads,expiredIds,sweepDue,agoLabel,totalBytes,dlDaysOf,DL_CHOICES,aheadWanted,lastChapterLine,shelfSummary,toFetch,estimateBytes,needsAsk,progressLine,firstChapters,groupDownloads,sizeText,rangeBetween,pickLine,inOrder} from './downloads.js';
+import {staleCopies,makeDownloads,cloudEstimate,CLOUD_FREE,queueMerge,queueDone,queueLine,queueLeft,QUEUE_TRIES,clearDownloads,expiredIds,sweepDue,agoLabel,totalBytes,dlDaysOf,DL_CHOICES,aheadWanted,lastChapterLine,shelfSummary,toFetch,estimateBytes,needsAsk,progressLine,firstChapters,groupDownloads,sizeText,rangeBetween,pickLine,inOrder} from './downloads.js';
 import {reloadNow,FRESH_MS} from './update.js';
 import {wordId,normTerm,termKey,sentenceAround,isJapanese,isDue,schedule,nextLabel,dayStart,progress,dueByDay,LOG_DAYS,logReview,newOn,pruneLog,reviewsByDay,streak,cloze,datamuseUrl,parseDatamuse,wiktionaryUrl,parseWiktionary,baseForms,isFact,factId,factCloze,wordsIn,snapWords,
   datamuseRelUrl,parseDatamuseWords,wikitextUrl,parseWikitext,cleanText,parseList,parseExamples,mergeExtras} from './vocab.js';
@@ -84,6 +84,7 @@ const LOOK_BLURB={classic:'Library green',leather:'Navy leather, gilt',ukiyoe:'W
 // Settings → Look cards: one radio per Look; the grid's .n is night, so each card draws its Look in the mode on screen
 function markLookCards(look){
   const g=document.getElementById('sLook');if(!g) return;
+  $('#lookV').textContent=LOOKS[look].name;
   const dt=document.documentElement.dataset.theme;
   g.classList.toggle('n',dt==='dark'||(dt!=='light'&&matchMedia('(prefers-color-scheme: dark)').matches));
   g.querySelectorAll('.lk').forEach(b=>{const on=b.dataset.look===look;b.setAttribute('aria-checked',on);b.tabIndex=on?0:-1;});
@@ -880,6 +881,7 @@ $('#slGo').onclick=async()=>{
   }
   SL.run=null;await db.flush();
   const msg=`${why?why+' ':''}${n} of ${go.length} ${go.length===1?'chapter':'chapters'} done.${why&&n<go.length?' The rest are as they were. Do the same again to go on.':''}${big.length?` Left whole, as nearly every page is marked: ${someTitles(big)}.`:''}`;
+  ls.set('cloudSize',null); // the estimate in Settings is out of date
   slShow(msg);$('#slCancel').textContent='Close';$('#slWhat').textContent='';if($('#slimM').classList.contains('hidden')){toast(msg);toastWait(8000);}
   if(onShelf()) renderShelf();
 };
@@ -943,7 +945,10 @@ async function dlRun(ids,job,show,resume){
 function dlqShow(){
   const q=dlqGet(),on=!!(q&&dlOn()&&q.uid===DB.uid);
   $('#dlQ').classList.toggle('hidden',!on);if(on) $('#dlQTxt').textContent=queueLine(q,!!(dlJob&&!dlJob.done));
+  dlValue(on?`${queueDone(q)} of ${q.total} downloaded`:null);
 }
+// the row's state in Settings: the queue while there is one, else the total (dlRender)
+let dlSum='';const dlValue=(queue,sum)=>{if(sum!=null) dlSum=sum;$('#dlV').textContent=queue||dlSum;};
 $('#dlQStop').onclick=()=>{if(dlJob&&!dlJob.done) dlJob.stop=true;DLQ_OFF();dlqShow();};
 // A queue left over (the app was closed, the phone locked, the connection went) carries on by itself, a few seconds after the app
 // is open on screen and online: at start, on coming back to the screen and when the connection returns.
@@ -4750,17 +4755,60 @@ function setErr(m){const e=$('#setErr');e.textContent=m;e.classList.toggle('hidd
 function openSettings(){
   const cloud=!!(DB&&DB.kind==='cloud'),u=cloud&&fb&&fb.auth.currentUser;
   $('#acct').textContent=cloud?`Signed in as ${(u&&u.email)||'your Google account'}`:'On this device only';
+  $('#acctV').textContent=cloud?(u&&u.email)||'Signed in':'On this device only';
+  document.querySelectorAll('#setM details').forEach(d=>{d.open=false;});$('.set-body').scrollTop=0;dlWhole=false;
   $('#acctLocal').classList.toggle('hidden',cloud);
   $('#signOut').classList.toggle('hidden',!cloud);$('#signIn').classList.toggle('hidden',cloud||!fb);
   $('#sWorker').value=SETTINGS.workerUrl||'';$('#sWorker').placeholder=WORKER_URL||'https://own-shelf-fetch.example.workers.dev';$('#sWorker').disabled=!cloud;
+  $('#workerV').textContent=!cloud?'Needs sign-in':SETTINGS.workerUrl?'Your own':WORKER_URL?'Built in':'Not set';
+  $('#meanV').innerHTML=BY_MEANING.map(c=>`<i style="background:var(--${c}S)"></i>`).join('');
   $('#sMeanings').innerHTML=BY_MEANING.map(c=>`<label class="cm"><i style="background:var(--${c}S)" title="${COLORNAME(c)}"></i><input class="f" data-c="${c}" value="${esc(meaning(c))}" placeholder="${esc(MEANINGS[c])}" maxlength="40" autocomplete="off" aria-label="What ${COLORNAME(c)} highlights mean"></label>`).join('');
   renderBookplates();bkLast();
+  $('#sCloud').classList.toggle('hidden',!cloud);if(cloud) cloudSize();
   $('#sDevice').classList.toggle('hidden',!cloud); // in local mode this device's IndexedDB is the library: never offered
   if(cloud){deviceInfo();dlRender();}
   $('#trashN').textContent='Trash';DB.all('trash:').then(l=>{$('#trashN').textContent=trashLabel(l.length);},()=>{});
+  // no answer at the start (too slow, or a forced reload, which no worker serves): ask the installed worker now
+  if(!APPV&&navigator.serviceWorker) navigator.serviceWorker.getRegistration().then(r=>swVersion(r&&r.active)).then(v=>{if(v&&!APPV){APPV=v;showVersion();}},()=>{});
   $('#setErr').classList.add('hidden');openModal('#setM');
 }
 $('#setBtn').onclick=openSettings;
+// One section is open at a time (the details share a name). Where a longer one above it closed, the one just opened could be left
+// above the top of the dialog: bring its row back.
+document.querySelectorAll('#setM .st').forEach(d=>d.addEventListener('toggle',()=>{
+  if(!d.open) return;
+  document.querySelectorAll('#setM .st[open]').forEach(o=>{if(o!==d) o.open=false;}); // where a shared name does nothing (Safari before 17.2)
+  const g=$('.set-body'),top=d.getBoundingClientRect().top-g.getBoundingClientRect().top;
+  if(top<0||top>g.clientHeight*.55) g.scrollTop+=top-12;
+}));
+// Account space: cloudEstimate (downloads.js) from counts the server makes and the sizes of books on this device. Kept a
+// day on this device (localStorage cloudSize); a restore clears it. Costs some 16 reads: six counts and ten headers.
+let czT=0;
+function czShow(c,note){
+  const e=c&&c.size,over=!!e&&e.total>CLOUD_FREE,size=e&&`About ${mb(e.total)}`,t=e&&size+(over?', over 1 GB':' of 1 GB');
+  $('#czV').textContent=t?t.replace('About ',''):note||'';$('#sCloud').classList.toggle('over',over);
+  $('#czBar').classList.toggle('hidden',!e);if(e) $('#czBar').firstChild.style.width=Math.min(100,e.total/CLOUD_FREE*100)+'%';
+  $('#czTxt').textContent=[t&&`${size}${over?', over the free 1 GB':' of 1 GB used'}: books ${mb(e.books)}${e.moments?`, anime moments ${mb(e.moments)}`:''}${e.other?`, the rest ${mb(e.other)}`:''}. Checked ${ago(Date.now()-c.at)}.`,note].filter(Boolean).join(' ');
+}
+async function cloudSize(force){
+  const db=DB,had=ls.get('cloudSize',null),old=had&&had.uid===db.uid?had:null,my=++czT,live=()=>my===czT&&db===DB;
+  czShow(old,old?'':'Checking…');
+  if(old&&!force&&Date.now()-old.at<DAY) return;
+  if(navigator.onLine===false){czShow(old,'Connect to check.');return;}
+  $('#czGo').disabled=true;if(old) czShow(old,'Checking…');
+  try{
+    const [counts,trash,here]=await Promise.all([db.counts(),db.all('trash:').catch(()=>[]),DL.list()]);
+    const byId=new Map(META.map(m=>[m.id,m])),books=[...META,...trash.filter(e=>e.kind==='book'&&e.meta&&!byId.has(e.bookId)).map(e=>e.meta)];
+    const known=here.filter(r=>byId.has(r.id)&&r.bytes>0).map(r=>({id:r.id,bytes:r.bytes,words:byId.get(r.id).words||0}));
+    const pages=known.filter(r=>!r.words&&!byId.get(r.id).slim).slice(0,10); // kept pages fill less of a piece
+    await Promise.all(pages.map(async r=>{const h=await db.header(r.id);r.chunks=(h&&h.nChunks)||0;}));
+    if(!live()) return;
+    const c={uid:db.uid,at:Date.now(),size:cloudEstimate(counts,books,[...known.filter(r=>r.words),...pages],plates().reduce((a,p)=>a+p.src.length,0))};
+    ls.set('cloudSize',c);czShow(c);
+  }catch(err){console.warn('Space in the account',err);if(live()) czShow(old,'Couldn’t check. Try again.');}
+  finally{if(my===czT) $('#czGo').disabled=false;}
+}
+$('#czGo').onclick=()=>cloudSize(true);
 // This device's downloaded copy (signed in only). The estimate is the whole site's: books, search index and the app's own files.
 const mb=n=>n<1048576?`${Math.max(1,Math.round(n/1024))} KB`:n<1073741824?`${(n/1048576).toFixed(n<1.05e7?1:0)} MB`:`${(n/1073741824).toFixed(1)} GB`;
 async function deviceInfo(){
@@ -4786,6 +4834,9 @@ async function dlSweep(force){
   finally{dlBusy=false;}
 }
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible') dlSweep();});
+// The list: the newest DL_ROWS, until Show all (a long list pushed the rest of Settings off the screen)
+const DL_ROWS=6;let dlWhole=false;
+$('#dlAll').onclick=()=>{dlWhole=true;dlRender();};
 async function dlRender(){
   dlqShow();
   const days=dlDaysOf(prefs);
@@ -4793,11 +4844,14 @@ async function dlRender(){
   const list=DL?await DL.list():[];
   if(!DL||$('#setM').classList.contains('hidden')) return;
   const now=Date.now(),metaOf=id=>META.find(x=>x.id===id),rows=groupDownloads(list,id=>{const m=metaOf(id);return m?shelfOf(m):'';},sh=>shelfName(sh));
-  $('#dlList').innerHTML=rows.map(r=>{
+  const cut=!dlWhole&&rows.length>DL_ROWS+2;
+  $('#dlAll').classList.toggle('hidden',!cut);$('#dlAll').textContent=`Show all ${rows.length}`;
+  $('#dlList').innerHTML=(cut?rows.slice(0,DL_ROWS):rows).map(r=>{
     if(r.kind==='shelf') return `<li class="dl-row" data-shelf="${esc(r.shelf)}"><div class="dl-t"><b>${esc(r.name)}</b><small>${plural(r.n,'book')} · ${mbOne(r.bytes)}</small></div><button type="button" class="btn ghost dl-rm" aria-label="Remove ${esc(r.name)} from this device">Remove</button></li>`;
     const m=metaOf(r.id),t=(m&&m.title)||r.title||'Untitled';
     return `<li class="dl-row" data-id="${esc(r.id)}"><div class="dl-t"><b>${esc(t)}</b><small>${mbOne(r.bytes||0)} · last read ${esc(agoLabel(r.opened,now))}</small></div><button type="button" class="btn ghost dl-rm" aria-label="Remove ${esc(t)} from this device">Remove</button></li>`;}).join('');
   $('#dlLast').textContent=lastChapterLine(prefs.lastCh);
+  dlValue($('#dlQ').classList.contains('hidden')?null:$('#dlV').textContent,list.length?mbOne(totalBytes(list)):'None');
   $('#dlTotal').textContent=list.length?`${plural(list.length,'chapter')} on this device · ${mbOne(totalBytes(list))}`:'No chapters are saved on this device.';
 }
 $('#dlDays').onclick=e=>{const b=e.target.closest('button');if(!b) return;prefs.dlDays=+b.dataset.d;savePrefs();dlRender();dlSweep(true);};
@@ -4922,9 +4976,10 @@ $('#restoreFile').onchange=async e=>{
       $('#rsTxt').textContent=m;$('#rsBar').classList.add('hidden');toast(m);
     }
   }
+  if(run.added) ls.set('cloudSize',null); // the estimate in Settings is out of date
   if(run.added&&DB.kind==='cloud'&&fb&&navigator.onLine!==false){ // queued writes: the books are here already, the upload goes on
     const keep=$('#rsTxt').textContent;rsShow('Uploading to your account…',null);
-    try{await DB.flush();await Promise.race([fb.F.waitForPendingWrites(fb.db),new Promise(r=>addEventListener('offline',r,{once:true}))]);}catch(err){console.warn('Restore upload',err);}
+    try{await DB.flush();await Promise.race([fb.F.waitForPendingWrites(fb.db),new Promise(r=>addEventListener('offline',r,{once:true}))]);ls.set('cloudSize',null);}catch(err){console.warn('Restore upload',err);}
     if(!RS.busy){$('#rsTxt').textContent=keep;if($('#setM').classList.contains('hidden')) toastOff();}
   }
 };
@@ -5013,6 +5068,7 @@ function renderBookplates(){
     `<button class="btn ghost" data-a="up" aria-label="Move earlier"${i?'':' disabled'}>←</button><button class="btn ghost" data-a="down" aria-label="Move later"${i<l.length-1?'':' disabled'}>→</button>`+
     `<button class="btn ghost" data-a="rm" aria-label="Remove">Remove</button></div></div>`).join('')+
     (l.length<BOOKPLATE_MAX?`<button class="bpl-add" id="bpAdd" type="button"><b>+</b><span>Add a bookplate</span></button>`:'');
+  $('#bpV').textContent=`${l.length} of ${BOOKPLATE_MAX}`;
   $('#bpInfo').textContent=`${l.length} of ${BOOKPLATE_MAX} · ${kb(b)} KB, each up to ${kb(PLATE_BYTES)} KB. Each is kept as its own record${DB&&DB.kind==='cloud'?', synced to your account':' on this device'}. One shows under the shelf each day.`;
 }
 $('#bpList').onclick=ev=>{
@@ -5637,7 +5693,7 @@ function swVersion(w){return new Promise(res=>{
   c.port1.onmessage=e=>{clearTimeout(t);res(String(e.data||''));};
   try{w.postMessage('version',[c.port2]);}catch(e){clearTimeout(t);res('');}
 });}
-function showVersion(){ // Settings' last line and the shelf's footer say the same
+function showVersion(){ // Settings' first line and the shelf's footer say the same
   for(const [sel,id,cls] of [['#sVersion','sReload','btn ghost'],['#shVer','shReload','sh-reload']]){
     const el=$(sel);if(!el) continue;
     el.innerHTML=(APPV?`Version ${esc(APPV)}`:'')+(NEWV?`${APPV?' · ':''}A new version is ready <button type="button" class="${cls}" id="${id}">Reload</button>`:'');

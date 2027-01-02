@@ -314,54 +314,70 @@
   </div>
 </div>
 
-<!-- settings dialog -->
+<!-- settings dialog: the version and the backup first, then a row per section that opens in place, one at a time -->
 <div class="modal hidden" id="setM" role="dialog" aria-modal="true" aria-labelledby="setH">
   <div class="dlg sm">
+    <div class="set-body">
     <h2 id="setH">Settings</h2>
-    <div class="opt"><span>Account</span>
-      <p class="acct" id="acct"></p>
-      <p class="sub hidden" id="acctLocal">To move these books to your account: back up the shelf, sign in, then restore the backup.</p>
-      <div class="set-row"><button class="btn ghost" id="signOut">Sign out</button><button class="btn sea" id="signIn">Sign in with Google</button></div>
-    </div>
-    <div class="fl set-gap"><span id="sLookH">Look</span><div class="lk-grid" id="sLook" role="radiogroup" aria-labelledby="sLookH"></div></div>
-    <p class="set-hint">On this device. Each card shows its Look in the mode on screen; the Theme button in the reader switches between day and night.</p>
-    <label class="fl set-gap">Link import helper URL<input class="f" id="sWorker" type="url" inputmode="url" autocomplete="off" placeholder="https://own-shelf-fetch.example.workers.dev"></label>
-    <p class="set-hint" id="sWorkerHint">The Cloudflare Worker that fetches web pages for “import a link”. Needs Google sign-in.</p>
-    <div class="opt"><span id="sMeanH">Colour meanings</span>
-      <div class="cm-list" id="sMeanings" role="group" aria-labelledby="sMeanH"></div>
-      <p class="set-hint">What each highlight colour stands for. The toolbar, chips, groups and exports show these names.</p>
-    </div>
-    <div class="opt"><span id="bpH">Bookplates</span>
-      <div class="bpl" id="bpList" role="group" aria-labelledby="bpH"></div>
-      <input type="file" id="bpFile" accept="image/*" hidden>
-      <p class="set-hint" id="bpInfo"></p>
-    </div>
-    <div class="opt"><span>Backup</span>
-      <div class="set-row"><button class="btn ghost" id="backupBtn">Back up shelf</button><button class="btn ghost" id="restoreBtn">Restore from backup</button></div>
+    <p class="set-hint" id="sVersion" aria-live="polite"></p>
+    <div class="opt" id="sBackup"><span>Backup</span>
+      <div class="bk-row"><button class="btn ghost" id="restoreBtn">Restore from backup</button><button class="btn ghost" id="backupBtn">Back up shelf</button></div>
       <input type="file" id="restoreFile" accept=".json,application/json" multiple hidden>
       <p class="set-hint hidden" id="rsLine" role="status" aria-live="polite"><span id="rsTxt"></span><span class="cg-bar" id="rsBar"><i></i></span></p>
       <p class="set-hint hidden" id="bkLine" role="status" aria-live="polite"><span id="bkTxt"></span><span class="cg-bar" id="bkBar"><i></i></span></p>
       <p class="set-hint" id="bkLast"></p>
-      <p class="set-hint">A JSON file with every book, highlight and note. A big library is saved as several files: keep them all, and pick them together to restore. Restoring skips books already on the shelf and adds any highlights they're missing.</p>
+      <details class="bk-how"><summary>How backups work</summary><p class="set-hint">A JSON file with every book, highlight and note. A big library is saved as several files: keep them all, and pick them together to restore. Restoring skips books already on the shelf and adds any highlights they're missing.</p></details>
     </div>
-    <div class="opt hidden" id="sDevice"><span>Downloads on this device</span>
-      <p class="sub" id="sDevInfo"></p>
-      <div class="dl-set"><span id="dlDaysH">Remove read chapters after</span><div class="seg dl-seg" id="dlDays" role="group" aria-labelledby="dlDaysH"></div></div>
-      <p class="set-hint">A manga chapter you read to its last page goes off this device once you haven’t opened it for that long. A chapter you haven’t finished stays. It stays in your account, with its highlights, notes and place, and downloads again when you open it. This choice is for this device only.</p>
-      <p class="set-hint dl-q hidden" id="dlQ" role="status" aria-live="polite"><span id="dlQTxt"></span> <button type="button" class="btn ghost" id="dlQStop">Stop</button></p>
-      <ul class="dl-list" id="dlList" aria-label="Chapters saved on this device"></ul>
-      <p class="sub dl-total" id="dlTotal"></p>
-      <p class="set-hint dl-last" id="dlLast"></p>
-      <div class="set-row"><button class="btn ghost" id="devClear">Remove downloaded books</button></div>
-      <p class="set-hint">Frees space on this device: every downloaded book and chapter. Your books stay in your account and download again when you open them. Needs a connection, so anything not yet synced is sent first.</p>
+    <div class="st-g">
+      <details class="st hidden" id="sDevice" name="set"><summary><span class="st-n">Downloads on this device</span><span class="st-v" id="dlV"></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></summary><div class="st-b">
+        <p class="sub dl-total" id="dlTotal"></p>
+        <p class="set-hint dl-q hidden" id="dlQ" role="status" aria-live="polite"><span id="dlQTxt"></span> <button type="button" class="btn ghost" id="dlQStop">Stop</button></p>
+        <ul class="dl-list" id="dlList" aria-label="Chapters saved on this device"></ul>
+        <button type="button" class="btn ghost dl-all hidden" id="dlAll"></button>
+        <p class="set-hint dl-last" id="dlLast"></p>
+        <div class="dl-set"><span id="dlDaysH">Remove read chapters after</span><div class="seg dl-seg" id="dlDays" role="group" aria-labelledby="dlDaysH"></div></div>
+        <p class="set-hint">A manga chapter you read to its last page goes off this device once you haven’t opened it for that long. A chapter you haven’t finished stays. It stays in your account, with its highlights, notes and place, and downloads again when you open it. This choice is for this device only.</p>
+        <div class="set-row"><button class="btn ghost" id="devClear">Remove downloaded books</button></div>
+        <p class="set-hint">Frees space on this device: every downloaded book and chapter. Your books stay in your account and download again when you open them. Needs a connection, so anything not yet synced is sent first.</p>
+        <p class="set-hint" id="sDevInfo"></p>
+      </div></details>
+      <details class="st hidden" id="sCloud" name="set"><summary><span class="st-n">Account space</span><span class="st-v" id="czV"></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></summary><div class="st-b">
+        <span class="cg-bar" id="czBar"><i></i></span>
+        <p class="sub" id="czTxt" role="status" aria-live="polite"></p>
+        <p class="set-hint">An estimate, and it can be off by a tenth or so. It comes from the number of pieces each book is stored in, so no book is read. Firebase’s free plan holds 1 GB in all, shared by everyone who signs in here.</p>
+        <div class="set-row"><button type="button" class="btn ghost" id="czGo">Check again</button></div>
+      </div></details>
+      <button class="st-row" id="trashBtn"><span class="st-n" id="trashN">Trash</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
     </div>
-    <div class="opt">
-      <button class="tr-open" id="trashBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M5.5 7l1 12a2 2 0 002 2h7a2 2 0 002-2l1-12M9 7V4h6v3"/></svg><span id="trashN">Trash</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
-      <p class="set-hint">Removed books, highlights, notes, words and shelves stay here for 30 days. Backups don't include them.</p>
+    <div class="st-g">
+      <details class="st" id="sLooks" name="set"><summary><span class="st-n" id="sLookH">Look</span><span class="st-v" id="lookV"></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></summary><div class="st-b">
+        <div class="lk-grid" id="sLook" role="radiogroup" aria-labelledby="sLookH"></div>
+        <p class="set-hint">On this device. Each card shows its Look in the mode on screen; the Theme button in the reader switches between day and night.</p>
+      </div></details>
+      <details class="st" id="sMean" name="set"><summary><span class="st-n" id="sMeanH">Colour meanings</span><span class="st-v" id="meanV" aria-hidden="true"></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></summary><div class="st-b">
+        <div class="cm-list" id="sMeanings" role="group" aria-labelledby="sMeanH"></div>
+        <p class="set-hint">What each highlight colour stands for. The toolbar, chips, groups and exports show these names.</p>
+      </div></details>
+      <details class="st" id="sPlates" name="set"><summary><span class="st-n" id="bpH">Bookplates</span><span class="st-v" id="bpV"></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></summary><div class="st-b">
+        <div class="bpl" id="bpList" role="group" aria-labelledby="bpH"></div>
+        <input type="file" id="bpFile" accept="image/*" hidden>
+        <p class="set-hint" id="bpInfo"></p>
+      </div></details>
     </div>
-    <p class="set-hint" id="sVersion" aria-live="polite"></p>
-    <p class="err hidden" id="setErr"></p>
-    <div class="dlg-acts"><button class="btn ghost" data-cancel>Close</button><button class="btn" id="sSave">Save</button></div>
+    <div class="st-g">
+      <details class="st" id="sAcct" name="set"><summary><span class="st-n">Account</span><span class="st-v" id="acctV"></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></summary><div class="st-b">
+        <p class="acct" id="acct"></p>
+        <p class="sub hidden" id="acctLocal">To move these books to your account: back up the shelf, sign in, then restore the backup.</p>
+        <div class="set-row"><button class="btn ghost" id="signOut">Sign out</button><button class="btn sea" id="signIn">Sign in with Google</button></div>
+      </div></details>
+      <details class="st" id="sLink" name="set"><summary><span class="st-n">Link import helper</span><span class="st-v" id="workerV"></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></summary><div class="st-b">
+        <label class="fl">Link import helper URL<input class="f" id="sWorker" type="url" inputmode="url" autocomplete="off" placeholder="https://own-shelf-fetch.example.workers.dev"></label>
+        <p class="set-hint" id="sWorkerHint">The Cloudflare Worker that fetches web pages for “import a link”. Needs Google sign-in.</p>
+      </div></details>
+    </div>
+    </div>
+    <div class="set-foot"><p class="err hidden" id="setErr" role="alert"></p>
+    <div class="dlg-acts"><button class="btn ghost" data-cancel>Close</button><button class="btn" id="sSave">Save</button></div></div>
   </div>
 </div>
 
@@ -369,7 +385,7 @@
 <div class="modal hidden" id="trashM" role="dialog" aria-modal="true" aria-labelledby="trashH">
   <div class="dlg trash">
     <h2 id="trashH">Trash</h2>
-    <p class="sub">Removed books, highlights, notes, words and shelves. Each stays here for 30 days, then it's deleted for good.</p>
+    <p class="sub">Removed books, highlights, notes, words and shelves. Each stays here for 30 days, then it's deleted for good. Backups don't include them.</p>
     <div id="trashList"></div>
     <div class="dlg-acts"><button class="btn danger sp" id="trashEmpty">Empty Trash</button><button class="btn ghost" data-cancel>Close</button></div>
   </div>

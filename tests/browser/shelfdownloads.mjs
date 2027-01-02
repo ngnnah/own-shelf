@@ -162,7 +162,7 @@ await t.run(async()=>{
     await p.setViewport({width:w,height:844,deviceScaleFactor:2});await sleep(300);
     await p.evaluate(()=>document.querySelector('#sDevice').scrollIntoView({block:'start'}));await sleep(200);
     const m=await p.evaluate(()=>({small:[...document.querySelectorAll('#dlList .dl-rm')].filter(b=>{const r=b.getBoundingClientRect();return r.height<43.5||r.width<43.5;}).length,
-      over:document.documentElement.scrollWidth>innerWidth+1,dlg:(d=>d.scrollWidth>d.clientWidth+1)(document.querySelector('#setM .dlg')),cut:[...document.querySelectorAll('#dlList .dl-row')].some(r=>r.getBoundingClientRect().right>innerWidth+.5)}));
+      over:document.documentElement.scrollWidth>innerWidth+1,dlg:(d=>d.scrollWidth>d.clientWidth+1)(document.querySelector('.set-body')),cut:[...document.querySelectorAll('#dlList .dl-row')].some(r=>r.getBoundingClientRect().right>innerWidth+.5)}));
     ok(`${w} px: Settings rows 44 px, nothing cut off, no sideways scroll`,m.small===0&&!m.over&&!m.dlg&&!m.cut);
   }
   await p.setViewport({width:390,height:844,deviceScaleFactor:2});await sleep(300);

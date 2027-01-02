@@ -144,6 +144,10 @@ export async function getDoc(r){
     window.__memReads=(window.__memReads||0)+1;return snap(r.path);}   // server only: nothing enters the cache
   window.__reads++;await line([r.path]);if(localStorage.getItem('__docfail')==='1'&&r.path.split('/').length===4&&r.path.split('/')[2]==='books'){localStorage.setItem('__docfail','0');throw Object.assign(new Error('Failed to get document because the client is offline.'),{code:'unavailable'});}   // __docfail=1: the next read of a book's header fails once
   if(docs.has(r.path)){cache.add(r.path);save();}L('get',r.path,docs.has(r.path)?[r.path]:[]);return snap(r.path);}
+// counts and sums the server makes (store.js counts): no record is read; __aggs counts them
+export const count=()=>({}),sum=f=>({sum:f});
+export async function getAggregateFromServer(c,spec){if(!navigator.onLine||localStorage.getItem('__aggfail')) throw Object.assign(new Error('offline'),{code:'unavailable'});
+  window.__aggs=(window.__aggs||0)+1;await wait(LAT);const l=under(c.path).map(p=>docs.get(p)),out={};for(const [k,a] of Object.entries(spec)) out[k]=a.sum?l.reduce((t,d)=>t+(Number(d[a.sum])||0),0):l.length;return {data:()=>out};}
 export async function getDocFromCache(r){await wait(CLAT);if(!cache.has(r.path)) throw Object.assign(new Error('Failed to get document from cache.'),{code:'unavailable'});return snap(r.path);}
 export async function getDocs(c){
   if(c.mem){if(!navigator.onLine) throw Object.assign(new Error('Failed to get documents from server. Client is offline.'),{code:'unavailable'});

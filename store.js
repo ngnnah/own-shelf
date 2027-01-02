@@ -497,6 +497,14 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
     // answer (a failed or timed-out read), as against the book not being there
     docFrom: id => from.get(id) || '',
     unreached: id => unreached.has(id),
+    // What the account holds, counted by the server: no record is read, and a thousand of them cost one read. → { books, chunks
+    // (the pieces all books are stored in), moments, pics, anime, words, entries }; rejects offline or when the server can't say.
+    async counts() {
+      const agg = async (name, spec) => (await within(fs.getAggregateFromServer(col(name), spec), waits.server)).data();
+      const n = name => agg(name, { n: fs.count() }).then(r => r.n);
+      const [b, moments, pics, anime, words, entries] = await Promise.all([agg('books', { n: fs.count(), chunks: fs.sum('nChunks') }), ...['moments', 'pics', 'anime', 'words', 'entries'].map(n)]);
+      return { books: b.n, chunks: b.chunks, moments, pics, anime, words, entries };
+    },
     // a book's header (nChunks, words, …) without its chunks, or null
     async header(id) { try { const { head } = await headerOf(id); return head || null; } catch (e) { return null; } },
     // Read a book of pages into the app's store ahead of its being opened. → true when this device holds it after, false when it

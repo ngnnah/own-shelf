@@ -79,7 +79,9 @@ export async function start(name,port,o={}){
       // A toast with a button ("Note saved · Undo") stays 6 s and takes the clicks meant for what it covers, such as Remove in
       // Book details: page.click would press the toast and the next wait time out. Close it first if it covers the target.
       const click=p.click.bind(p);
-      p.click=async(sel,opts)=>{if(await p.evaluate(uncover,sel)) console.log(`  (closed a toast that covered ${sel})`);return click(sel,opts);};
+      // what a closed section of Settings holds is out of reach: open the section first, as a reader would
+      const unfold=s=>{let e;try{e=document.querySelector(s);}catch(err){return;}const d=e&&!e.closest('summary')&&e.closest('#setM details:not([open])');if(d) d.open=true;};
+      p.click=async(sel,opts)=>{await p.evaluate(unfold,sel);if(await p.evaluate(uncover,sel)) console.log(`  (closed a toast that covered ${sel})`);return click(sel,opts);};
       p.on('pageerror',e=>errors.push('pageerror: '+e.message));
       p.on('console',m=>{if(m.type()==='error')errors.push('console: '+m.text());});
       return p;
