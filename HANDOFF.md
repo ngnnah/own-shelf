@@ -120,7 +120,7 @@ No one has recorded a check of these. When Nhat confirms one, delete its line.
 - **Adding:** Paste on the shelf and Paste link, with links copied in other apps.
 - **Backup:** Back up shelf on the full library (is every file saved, one tap each?), and restoring those files together.
 - **Shelf:** dragging books and shelves, collapsing, Grid, the bin and Select books, library search.
-- **Reading:** picture highlights and the page box; the note and word sheets above the keyboard, and whether dragging the page drops it; the scrubber; Book details and the date picker; the buttons at the end of a chapter and the shorter opening (v91).
+- **Reading:** picture highlights and the page box; the note and word sheets above the keyboard, and whether dragging the page drops it; the scrubber; Book details and the date picker; the buttons at the end of a chapter and the shorter opening (v92).
 - **Notebook:** Highlights and Words on v84, with the full library: do they open and scroll without Safari reloading the page? Also Commonplace and its swipe actions.
 - **Page view:** whether a stray edge swipe now goes only to the shelf. Lesson cards: selecting text, a sideways swipe on a scrolling card, the Japanese font.
 - **Looks and scenes:** smooth scrolling, Scroll's curled edges, the leather band under the notch.
