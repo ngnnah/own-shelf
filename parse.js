@@ -930,12 +930,22 @@ function decodeBody(buf,type){
 function isPages(d){return !!d&&Array.isArray(d.blocks)&&(d.blocks.length>0||!!d.slim)&&!(d.notes&&d.notes.length)&&(d.blocks.every(b=>b&&b.t==='img')||(d.layout==='pages'&&d.blocks.some(b=>b&&b.t==='img')));}
 // A book of pages as the pages it shows: each picture is one; a run of text blocks between two pictures is one more
 // ({text:true}). pid: the page's first block that has one in the reader (a rule, hr, has none; a run of only rules is no page).
+// A manga page's own lines as text (isLine: a plain paragraph with an id like "t011-2", scan page 11, line 2) right after its
+// picture aren't a page of their own: they read below the picture, on its page (below: the lines). at is the page's number as it was counted
+// when they were one (v104 and before): the place is saved by it, so a place saved then, or by a device not yet updated, is still right.
+const isLine=b=>b.t==='p'&&!b.les&&/^t\d+-\d+$/.test(b.id);
 function pagesOf(d){
-  const out=[];let run=null;
-  if(d&&d.slim) out.push({pid:'slim',text:true,slim:true,blocks:[]}); // a chapter cut down to its marked pages opens with a note that says so
+  const out=[];let run=null,at=0;
+  const add=p=>{p.at=at++;out.push(p);return p;};
+  if(d&&d.slim) add({pid:'slim',text:true,slim:true,blocks:[]}); // a chapter cut down to its marked pages opens with a note that says so
   for(const b of (d&&d.blocks)||[]){
-    if(b.t==='img'){out.push({pid:b.id,text:false,blocks:[b]});run=null;continue;}
-    if(!run){if(b.t==='hr') continue;run={pid:b.id,text:true,blocks:[]};out.push(run);}
+    if(b.t==='img'){add({pid:b.id,text:false,blocks:[b]});run=null;continue;}
+    if(!run){
+      if(b.t==='hr') continue;
+      const p=out[out.length-1];
+      if(isLine(b)&&p&&!p.text){if(!p.below){p.below=[];at++;}p.below.push(b);p.blocks.push(b);continue;}
+      run=add({pid:b.id,text:true,blocks:[]});
+    }
     run.blocks.push(b);
   }
   return out;
