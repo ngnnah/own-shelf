@@ -53,6 +53,8 @@ Known gaps, none urgent: Commonplace steps 2 and 3 of its [spec](docs/superpower
 
 **Books of pages** (manga). `isPages`: every block is a picture, or `doc.layout` is `'pages'` (lesson chapters with text cards and furigana). They open in page view, right to left. Titles like "Name · 46.5. Title" make a series (`chapNum`, `seriesOf`, `shelfParts`).
 
+**Chapter ending and opening.** `#land .seq` leads with the next book, then the one before and Contents; the highlight buttons there are hidden until the book has one (`updateCount`). In a series the title is two lines (`h1.part`) and the inline contents start folded.
+
 **Writing a lesson file.** A lesson chapter arrives as a backup file (below), never by pasting: only Restore converts furigana. `tests/browser/lessonpages.mjs` has a full example.
 - The `doc` needs `layout: 'pages'`, `words: 0`, no `notes` and at least one picture; every block needs its own `id`. Each picture is a page; the text blocks between two pictures make one card.
 - Furigana in a block's `text`: `{漢字|かんじ}`. The left side needs a kanji, the right side only kana. Restore stores the plain text plus `ruby` offsets (`rubyBlock`).
@@ -118,7 +120,7 @@ No one has recorded a check of these. When Nhat confirms one, delete its line.
 - **Adding:** Paste on the shelf and Paste link, with links copied in other apps.
 - **Backup:** Back up shelf on the full library (is every file saved, one tap each?), and restoring those files together.
 - **Shelf:** dragging books and shelves, collapsing, Grid, the bin and Select books, library search.
-- **Reading:** picture highlights and the page box; the note and word sheets above the keyboard, and whether dragging the page drops it; the scrubber; Book details and the date picker.
+- **Reading:** picture highlights and the page box; the note and word sheets above the keyboard, and whether dragging the page drops it; the scrubber; Book details and the date picker; the buttons at the end of a chapter and the shorter opening (v92).
 - **Notebook:** Highlights and Words on v84, with the full library: do they open and scroll without Safari reloading the page? Also Commonplace and its swipe actions.
 - **Page view:** whether a stray edge swipe now goes only to the shelf. Lesson cards: selecting text, a sideways swipe on a scrolling card, the Japanese font.
 - **Looks and scenes:** smooth scrolling, Scroll's curled edges, the leather band under the notch.

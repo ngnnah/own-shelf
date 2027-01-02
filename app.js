@@ -1677,12 +1677,14 @@ const ICO_LIST='<svg class="ico" viewBox="0 0 24 24" width="16" height="16" aria
 const ICO_RIB='<svg class="ico" viewBox="0 0 24 24" width="14" height="18" aria-hidden="true"><path d="M7 3.5h10v17l-5-4.2-5 4.2z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>';
 const seqTitle=(pre,t)=>{const p=pre.replace(/[^·:|–—-]*$/,'').trim();return p&&t.startsWith(p+' ')&&t.length>p.length+1?t.slice(p.length+1):t;};
 function seriesHTML(){
-  const sr=seriesOf(DOC.id);if(!sr) return {top:'',end:''};
-  const a=(b,cls,txt)=>`<a class="btn ghost ${cls}" href="${esc(appUrl('book',b.id))}" data-seq="${esc(b.id)}">${txt}</a>`;
+  const sr=seriesOf(DOC.id);if(!sr) return {top:'',end:'',series:false,rest:DOC.title,next:false};
+  const a=(b,cls,txt)=>`<a class="${cls}" href="${esc(appUrl('book',b.id))}" data-seq="${esc(b.id)}">${txt}</a>`;
   const t=b=>esc(seqTitle(sr.pre,b.title));
   return {
     top:sr.series?`<p class="seriesline">${sr.prev?`<a href="${esc(appUrl('book',sr.prev.id))}" data-seq="${esc(sr.prev.id)}" aria-label="Previous: ${esc(seqTitle(sr.pre,sr.prev.title))}">‹</a>`:'<span class="off">‹</span>'}<span><a class="sl-link" href="${esc(appUrl('shelf',sr.shelf))}" data-contents="${esc(sr.shelf)}">${ICO_LIST}<span>${esc(sr.name)}</span></a><span class="tail"> · ${sr.pos} of ${sr.total}</span></span>${sr.next?`<a href="${esc(appUrl('book',sr.next.id))}" data-seq="${esc(sr.next.id)}" aria-label="Next: ${esc(seqTitle(sr.pre,sr.next.title))}">›</a>`:'<span class="off">›</span>'}</p>`:'',
-    end:`<nav class="seq" aria-label="${esc(sr.name)}">${sr.prev?a(sr.prev,'prev',`<span aria-hidden="true">←</span> ${t(sr.prev)}`):'<span></span>'}<a class="btn ghost ct-link" href="${esc(appUrl('shelf',sr.shelf))}" data-contents="${esc(sr.shelf)}">${ICO_LIST}Contents</a>${sr.next?a(sr.next,'next',`${t(sr.next)} <span aria-hidden="true">→</span>`):'<span></span>'}</nav>`};
+    // the end of a chapter: what most readers want next leads, full width and filled; Previous and Contents share a row under it
+    end:`<nav class="seq" aria-label="${esc(sr.name)}">${sr.next?a(sr.next,'btn next',`<span>${t(sr.next)}</span> <span aria-hidden="true">→</span>`):''}${sr.prev?a(sr.prev,'btn ghost prev',`<span aria-hidden="true">←</span> <span>${t(sr.prev)}</span>`):''}<a class="btn ghost ct-link" href="${esc(appUrl('shelf',sr.shelf))}" data-contents="${esc(sr.shelf)}">${ICO_LIST}Contents</a></nav>`,
+    series:sr.series,rest:sr.series?seqTitle(sr.pre,DOC.title):DOC.title,next:!!sr.next};
 }
 document.addEventListener('click',e=>{const c=e.target.closest('a[data-contents]');if(c&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.button){e.preventDefault();closeDrawers();openContents(c.dataset.contents);return;}const a=e.target.closest('a[data-seq]');if(!a||e.metaKey||e.ctrlKey||e.shiftKey||e.button) return;e.preventDefault();(async()=>{const pgm=PGON;if(DOC){keepPos();await saveState(true);}openBook(a.dataset.seq,pgm?{nav:'replace'}:undefined);})();}); // this book's place is kept first, as leaving for the shelf does
 function buildReader(){
@@ -1691,15 +1693,17 @@ function buildReader(){
   const S=DOC.sections,N=S.length,mins=minsOf(DOC.words),nPages=PGS.length,pgs=`${nPages} page${nPages===1?'':'s'}`;
   $('#barTitle').innerHTML=esc(DOC.title)+`<small>${PAGES?pgs:mins+' min'}</small>`;
   document.title=DOC.title+' · own-shelf';
+  const sq=seriesHTML(),part=sq.rest!==DOC.title; // a chapter: the novel's name small over the chapter's own title, not one long title broken in three
   const tw=DOC.title.split(/\s+/),per=Math.ceil(tw.length/Math.min(3,tw.length)),lines=[];
   for(let i=0;i<tw.length;i+=per) lines.push(tw.slice(i,i+per).join(' '));
+  if(part) lines.splice(0,lines.length,DOC.title.slice(0,-sq.rest.length).trim(),sq.rest);
+  const hint=!PAGES&&!HL.length&&!META.some(m=>m.hl); // how to highlight: until the first highlight anywhere
   const by=(DOC.author?'by '+esc(DOC.author):'')+(DOC.source?`<a href="${esc(DOC.source)}" target="_blank" rel="noopener noreferrer">Original ↗</a>`:'');
-  const sq=seriesHTML();
-  let h=`<header class="hero"><h1${DOC.title.length>34?' class="long"':''} title="Edit details">${lines.map(l=>`<span class="ln">${esc(l)}</span>`).join('')}</h1>
+  let h=`<header class="hero${sq.series?' ser':''}"><h1 class="${part?'part':DOC.title.length>34?'long':''}" title="Edit details">${lines.map((l,i)=>`<span class="ln">${part&&!i?esc(l).replace(/\s*[·:|–—-]$/,'<i class="dot">$&</i>'):esc(l)}</span>`).join('')}</h1>
     <p class="byline">${by}<button class="ed${by?'':' solo'}" aria-label="Edit details" title="Edit details">${PENCIL}</button></p>
     <div class="log">${DOC.written?`<span>Written <b>${esc(DOC.written)}</b></span>`:''}${PAGES?`<span><b>${nPages}</b> page${nPages===1?'':'s'}</span>`:`<span><b>${DOC.words.toLocaleString()}</b> words</span><span><b>${mins}</b> min</span>`}${PAGES&&N<2?'':`<span><b>${N}</b> section${N>1?'s':''}</span>`}${DOC.notes.length?`<span><b>${DOC.notes.length}</b> notes</span>`:''}</div>${sq.top}
-    ${PAGES?'':`<div class="howto">Select text${DOC.blocks.some(b=>b.t==='img')?' or tap a picture':''} to highlight in ${PICKS.map(c=>`<span class="sw" style="background:var(--${c[0]}S)" title="${esc(meaning(c[0]))}"></span>`).join('')} · keys 1–${PICKS.length} work too</div>`}
-    ${N>1?`<details class="toc-inline"${N<=12?' open':''}><summary>Contents · ${N} sections</summary><ol class="tocl">${tocItems()}</ol></details>`:''}</header>`;
+    ${!hint?'':`<div class="howto">Select text${DOC.blocks.some(b=>b.t==='img')?' or tap a picture':''} to highlight in ${PICKS.map(c=>`<span class="sw" style="background:var(--${c[0]}S)" title="${esc(meaning(c[0]))}"></span>`).join('')} ${coarse?'':`· keys 1–${PICKS.length} work too`}</div>`}
+    ${N>1?`<details class="toc-inline"${N<=12&&!sq.series?' open':''}><summary>Contents · ${N} sections</summary><ol class="tocl">${tocItems()}</ol></details>`:''}</header>`;
   const pulls=pickPulls();let idx=0,wordsAfter=DOC.words;
   S.forEach((s,si)=>{
     const bl=DOC.blocks.filter(b=>b.sec===si);
@@ -1733,12 +1737,12 @@ function buildReader(){
     if(DOC.thanks) h+=`<p class="thanks">${esc(DOC.thanks)}</p>`;
     h+='</section>';
   }
-  h+=`<section class="land" id="land"><h2>The end.</h2><p id="landMsg"></p>${sq.end}<div class="acts"><button class="btn" id="landCopy">Copy all highlights</button><button class="btn ghost" id="landOpen">Review them</button><button class="btn ghost" id="landExp">Export</button><button class="btn ghost" id="landShelf">Back to shelf</button></div></section>`;
+  h+=`<section class="land" id="land"><h2>The end.</h2><p id="landMsg"></p>${sq.end}<div class="acts"><button class="btn${sq.next?' ghost':''}" id="landCopy">Copy all highlights</button><button class="btn ghost" id="landOpen">Review them</button><button class="btn ghost" id="landExp">Export</button><button class="btn ghost" id="landShelf">Back to shelf</button></div></section>`;
   col.innerHTML=h;
   col.querySelectorAll('.pull button').forEach(btn=>btn.onclick=()=>{const [pid,s,e]=btn.dataset.pq.split(':');addHighlight([{pid,s:+s,e:+e}],'sun','','Highlighted');});
   col.querySelectorAll('figure.fig img').forEach(im=>{im.onerror=()=>{const f=im.closest('figure');f.innerHTML=`<span class="imgfail">This image can't load here${/^https?:/.test(im.src)?` · <a href="${esc(im.src)}" target="_blank" rel="noopener noreferrer">open it</a>`:''}</span>`;};});
   $('#landCopy').onclick=copyAll;$('#landOpen').onclick=()=>openDrawer('#drawer');$('#landShelf').onclick=goShelf;$('#landExp').onclick=()=>openExport('book');
-  if(PAGES&&!DOC.blocks.some(b=>b.text)) $('#landCopy').classList.add('hidden'),$('#landExp').classList.add('hidden'); // nothing to copy or export: a page's highlights stay in the Highlights drawer and the Notebook
+  // updateCount shows these three once there is a highlight. A book of pictures never offers Copy or Export: a page's highlights stay in the Highlights drawer and the Notebook
   // The heading opens Details on every screen (phones hide the bar's title), on a plain tap only: not after selecting
   // its text. A mouse waits out a double click, which selects a word.
   const hd=col.querySelector('.hero h1');let ptr='',hdT=0;
@@ -2485,7 +2489,8 @@ async function unjoin(id,h,was){
 function penCount(){const c=$('#hlCount');if(c&&DOC) c.textContent=HL.length+bmSorted().length;}
 function updateCount(){
   penCount();const lm=$('#landMsg');if(!lm)return;const nn=HL.filter(h=>h.note).length;
-  lm.textContent=PAGES?'You made it to the end of the chapter.':HL.length?`You marked ${HL.length} highlight${HL.length>1?'s':''}${nn?` and wrote ${nn} note${nn>1?'s':''}`:''}. Take them with you.`:'You made it to the end. Select any passage above to highlight it, then copy everything from here.';
+  const txt=!PAGES||DOC.blocks.some(b=>b.text);$('#landOpen').classList.toggle('hidden',!HL.length);['#landCopy','#landExp'].forEach(s=>$(s).classList.toggle('hidden',!HL.length||!txt));
+  lm.textContent=PAGES?'You made it to the end of the chapter.':HL.length?`You marked ${HL.length} highlight${HL.length>1?'s':''}${nn?` and wrote ${nn} note${nn>1?'s':''}`:''}. Take them with you.`:'You made it to the end. Select any passage above to highlight it.';
 }
 // h: the highlight tapped (its colour marked, Remove); pic: a tapped picture's block id (no Word for a picture)
 function showTool(rect,h,pic){

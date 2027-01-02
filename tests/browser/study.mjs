@@ -101,6 +101,18 @@ await t.run(async()=>{
   let c=await card();
   ok('queue: the 2 due words and 20 of the 22 new ones (pellucid isn’t due)',c.prog==='1 of 22');
   ok('queue: the most overdue word first',c.term==='ephemeral');
+  // Study has no band behind its top line: the Shelf button's text must read on the page, or on its own fill, in every Look
+  for(const s of ['light','dark']){
+    await page.emulateMediaFeatures([{name:'prefers-color-scheme',value:s}]);
+    const bad=await page.evaluate(()=>{const root=document.documentElement,was=root.dataset.look,c=document.createElement('canvas').getContext('2d',{willReadFrequently:true});
+      const rgb=(...l)=>{c.clearRect(0,0,1,1);for(const x of l){c.fillStyle=x;c.fillRect(0,0,1,1);}return [...c.getImageData(0,0,1,1).data].slice(0,3);};
+      const lum=p=>p.map(v=>(v/=255)<=.03928?v/12.92:((v+.055)/1.055)**2.4).reduce((a,v,i)=>a+v*[.2126,.7152,.0722][i],0);
+      const out=[];for(const k of ['classic','leather','ukiyoe','scroll','lotus','river']){root.dataset.look=k;const b=document.querySelector('#syBack'),cs=getComputedStyle(b),bg=[getComputedStyle(document.body).backgroundColor,cs.backgroundColor];
+        const x=lum(rgb(...bg,cs.color)),y=lum(rgb(...bg)),r=(Math.max(x,y)+.05)/(Math.min(x,y)+.05);if(r<4.5) out.push(k+' '+r.toFixed(1));}
+      if(was) root.dataset.look=was;else delete root.dataset.look;return out;});
+    ok(`the Shelf button in Study reads in every Look, ${s} (${bad.join(', ')||'all 4.5:1 or better'})`,bad.length===0);
+  }
+  await page.emulateMediaFeatures([]);
   await page.click('#syBack');await page.waitForSelector('#shelf:not(.hidden)');
   await setNewToday(18);
   await openStudy();
