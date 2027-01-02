@@ -1,5 +1,15 @@
-import {clearDeviceCopy,makeLocal,makeCloud,exportShelf,importShelf,BOOKPLATE_MAX,PLATE_BYTES,validPlates,plateRefs,plateRecords,movePlates,validMomentThumb,THUMB_BYTES,validScore} from './store.js';
+import {clearDeviceCopy,makeLocal,makeCloud,backupParts,readBackup,importShelf,BOOKPLATE_MAX,PLATE_BYTES,validPlates,plateRefs,plateRecords,movePlates,validMomentThumb,THUMB_BYTES,validScore} from './store.js';
 import {ok,done} from './test-util.mjs';
+
+// A backup as the app makes it (one file here) and reads it back, with its books and moments read in, as plain JSON.parse gives them
+const inFull=async d=>{for(const k of ['books','moments']) if(d[k]) d[k]=await Promise.all(d[k].map(x=>x.read()));return d;};
+async function exportShelf(db,metas,shelves,studyLog,bookplates){
+  const files=[];for await(const p of backupParts(db,metas,{shelves,studyLog,bookplates})) files.push(p.blob);
+  const plain=JSON.parse(await files[0].text()),read=await inFull(await readBackup(files[0],7));
+  const sort=o=>JSON.stringify(Object.keys(o).sort().map(k=>[k,o[k]]));
+  if(files.length!==1||sort(plain)!==sort(read)) throw new Error('the backup reads differently in slices');
+  return plain;
+}
 
 // In-memory stand-in for the firebase-firestore module. It rejects what real Firestore rejects:
 // undefined values, arrays directly inside arrays, and documents over 1 MiB. setDoc follows real semantics for plain
@@ -627,4 +637,42 @@ const errs=[];
 }
 
 ok('no write errors',errs.length===0);
+// ---- a backup in parts, and reading one back a slice at a time
+{
+  const metaFor=(d,s)=>({id:d.id,title:d.title,hl:(s.hl||[]).length}),all=async(db,o)=>{const l=[];for await(const p of backupParts(db,null,o)) l.push(p);return l;};
+  const A=makeLocal({marks:2});await A.open();
+  const tricky='quote " slash \\ both \\" brackets ]}[{ , : 漢字 \u2028 end\\';
+  for(let i=0;i<6;i++){const id='b'+i;await A.put('doc:'+id,{id,title:`${tricky} ${i}`,sections:[],blocks:[{id:'p0',t:'p',text:tricky},{id:'p1',t:'img',src:'data:image/png;base64,'+'A'.repeat(1000)}]});
+    await A.put('state:'+id,{hl:[{id:'h'+i,note:tricky}],pos:0,maxP:0,done:[]});await A.put('meta:'+id,{id,title:'B'+i,hl:1});}
+  await A.put('word:w',{id:'w',term:'x'});await A.put('entry:e',{id:'e',text:'t',date:'2026-01-01',added:1});
+  await A.put('anime:a1',{id:'a1',title:'Show',up:1});for(const m of ['m1','m2','m3']) await A.put('moment:'+m,{id:m,animeId:'a1',src:'data:image/png;base64,'+'A'.repeat(1500),at:1});
+  const shelves=[{id:'s1',name:'One'}],res={},parts=await all(A,{max:3000,shelves,studyLog:{'2026-01-01':2},res}),objs=await Promise.all(parts.map(async p=>JSON.parse(await p.blob.text())));
+  ok('backup in parts: several files, numbered, only the last marked last, none over the size asked for',parts.length>3&&parts.every((p,i)=>p.n===i+1&&p.last===(i===parts.length-1)&&p.blob.size<3600));
+  ok('backup in parts: each is a whole backup by itself with the shelf list',objs.every(o=>o.app==='upwind'&&o.version===1&&Array.isArray(o.books)&&o.shelves.length===1));
+  ok('backup in parts: every book and moment once; words, entries, shows and the study log in the first only',objs.flatMap(o=>o.books.map(b=>b.meta.id)).join()==='b0,b1,b2,b3,b4,b5'&&objs.flatMap(o=>(o.moments||[]).map(m=>m.id)).join()==='m1,m2,m3'&&objs[0].words.length===1&&objs[0].entries.length===1&&objs[0].anime.length===1&&!!objs[0].studyLog&&objs.slice(1).every(o=>!o.words&&!o.entries&&!o.anime&&!o.studyLog));
+  ok('backup in parts: says how many books it wrote and that none is missing',res.books===6&&!res.missing.length&&!res.noMarks.length);
+  for(const [label,order] of [['in order',parts],['last file first',[...parts].reverse()]]){
+    const B=makeLocal({marks:2});await B.open();let sum={added:0,moments:0};
+    for(const p of order){const r=await importShelf(B,await readBackup(p.blob,5),await B.all('meta:'),metaFor,[]);sum.added+=r.added;sum.moments+=r.moments;}
+    const same=(await Promise.all(['doc:b3','state:b3','word:w','moment:m2','anime:a1'].map(async k=>{const x=await A.get(k),y=await B.get(k);return JSON.stringify(x.hl||x)===JSON.stringify(y.hl||y);}))).every(Boolean);
+    ok(`restore from parts, ${label}: every book, highlight, word, show and picture is back as it was`,sum.added===6&&sum.moments===3&&same&&(await B.get('settings:app')).shelves[0].id==='s1');
+    const again=await importShelf(B,await readBackup(parts[1].blob),await B.all('meta:'),metaFor,[]);ok(`restore from parts, ${label}: a file again changes nothing`,again.added===0&&again.merged===0);
+  }
+  // the reader: any slice size, old files, files that aren't backups
+  const text=await parts[0].blob.text(),want=JSON.stringify(objs[0].books);
+  let sizes=true;for(const n of [1,2,3,64,1000]) sizes&&=JSON.stringify((await inFull(await readBackup(parts[0].blob,n))).books)===want;
+  ok('reading: the same books whatever the slice size (escapes cut anywhere)',sizes);
+  const spaced=new Blob(['\ufeff'+JSON.stringify(objs[0],null,2)+'\n']);ok('reading: a file with line breaks, indents and a byte-order mark',JSON.stringify((await inFull(await readBackup(spaced,9))).books)===want);
+  ok('reading: empty lists, and a field named like a list deeper down',JSON.stringify(await inFull(await readBackup(new Blob(['{"x":{"books":[1,{"y":2}]},"app":"upwind","books":[ ],"words":[]}']))))==='{"x":{"books":[1,{"y":2}]},"app":"upwind","words":[],"books":[]}');
+  const refused=async b=>{try{await importShelf(makeLocal({marks:2}),await readBackup(new Blob([b])),[],metaFor);return false;}catch(e){return e.message==='not_backup';}};
+  const no=[];for(const b of ['','hello','[]','42','{}','{"app":"upwind"}','{"app":"upwind","books":{}}','{"app":"other","books":[]}','{"app":upwind,"books":[]}',text.slice(0,-1),text.slice(0,text.length>>1),text+'x']) if(!await refused(b)) no.push(b.slice(0,40));
+  ok('reading: what isn\'t a whole backup is refused before anything is written: '+(no.join(' | ')||'all'),!no.length);
+  // a book the store can't give, and one whose highlights it can't
+  const real=A.get;A.get=async(k,o)=>{if(k==='doc:b1') return undefined;if(k==='doc:b2') throw new Error('x');if(k==='state:b4') return undefined;return real(k,o);};
+  const r2={},p2=await all(A,{res:r2});A.get=real;
+  ok('backup: books that can\'t be read are named, and the rest is still written',r2.books===4&&r2.missing.join()==='B1,B2'&&r2.noMarks.join()==='B4'&&JSON.parse(await p2[0].blob.text()).books.length===4);
+  const opts=[],spy={...A,get:(k,o)=>{opts.push([k,o]);return A.get(k,o);}};await all(spy);
+  ok('backup: reads books without keeping them on the device',opts.filter(([k])=>k.startsWith('doc:')).every(([,o])=>o&&o.keep===false));
+}
+
 done();

@@ -109,7 +109,7 @@ await t.run(async()=>{
   await open(BOOK);await page.$eval('#col figure.fig',f=>f.scrollIntoView({block:'center'}));await sleep(200);await page.click('#col figure.fig img');await page.waitForSelector('#tool:not(.hidden)');await page.click('#tool [data-c="sun"]');await home();
   await tap('#nbBtn');ok('the Notebook shows a highlighted picture',await until(()=>[...document.querySelectorAll('#nbList .hpic img')].some(i=>i.src.startsWith('data:image/jpeg'))));
   await tap('#nbBack');await page.waitForSelector('#shelf:not(.hidden)');
-  const bk=await page.evaluate(async()=>{const S=await import('./store.js'),A=S.makeLocal({marks:2});await A.open();return JSON.parse(JSON.stringify(await S.exportShelf(A)));});
+  const bk=await page.evaluate(async()=>{const S=await import('./store.js'),A=S.makeLocal({marks:2});await A.open();for await(const p of S.backupParts(A)) return JSON.parse(await p.blob.text());});
   const mine=bk.books.find(b=>b.doc.id===BOOK);
   ok('a backup holds the added pictures beside the book',mine.pics.length===2&&mine.state.pc.length>=2&&!bk.books.find(b=>b.doc.id===OTHER).pics);
   const back=join(t.tmp,'back.json');
