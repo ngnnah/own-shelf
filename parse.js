@@ -927,11 +927,12 @@ function decodeBody(buf,type){
 // Pages mode: a book whose blocks are all pictures (a manga chapter made of screenshots) reads as pages; no field needed.
 // A book that also holds text (a manga lesson book) says so with layout: 'pages' (set by whoever makes the restore file);
 // without it one text block makes an ordinary book. A footnote or a note (doc.notes) always does.
-function isPages(d){return !!d&&Array.isArray(d.blocks)&&d.blocks.length>0&&!(d.notes&&d.notes.length)&&(d.blocks.every(b=>b&&b.t==='img')||(d.layout==='pages'&&d.blocks.some(b=>b&&b.t==='img')));}
+function isPages(d){return !!d&&Array.isArray(d.blocks)&&(d.blocks.length>0||!!d.slim)&&!(d.notes&&d.notes.length)&&(d.blocks.every(b=>b&&b.t==='img')||(d.layout==='pages'&&d.blocks.some(b=>b&&b.t==='img')));}
 // A book of pages as the pages it shows: each picture is one; a run of text blocks between two pictures is one more
 // ({text:true}). pid: the page's first block that has one in the reader (a rule, hr, has none; a run of only rules is no page).
 function pagesOf(d){
   const out=[];let run=null;
+  if(d&&d.slim) out.push({pid:'slim',text:true,slim:true,blocks:[]}); // a chapter cut down to its marked pages opens with a note that says so
   for(const b of (d&&d.blocks)||[]){
     if(b.t==='img'){out.push({pid:b.id,text:false,blocks:[b]});run=null;continue;}
     if(!run){if(b.t==='hr') continue;run={pid:b.id,text:true,blocks:[]};out.push(run);}

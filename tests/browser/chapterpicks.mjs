@@ -232,7 +232,7 @@ await t.run(async()=>{
       return {bar:{l:r.left,r:r.right,t:r.top,b:r.bottom},w:innerWidth,btns:bs.map(b=>{const x=b.getBoundingClientRect();return {t:b.textContent,w:x.width,h:x.height};}),rows:new Set(bs.map(b=>Math.round(b.getBoundingClientRect().top))).size,
         status:(()=>{const s=document.querySelector('#pickN').getBoundingClientRect();return s.width>0&&s.height>0;})()};
     });
-    ok(`${w} px: all four buttons are shown, each at least 44 px tall and wide`,m.btns.length===4&&m.btns.every(b=>b.h>=44&&b.w>=44));
+    ok(`${w} px: all five buttons (Keep marked pages for manga) are shown, each at least 44 px tall and wide`,m.btns.length===5&&m.btns.every(b=>b.h>=44&&b.w>=44));
     ok(`${w} px: the bar is inside the window (${Math.round(m.bar.l)} to ${Math.round(m.bar.r)} of ${m.w}) and the count shows`,m.bar.l>=0&&m.bar.r<=m.w&&m.status);
     ok(`${w} px: no sideways scroll`,await noSide(p));
     console.log(`  ${w} px: ${m.rows} row(s) of buttons, bar ${Math.round(m.bar.b-m.bar.t)} px tall`);

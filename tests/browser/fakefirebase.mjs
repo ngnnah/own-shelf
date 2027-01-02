@@ -123,6 +123,13 @@ ${SEMANTICS}
 const memOk=()=>{if(!navigator.onLine||localStorage.getItem('__memwritefail')||!localStorage.getItem('__pagesauth')) throw Object.assign(new Error('boom'),{code:'unavailable'});window.__memWrites=(window.__memWrites||0)+1;};
 export async function setDoc(r,v,o){if(r.mem){if(localStorage.getItem('__memhang')) return new Promise(()=>{});memOk();docs.set(r.path,applySet(docs.get(r.path),v,o));save();notify();return;}docs.set(r.path,applySet(docs.get(r.path),v,o));cache.add(r.path);save();notify();}
 export async function deleteDoc(r){docs.delete(r.path);if(!r.mem) cache.delete(r.path);save();notify();}
+// A transaction reads the server and writes at the end, all of it or, offline or with localStorage.__txfail set, nothing; window.__txs counts the ones that went through. As in the SDK, what it writes isn't in the offline cache
+export async function runTransaction(db,fn){
+  const sets=[];if(!navigator.onLine||localStorage.getItem('__txfail')) throw Object.assign(new Error('boom'),{code:localStorage.getItem('__txfail')||'unavailable'});
+  const out=await fn({get:async r=>{await wait(LAT);return snap(r.path);},set:(r,v,o)=>sets.push([r,v,o]),delete:r=>sets.push([r])});
+  for(const [r,v,o] of sets) v===undefined?docs.delete(r.path):docs.set(r.path,applySet(docs.get(r.path),v,o));
+  window.__txs=(window.__txs||0)+1;save();notify();return out;
+}
 // __memdead: its reads never answer at all. __memstall=1: the next one doesn't, nor any after it until the network is turned off and on (disableNetwork), never answer
 let stalled=false;export const disableNetwork=async()=>{note('offnet');stalled=false;},enableNetwork=async()=>{note('onnet');};
 const never=()=>new Promise(()=>{});let memOut=0;const memWait=[];
