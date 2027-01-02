@@ -260,4 +260,8 @@ const img={t:'img',id:'i1'},txt={t:'p',id:'p1',text:'x'};
 ok('isPages: pictures only, or text too with layout pages; else a text book',isPages({blocks:[img]})&&!isPages({blocks:[img,txt]})&&isPages({layout:'pages',blocks:[img,txt]})&&!isPages({layout:'pages',blocks:[txt]})&&!isPages({layout:'pages',blocks:[img],notes:[{}]}));
 ok('pagesOf: each picture a page, each run of text one more, rules alone none',JSON.stringify(pagesOf({blocks:[img,{t:'hr',id:'r'},{t:'img',id:'i2'},txt,{t:'hr',id:'r2'},{t:'p',id:'p2'},{t:'img',id:'i3'}]}).map(p=>[p.pid,p.text,p.blocks.length]))==='[["i1",false,1],["i2",false,1],["p1",true,3],["i3",false,1]]');
 
+{const P=(id,o)=>({t:'p',id,text:'x',...o}),I=id=>({t:'img',id}),H={t:'h',id:'b2',text:'On this page'};
+ const pg=pagesOf({blocks:[I('b0'),P('t011-1'),P('t011-2'),I('b1'),H,P('b3',{les:'jp'}),I('b4'),I('b5'),P('b6')]});
+ ok('pagesOf: a page\'s own lines are below its picture, a lesson and plain text stay pages; at counts the lines as a page, as before',JSON.stringify(pg.map(p=>[p.pid,p.text,p.at,(p.below||[]).length]))==='[["b0",false,0,2],["b1",false,2,0],["b2",true,3,0],["b4",false,4,0],["b5",false,5,0],["b6",true,6,0]]');}
+
 done();

@@ -26,7 +26,10 @@ const seed=(pics,P)=>{window.__seed=docs=>{
   put('new','Lantern one',pics.map((_,k)=>img(k)),2);put('out','Lantern three',pics.map((_,k)=>img(k)),2);put('mid','Lantern two',pics.map((_,k)=>img(k)),2,{pg:7,maxP:.4,bmm:{k1:{id:'k1',pid:'b3',at:T}}});
   const les=[];for(let k=0;k<6;k++){les.push(img(k,les.length));for(const [l,x] of [['jp','犬がいる'],['mean','There is a dog '+k],['q','Which one '+k],['a','Secret '+k]]) les.push({id:'b'+les.length,sec:0,t:'p',text:x,les:l,marks:[],fns:[]});}
   put('les','Lantern lesson',les,4,{},{layout:'pages'});
-  for(const k of ['new','mid','les','out']) for(const [p,v] of docs) if(p.startsWith(u+'books/'+k+'/chunks/')) v.blocks.forEach(b=>{if(b.pad) b.src+='#'+b.pad,delete b.pad;}); // (a data URL's fragment: weight without decoding)
+  // pages with their lines as text, split between two chunks; the place saved counts the lines as a page (v104): 1 is the first page's lines, 4 the fourth's
+  const line=(k,l)=>({id:`t01${k}-${l}`,sec:0,t:'p',text:`いぬ ${k}.${l}`,marks:[],fns:[]}),lin=[0,1,2,3,4,5].flatMap(k=>[img(k),...(k%2?[]:[line(k,1),line(k,2),line(k,3)])]);
+  put('lin','Lantern lines',lin,3,{pg:1},{layout:'pages'});
+  for(const k of ['new','mid','les','lin','out']) for(const [p,v] of docs) if(p.startsWith(u+'books/'+k+'/chunks/')) v.blocks.forEach(b=>{if(b.pad) b.src+='#'+b.pad,delete b.pad;}); // (a data URL's fragment: weight without decoding)
 };};
 await t.page.close();const p=t.page=await t.newPage();
 await p.setBypassServiceWorker(true);await p.setRequestInterception(true);
@@ -62,6 +65,12 @@ await t.run(async()=>{
   ok('and opens there, its bookmark as it was',await open()&&(await text('#barTitle small'))==='8 / 20'&&JSON.parse(await rec('mid')).bmm.k1.pid==='b3');
 
   // a lesson
+  // a page with its lines below it, as it loads and then in the reader
+  await boot();await tap('lin');await peek();
+  ok('a page shows with its lines below it, also those in the next chunk',await wait(()=>{const s=document.querySelector('#peek').children[0];return s.querySelector('img')?.naturalWidth===400&&s.querySelectorAll('.pgtext .hp').length===3;})&&(await shown()).w===400);
+  ok('the next page is a picture, not the lines',await wait(()=>document.querySelector('#peek').children.length>=2)&&await p.evaluate(()=>!document.querySelector('#peek').children[1].classList.contains('txt')));
+  await swipeTo(1);ok('the reader opens on the page swiped to, the lines no page',await open()&&(await text('#barTitle small'))==='2 / 6'||console.log(await text('#barTitle small')));
+  ok('and its place is saved as it was counted before',await wait(()=>window.__fs.get('users/u1/marks/lin').pg===2));
   await boot();await tap('les');await peek();await wait(()=>document.querySelectorAll('#peek .pks').length>=2);await swipeTo(1);
   await wait(()=>Math.round(Math.abs(document.querySelector('#peek').scrollLeft)/innerWidth)===1);s=await shown();
   if(process.env.SHOTS_DIR) await p.screenshot({path:join(process.env.SHOTS_DIR,'chapter-loading-lesson-390.png')});
