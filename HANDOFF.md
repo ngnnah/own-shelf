@@ -10,9 +10,10 @@ own-shelf is Nhat's reading app: books, pasted articles, web pages, Kindle notes
 
 ## Open work
 
-1. **Back up shelf on a big library.** `exportShelf` (`store.js`) loads every book, pictures included, into one object before writing the file. With many manga chapters it may run out of memory, as the Notebook did before v83. That is read from the code, not tested. [Pull request 2](https://github.com/ngnnah/own-shelf/pull/2) (v85, not merged as of this note) writes the backup in parts, one book at a time.
-2. **Try the features on a real iPhone** that have only run in headless Chrome: the list [below](#not-yet-tried-on-a-real-iphone).
-3. **Branch `book-pictures`, kept on purpose:** Nhat will return to finish it. Don't delete it. One commit from 2026-12-08: **Picture** in the selection toolbar adds an image after a paragraph, with Remove and Undo (`tests/browser/bookpictures.mjs`). Only the file picker is built, not paste or drop. It started at v14, so bring it up to date with `main` and give it a new `VERSION` first.
+1. **The Notebook crash on the iPhone: not confirmed fixed.** Safari gave up with "A problem repeatedly occurred". Reading three books at a time (v83) wasn't enough; v84 draws and reads a page at a time and hasn't been checked on the phone. That memory is the cause comes from reading the code, not a measurement. If v84 still fails, look first at two places in `app.js`: `nbReadHl` reads the marks of every marked book at the start, eight at a time, and `nbBook` fetches a marked chapter whole when it isn't on the phone.
+2. **Back up shelf on a big library.** `exportShelf` (`store.js`) loads every book, pictures included, into one object before writing the file. With many manga chapters it may run out of memory. That is read from the code, not tested. [Pull request 2](https://github.com/ngnnah/own-shelf/pull/2) (v85, not merged as of this note) writes the backup in parts, one book at a time.
+3. **Try the features on a real iPhone** that have only run in headless Chrome: the list [below](#not-yet-tried-on-a-real-iphone).
+4. **Branch `book-pictures`, kept on purpose:** Nhat will return to finish it. Don't delete it. One commit from 2026-12-08: **Picture** in the selection toolbar adds an image after a paragraph, with Remove and Undo (`tests/browser/bookpictures.mjs`). Only the file picker is built, not paste or drop. It started at v14, so bring it up to date with `main` and give it a new `VERSION` first.
 
 Every other branch on GitHub at this date was merged into `main` and is done with. Some went in as rewritten commits, so Git may still call them unmerged, and a few were later replaced or reverted.
 
@@ -94,7 +95,7 @@ Known gaps, none urgent: Commonplace steps 2 and 3 of its [spec](docs/superpower
 - Count bookmarks with `bmLive`, never `st.bm.length`.
 
 **Memory and storage**
-- A manga chapter is several MB of pictures. Code that walks the library must read a few books at a time and keep only what it needs. Reading them all at once crashed Safari in the Notebook.
+- A manga chapter is several MB of pictures. Code that walks the library must read a few books at a time and keep only what it needs. Reading them all at once is the likely cause of the Notebook crash (Open work).
 - Library search once saved every book it read onto the phone. That is why `{keep: false}` exists.
 
 **iPhone**
@@ -107,7 +108,7 @@ Known gaps, none urgent: Commonplace steps 2 and 3 of its [spec](docs/superpower
 - Fields under 16 px make iOS zoom in. Fix sideways overflow where it starts; `overflow.mjs` checks 375 and 320 px.
 
 **Shelf code**
-- Anything that acts on a whole shelf must work from `META`, or add the books `lzRest` returns, never from the drawn covers alone.
+- Covers are drawn lazily: a longer shelf starts with about 24 in the page. Code or a test that counts or acts on a whole shelf must work from `META`, or add the books `lzRest` returns.
 - A new kind of drop target must join the selector in `placeGhost`.
 - A new way to delete a word must call `deleteWord`.
 
@@ -118,7 +119,7 @@ No one has recorded a check of these. When Nhat confirms one, delete its line.
 - **Adding:** Paste on the shelf and Paste link, with links copied in other apps; restoring a large backup.
 - **Shelf:** dragging books and shelves, collapsing, Grid, the bin and Select books, library search.
 - **Reading:** picture highlights and the page box; the note and word sheets above the keyboard, and whether dragging the page drops it; the scrubber; Book details and the date picker.
-- **Notebook:** Commonplace and its swipe actions.
+- **Notebook:** Highlights and Words on v84, with the full library: do they open and scroll without Safari reloading the page? Also Commonplace and its swipe actions.
 - **Page view:** whether a stray edge swipe now goes only to the shelf. Lesson cards: selecting text, a sideways swipe on a scrolling card, the Japanese font.
 - **Looks and scenes:** smooth scrolling, Scroll's curled edges, the leather band under the notch.
 - **App:** opening offline while signed in, importing a PDF offline, the automatic reload after an update, real launch time.
