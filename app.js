@@ -23,6 +23,8 @@ function toast(m,act){
 const toastHeld=()=>{const t=$('#toast');return t.classList.contains('act')&&(t.matches(':hover')||t.contains(document.activeElement));};
 function toastWait(ms){clearTimeout(toast.t);toast.end=Date.now()+ms;if(!toastHeld())toast.t=setTimeout(toastOff,ms);}
 function toastOff(){clearTimeout(toast.t);toastBlur();$('#toast').classList.remove('on');}
+// Book details and a show's page close a waiting Undo: it would cover their lower buttons and take the taps meant for them
+function undoOff(){const b=$('#toast.on.act button');if(b&&b.textContent==='Undo')toastOff();}
 // focus inside the toast goes back where it came from before the toast changes or goes
 function toastBlur(){const t=$('#toast');if(!t.contains(document.activeElement))return;const b=toast.back;toast.back=null;if(b&&b.isConnected&&b!==document.body)b.focus({preventScroll:true});else document.activeElement.blur();}
 {
@@ -1446,7 +1448,7 @@ async function openDetails(id){
     $('#dSizeName').textContent='';$('#dSizeMeta').textContent='';$('#dSizeMins').textContent='';
     DL.list().then(list=>{if(detId!==id) return;const r=list.find(x=>x.id===id);$('#dSizeName').textContent=r?`${mbOne(r.bytes||0)} on this device`:"Not in this device's downloads";}).catch(()=>{});
   }
-  detWas=detNow();openModal('#detM');
+  detWas=detNow();undoOff();openModal('#detM');
 }
 // Date written quick picks: Today, Yesterday, and a calendar chip with a transparent native date input lying over it,
 // so one tap opens the phone's own picker (iOS has no showPicker() for dates). The date is written the way link import
@@ -3053,7 +3055,7 @@ $('#expDl').onclick=()=>{
 };
 $('#nbBtn').onclick=()=>openNotebook();
 // The Anime page (anime.js): its own view, address ?view=anime, and a show's own page at ?view=anime&show=<id>. The shelf's TV button pushes it; Shelf (or Back) returns.
-AN.init({ls,db:()=>DB,toast,movedToTrash,toTrash,shrinkImage,STAR,HEART,scorePickHTML,scoreMeaning,show,goShelf,fetchPage:helperPage,back:()=>{if(history.state&&history.state.own==='anime') history.back(); else goShelf();}});
+AN.init({ls,db:()=>DB,toast,undoOff,movedToTrash,toTrash,shrinkImage,STAR,HEART,scorePickHTML,scoreMeaning,show,goShelf,fetchPage:helperPage,back:()=>{if(history.state&&history.state.own==='anime') history.back(); else goShelf();}});
 $('#anBtn').onclick=()=>{AN.open();};
 $('#expBook').onclick=()=>openExport('book');
 
