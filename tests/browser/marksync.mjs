@@ -213,6 +213,8 @@ await t.run(async()=>{
   await nudge(A);await sleep(500);
   await A.click('#bHome');await A.waitForSelector('#shelf:not(.hidden)');
   await A.evaluate(()=>document.querySelector('#bin').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true})));await A.waitForSelector('#binMenu:not(.hidden)');await A.evaluate(()=>document.querySelector('#binMenu [data-bm="pick"]').click());await A.waitForSelector('#pickBar:not(.hidden)');
+  await A.evaluate(()=>scrollTo(0,document.documentElement.scrollHeight));await sleep(150); // clear of the select bar
+  ok('the shelf scrolls its last book clear of the select bar',await A.evaluate(()=>document.querySelector('.cover[data-open]').getBoundingClientRect().bottom<=document.querySelector('#pickBar').getBoundingClientRect().top));
   await A.click('.cover[data-open]');await A.click('#pickDel');
   await A.waitForSelector('#confirmM:not(.hidden)');const typed=true;await A.type('#cfInput','yes');await A.click('#cfGo');
   await sleep(4000);
@@ -344,6 +346,7 @@ await t.run(async()=>{
   const kept=(await srvMark()).hl.length;
   await S.evaluate(()=>document.querySelector('#bin').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true})));await S.waitForSelector('#binMenu:not(.hidden)');
   await S.evaluate(()=>document.querySelector('#binMenu [data-bm="pick"]').click());await S.waitForSelector('#pickBar:not(.hidden)');
+  await S.evaluate(()=>scrollTo(0,document.documentElement.scrollHeight));await sleep(150); // clear of the select bar
   await S.click('.cover[data-open]');await S.click('#pickDel');await S.waitForSelector('#confirmM:not(.hidden)');await S.type('#cfInput','yes');await S.click('#cfGo');await sleep(2500);
   const trashKinds=()=>X.evaluate(()=>Object.entries(JSON.parse(localStorage.getItem('__fs')||'{}')).filter(([k])=>k.includes('/trash/')).map(([,v])=>v.kind));
   ok('removed with its highlights: in the Trash, marks kept ('+kept+')',(await trashKinds()).includes('book')&&(await srvMark()).hl.length===kept);

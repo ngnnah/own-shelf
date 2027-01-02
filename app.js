@@ -380,7 +380,7 @@ function bookHTML(m){
 // A shelf draws only the covers near its left edge, and the List view its first LZ_ROWS rows; the rest (kept in LZ, by the box's data-lz) is
 // added as you scroll to it (Nhat, 2027-01-02: "try lazy loading for all book items and shelves"). The covers are plain CSS, so what this saves
 // is elements: a library of a thousand chapters had some fifteen thousand of them on the main page.
-const LZ=[],LZ_ROWS=60,lzN=()=>Math.ceil(innerWidth/130)+6;
+const LZ=[],LZ_ROWS=60,lzN=()=>Math.max(24,Math.ceil(innerWidth/130)+6);
 function lazyHTML(l,html,n){const k=l.length>n+4?n:l.length;if(k===l.length) return {html:l.map(html).join(''),at:''};LZ.push({l:l.slice(k),html});return {html:l.slice(0,k).map(html).join(''),at:` data-lz="${LZ.length-1}"`};}
 const booksDiv=l=>{const z=lazyHTML(l,bookHTML,lzN());return `<div class="books"${z.at}>${z.html}</div>`;};
 function lzFill(box,n){
@@ -3354,13 +3354,19 @@ function nbView(){
   if(prefs.hlGroup==='color') list=[...byColor(list.filter(e=>!e.bm)).flatMap(([,l])=>l),...list.filter(e=>e.bm)];
   const top=list.slice(0,NB.n);return {base,list,top,rest,wait:top.filter(e=>e.wait).length};
 }
+// Chips redrawn while books load keep their elements, so a tap in progress lands
+function chipsDraw(box,html){
+  const t=document.createElement('template');t.innerHTML=html;const now=[...t.content.children],was=[...box.children];
+  if(now.length!==was.length||now.some((c,i)=>c.dataset.f!==was[i].dataset.f)){box.replaceChildren(...now);return;}
+  now.forEach((c,i)=>{const w=was[i];w.setAttribute('aria-pressed',c.getAttribute('aria-pressed'));if(w.innerHTML!==c.innerHTML) w.innerHTML=c.innerHTML;});
+}
 function renderNotebook(){
   const box=$('#nbList'),more=$('#nbMore');NB.drawn=true;NB.first&&NB.first();
   if(!NB.items.length){more.classList.add('hidden');box.innerHTML='<div class="empty">No highlights yet.<br>Select any passage while reading and pick a color.</div>';return;}
   const v=nbView(),{base,list,top,rest}=v;nbLoad(v);
   const counts={note:base.filter(e=>e.note).length,bm:base.filter(e=>e.bm).length};base.forEach(e=>{if(!e.bm) counts[e.color]=(counts[e.color]||0)+1;});
   const chip=(f,label,sw)=>counts[f]||NB.f===f?`<button class="chip" aria-pressed="${NB.f===f}" data-f="${f}">${sw===2?bmIcon():sw?`<i style="background:var(--${f}S)"></i>`:''}${label} ${counts[f]||0}</button>`:'';
-  $('#nbChips').innerHTML=`<button class="chip" aria-pressed="${NB.f==='all'}" data-f="all">All ${base.length}</button>`+chip('note','With note')+BY_MEANING.map(c=>chip(c,esc(meaning(c)),true)).join('')+chip('bm','Bookmarks',2);
+  chipsDraw($('#nbChips'),`<button class="chip" aria-pressed="${NB.f==='all'}" data-f="all">All ${base.length}</button>`+chip('note','With note')+BY_MEANING.map(c=>chip(c,esc(meaning(c)),true)).join('')+chip('bm','Bookmarks',2));
   const card=e=>e.wait?`<div class="hwait" aria-hidden="true"><b>${esc(e.title)}</b><i></i></div>`
     :e.bm?`<div class="hcard bmcard" tabindex="0" data-book="${e.book}" data-bmk="${esc(e.id)}" data-pid="${esc(e.pid)}"><div class="sec">${bmTag()} · <b>${esc(e.title)}</b>${e.section?` · ${esc(e.section)}`:''}</div><p class="q">${e.pagePic?pagePic(e.pagePic,e.full):esc(wordsOf(e.full,12))}</p></div>`
     :`<div class="hcard" style="border-left-color:var(--${e.color}S)" tabindex="0" data-book="${e.book}" data-hl="${e.id}"><div class="sec"><b>${esc(e.title)}</b>${e.section?` · ${esc(e.section)}`:''}</div><p class="q">${e.pic?picCard(e.pic):e.text.map(esc).join(' <span style="color:var(--muted)">¶</span> ')}</p>${e.note?`<div class="nt">${noteHTML(e.note)}</div>`:''}</div>`;
@@ -4075,7 +4081,7 @@ function wdChips(){
   wdProgress(); // To sort's Fact and Undo change the cards too
   const n=SORT.items?sortBase().filter(it=>!it.h.study).length:null;
   $('#wdCtrl').classList.toggle('hidden',!(WORDS&&WORDS.size)&&!(SORT.items&&SORT.items.length));
-  $('#wdChips').innerHTML=WD_CHIPS.map(([f,l])=>`<button class="chip" aria-pressed="${WD.f===f}" data-f="${f}">${l}${f==='sort'&&n!==null?` (${n})`:''}</button>`).join('');
+  chipsDraw($('#wdChips'),WD_CHIPS.map(([f,l])=>`<button class="chip" aria-pressed="${WD.f===f}" data-f="${f}">${l}${f==='sort'&&n!==null?` (${n})`:''}</button>`).join(''));
 }
 // The Progress panel at the top of the tab, over every card whatever the chips, search and book filter show: the
 // counts line under the title, the figures (vocab.js progress(), which says what each counts), the streak, Study, and

@@ -222,7 +222,7 @@ await t.run(async()=>{
   ok('the Words tab is tab=words (no filter while All)',q()==='?view=notebook&tab=words'&&(await tabNow())==='wd');
   await page.$eval('#wdChips [data-f="facts"]',b=>b.click()); // the chips are drawn again when To sort's count comes
   ok('a Words chip is filter=',q()==='?view=notebook&tab=words&filter=facts');
-  await page.click('#wdChips [data-f="sort"]');
+  await page.$eval('#wdChips [data-f="sort"]',b=>b.click());
   ok('To sort is filter=sort',q()==='?view=notebook&tab=words&filter=sort');
   await page.click('#wdChips [data-f="words"]');
   await page.select('#wdBook',qeId);
