@@ -53,6 +53,11 @@ Known gaps, none urgent: Commonplace steps 2 and 3 of its [spec](docs/superpower
 
 **Books of pages** (manga). `isPages`: every block is a picture, or `doc.layout` is `'pages'` (lesson chapters with text cards and furigana). They open in page view, right to left. Titles like "Name · 46.5. Title" make a series (`chapNum`, `seriesOf`, `shelfParts`).
 
+**Writing a lesson file.** A lesson chapter arrives as a backup file (below), never by pasting: only Restore converts furigana. `tests/browser/lessonpages.mjs` has a full example.
+- The `doc` needs `layout: 'pages'`, `words: 0`, no `notes` and at least one picture; every block needs its own `id`. Each picture is a page; the text blocks between two pictures make one card.
+- Furigana in a block's `text`: `{漢字|かんじ}`. The left side needs a kanji, the right side only kana. Restore stores the plain text plus `ruby` offsets (`rubyBlock`).
+- A paragraph (`t: 'p'`) says what it is with `les`. `jp` starts an item and `exjp` an example inside it; each is followed by its `ro` (romaji), `words` (word by word) and `mean` (meaning). `rule` and `q` each start an item of their own, and `a` answers the `q`. `jp` and `exjp` get a Listen button when they hold Japanese and no Latin letters, Quiz covers `mean`, and `a` is always covered until tapped. A block without `les` is drawn as plain text and ends the item.
+
 **Notebook.** The marks, which are small, give the order and the counts. Highlights shows 20 cards at a time (`NB_PAGE`) and reads a book only for a card on show or a search, two at once (`NB_PAR`). What it read is kept on the device (`nbBook`), so a reload carries on from there. Words reads only books with a Coral highlight, three at a time (`BOOK_PAR`).
 
 **Shelf.** Covers and list rows are drawn as you reach them (`lazyHTML`, `lzFill`), so the page doesn't hold the whole shelf.
