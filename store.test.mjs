@@ -619,6 +619,25 @@ const errs=[];
   ok('clear: any other failure → error',!x.r.ok&&x.r.why==='error'&&x.r.dead);
 }
 
+// a store or a server that never answers: the book is read another way, or the app is told there was no answer, never a wait for ever
+{
+  const never=()=>new Promise(()=>{}),waits={device:20,server:40},block={id:'b0',t:'p',text:'hi'};
+  const setup=async(over,pages)=>{
+    const f=fakeFirestore();
+    await f.fs.setDoc(f.fs.doc({},'users','u','books','x'),{id:'x',title:'X',words:1,nChunks:1});
+    await f.fs.setDoc(f.fs.doc({},'users','u','books','x','chunks','0'),{i:0,blocks:[block]});
+    return makeCloud({...f.fs,...over},{},'u',{marks:2,waits,pages:pages&&{get:async()=>null,save(){},is:()=>false,online:()=>true,...pages}});
+  };
+  const parts=[{i:0,blocks:[block]}];
+  let c=await setup({getDocFromCache:never,getDocsFromCache:never},{get:never,fetch:async(id,n)=>n===1?parts:[]});
+  ok('hang: the device\'s stores never answer → the book comes from the server',(await c.get('doc:x'))?.blocks.length===1);
+  c=await setup({getDocsFromCache:never,getDocs:never},{fetch:async()=>{throw new Error('no answer');}});
+  ok('hang: nor does the server → the read fails (it is not "no such book")',await c.get('doc:x').then(()=>false,()=>true));
+  c=await setup({getDocFromCache:never,onSnapshot:()=>()=>{}});
+  const w=await c.openState('x',()=>{});
+  ok('hang: a book\'s marks never answer → it opens, known to be from the cache',w.state===undefined&&w.fromCache);w.close();
+}
+
 ok('no write errors',errs.length===0);
 // ---- a backup in parts, and reading one back a slice at a time
 {

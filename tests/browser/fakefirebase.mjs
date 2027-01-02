@@ -114,14 +114,26 @@ ${SEMANTICS}
 const memOk=()=>{if(!navigator.onLine||localStorage.getItem('__memwritefail')||!localStorage.getItem('__pagesauth')) throw Object.assign(new Error('boom'),{code:'unavailable'});window.__memWrites=(window.__memWrites||0)+1;};
 export async function setDoc(r,v,o){if(r.mem){if(localStorage.getItem('__memhang')) return new Promise(()=>{});memOk();docs.set(r.path,applySet(docs.get(r.path),v,o));save();notify();return;}docs.set(r.path,applySet(docs.get(r.path),v,o));cache.add(r.path);save();notify();}
 export async function deleteDoc(r){docs.delete(r.path);if(!r.mem) cache.delete(r.path);save();notify();}
-export async function getDoc(r){window.__reads++;await wait(LAT);if(localStorage.getItem('__docfail')==='1'&&r.path.split('/').length===4&&r.path.split('/')[2]==='books'){localStorage.setItem('__docfail','0');throw Object.assign(new Error('Failed to get document because the client is offline.'),{code:'unavailable'});}   // __docfail=1: the next read of a book's header fails once
+// __memdead: its reads never answer at all. __memstall=1: the next one doesn't, nor any after it until the network is turned off and on (disableNetwork), never answer
+let stalled=false;export const disableNetwork=async()=>{note('offnet');stalled=false;},enableNetwork=async()=>{note('onnet');};
+const never=()=>new Promise(()=>{});
+export async function getDoc(r){
+  if(r.mem){if(!navigator.onLine) throw Object.assign(new Error('Failed to get document because the client is offline.'),{code:'unavailable'});
+    if(!localStorage.getItem('__pagesauth')||localStorage.getItem('__memfail')) throw Object.assign(new Error('boom'),{code:'permission-denied'});
+    if(localStorage.getItem('__memdead')) return never();
+    const st=Number(localStorage.getItem('__memstall')||0);if(st){localStorage.setItem('__memstall',st-1);stalled=true;}if(stalled) return never();
+    await wait(LAT);if(localStorage.getItem('__memempty')) throw Object.assign(new Error('Failed to get document because the client is offline.'),{code:'unavailable'});
+    window.__memReads=(window.__memReads||0)+1;return snap(r.path);}   // server only: nothing enters the cache
+  window.__reads++;await wait(LAT);if(localStorage.getItem('__docfail')==='1'&&r.path.split('/').length===4&&r.path.split('/')[2]==='books'){localStorage.setItem('__docfail','0');throw Object.assign(new Error('Failed to get document because the client is offline.'),{code:'unavailable'});}   // __docfail=1: the next read of a book's header fails once
   if(docs.has(r.path)){cache.add(r.path);save();}L('get',r.path,docs.has(r.path)?[r.path]:[]);return snap(r.path);}
 export async function getDocFromCache(r){await wait(CLAT);if(!cache.has(r.path)) throw Object.assign(new Error('Failed to get document from cache.'),{code:'unavailable'});return snap(r.path);}
 export async function getDocs(c){
   if(c.mem){if(!navigator.onLine) throw Object.assign(new Error('Failed to get documents from server. Client is offline.'),{code:'unavailable'});
     if(!localStorage.getItem('__pagesauth')||localStorage.getItem('__memfail')) throw Object.assign(new Error('boom'),{code:'permission-denied'});
+    if(localStorage.getItem('__memdead')||localStorage.getItem('__memstall')==='1') return never();
     await wait(LAT);if(localStorage.getItem('__memempty')) return query([]);   // what the SDK answers when it decides it is offline: its cache, which is empty (no error)
     const k=under(c.path);window.__memReads=(window.__memReads||0)+Math.max(1,k.length);return query(k);}   // server only: nothing enters the cache
+  if(localStorage.getItem('__chunkhang')&&c.path.endsWith('/chunks')) return never();   // the first Firestore's answer never comes either
   await wait(LAT);if(localStorage.getItem('__chunkfail')&&c.path.endsWith('/chunks')) throw Object.assign(new Error('Failed to get documents from server.'),{code:'unavailable'});
   const k=under(c.path);window.__reads+=Math.max(1,k.length);L('list',c.path,k);k.forEach(p=>cache.add(p));save();return query(k);}
 export async function getDocsFromCache(c){await wait(CLAT);return query(under(c.path).filter(p=>cache.has(p)));}
