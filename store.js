@@ -270,11 +270,21 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
     return null;
   }
   function pagesDoc(id, head, keep = true, see) {
-    const fk = keep ? id : id + '#nokeep';
-    if (!flights.has(fk)) flights.set(fk, pagesRead(id, head, keep, see).finally(() => flights.delete(fk)));
-    return flights.get(fk);
+    const fk = keep ? id : id + '#nokeep', on = flights.get(fk);
+    if (on) { if (see) watchFlight(on, see); return on.p; }
+    const fl = { parts: [], see }; flights.set(fk, fl);
+    // the chunks are noted as they come, for an open that joins: the read may be a prefetch, or an open given up
+    fl.part = (p, n, numbered) => { fl.parts.push([p, n, numbered]); if (fl.see) try { fl.see.part(p, n, numbered); } catch (e) {} };
+    fl.p = pagesRead(id, head, keep, see, false, fl.part).finally(() => { flights.delete(fk); fl.parts = []; });
+    return fl.p;
   }
-  async function pagesRead(id, head, keep = true, see, again) {
+  // A chapter opened while it is being read already: what has come is shown at once, and the rest as it comes
+  async function watchFlight(fl, see) {
+    try { await see.begin(); } catch (e) { return; }
+    const had = fl.parts.slice(); fl.see = see;
+    for (const a of had) try { see.part(...a); } catch (e) {}
+  }
+  async function pagesRead(id, head, keep = true, see, again, part) {
     const { nChunks, ...rest } = head, want = nChunks || 1, mine = p => (p.slim || 0) === cutAt(head);
     const build = parts => ({ ...rest, blocks: parts.slice(0, nChunks || parts.length).flatMap(p => p.blocks || []) });
     const byI = list => list.sort((a, b) => a.i - b.i);
@@ -289,7 +299,7 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
     if (!pages.online()) return null;
     let parts;
     try {
-      parts = await (see && !head.slim ? inReadingOrder(id, want, see, head) : pages.fetch(id, want));
+      parts = await (see && part && !head.slim ? inReadingOrder(id, want, see, head, part) : pages.fetch(id, want, undefined, part && !head.slim ? p => part(p, want, !head.layout) : undefined));
     } catch (e) { parts = null; }
     if (!again && (!parts || !parts.every(mine))) {   // its pages may have been removed since this header was read (slim)
       const s = await within(fs.getDoc(ref('books', id)), waits.device).catch(() => null), h = s && s.exists() ? s.data() : null;
@@ -301,23 +311,26 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
     if (keep) { from.set(id, 'server'); pages.save(id, doc); }   // not waited for
     return doc;
   }
-  // A book opened at a page (see): that page's chunk first, then those after it, then those before, each given to see.part(chunk, n) as it
-  // comes. see.begin() → { pid } (the page's block) or { pg } (its number, from 0); see.at: its chunk, when known. All of the chunks are
-  // needed anyway, so a wrong guess costs nothing but order. A lesson's pages can't be told from a number, so it is read from its start.
-  async function inReadingOrder(id, n, see, head) {
-    const out = new Map(), got = p => { if (!out.has(p.i)) { out.set(p.i, p); try { see.part(p, n); } catch (e) {} } };
+  // A book opened at a page (see): that page's chunk first, alone, so nothing shares the connection with it, then those after it and those
+  // before, the nearest first, each given to see.part(chunk, n, numbered) as it comes (numbered: not a lesson). see.begin() → { pid } (the
+  // page's block) or { pg } (its number, from 0, or 'last'); see.at: its chunk, when known. All of the chunks are needed anyway, so a wrong
+  // guess costs nothing but order. A lesson's pages can't be told from a number, so it is read from its start.
+  async function inReadingOrder(id, n, see, head, part) {
+    const out = new Map(), got = p => { if (!out.has(p.i)) { out.set(p.i, p); part(p, n, !head.layout); } };
     const fetch = async list => { for (const p of await pages.fetch(id, n, list, got)) got(p); };
     const { pid, pg } = await see.begin(), k = pid ? blockNo(pid) : pg, seen = new Map();
-    let c = see.at >= 0 && see.at < n ? see.at : pid || (k > 0 && !head.layout) ? guessChunk(k, n) : 0, at = 0;
+    let c = see.at >= 0 && see.at < n ? see.at : pg === 'last' ? n - 1 : pid || (k > 0 && !head.layout) ? guessChunk(k, n) : 0, at = pg === 'last' ? n - 1 : 0;
     for (let turn = 0; turn < 3 && c >= 0 && !seen.has(c); turn++) {
-      if (!pid && (k === 0 || head.layout)) break;
+      if (!pid && (!(k > 0) || head.layout)) break;
       await fetch([c]);
       const p = out.get(c);
       if ((p.blocks || []).some(b => pid ? b.id === pid : blockNo(b.id) === k)) { at = c; break; }
       const r = rangeOf(p); if (!r) break;
       seen.set(c, r); c = guessChunk(k, n, seen);
     }
-    const rest = Array.from({ length: n }, (_, i) => (at + i) % n).filter(i => !out.has(i));
+    if (!out.has(at)) await fetch([at]);
+    const on = Array.from({ length: n - at - 1 }, (_, i) => at + 1 + i), back = Array.from({ length: at }, (_, i) => at - 1 - i);
+    const rest = [...on.slice(0, 2), ...back.slice(0, 1), ...on.slice(2), ...back.slice(1)].filter(i => !out.has(i));
     if (rest.length) await fetch(rest);
     return [...out.values()];
   }

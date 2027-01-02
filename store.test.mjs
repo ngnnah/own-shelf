@@ -766,10 +766,20 @@ const errs=[];
   // opened at a page: that one first, those after it next
   const see=(o,part)=>({see:{at:-1,begin:async()=>o,part}});
   x=await lab(pics(20),[2,2,2,2,2,2,2,2,2,2]);let seen=[],d=await x.C.get('doc:x',see({pid:'b13'},(p,n)=>seen.push(p.i+'/'+n)));
-  ok('see: the page\'s chunk first, then those after it, then those before',x.log.join()==='6,7,8,9,0,1,2,3,4,5'&&seen.join()===x.log.map(i=>i+'/10').join());
+  ok('see: the page\'s chunk first, then those around it, going on before going back',x.log.join()==='6,7,8,5,9,4,3,2,1,0'&&seen.join()===x.log.map(i=>i+'/10').join());
   ok('see: the book comes whole, in order, and is saved so',d.blocks.map(b=>b.id).join()===pics(20).map(b=>b.id).join()&&x.log.saved.blocks.length===20);
   x=await lab(pics(20),[2,2,2,2,2,2,2,2,2,2]);await x.C.get('doc:x',see({pg:9},()=>{}));ok('see: by the page\'s number',x.log[0]===4&&x.log.length===10);
   x=await lab(lesson,[2,2,2,2,2,2,2],{layout:'pages'});await x.C.get('doc:x',see({pg:5},()=>{}));ok('see: a lesson from its start',x.log.join()==='0,1,2,3,4,5,6');
+  x=await lab(pics(8),[2,2,2,2]);await x.C.get('doc:x',see({pg:'last'},()=>{}));ok('see: going back into a chapter, from its end',x.log.join()==='3,2,1,0');
+  // a chapter opened while it is being read ahead, or again after Cancel
+  {let go;const gate=new Promise(r=>{go=r;}),asked=[];
+   x=await lab(pics(6),[2,2,2],{},{fetch:async(id,n,only,part)=>{const out=[];for(const i of only||[0,1,2]){asked.push(i);if(i===1) await gate;const p={i,blocks:pics(6).slice(i*2,i*2+2)};if(part) part(p);out.push(p);}return out;}});
+   const ahead=x.C.prefetch('x');for(let i=0;i<20;i++) await Promise.resolve();await new Promise(r=>setTimeout(r));
+   const a=[],b=[],o1=x.C.get('doc:x',see({pg:0},p=>a.push(p.i)));await new Promise(r=>setTimeout(r));
+   ok('see: a chapter already being read ahead shows what has come',a.join()==='0');
+   const o2=x.C.get('doc:x',see({pg:0},(p,n,num)=>b.push(p.i+'/'+n+num)));await new Promise(r=>setTimeout(r));go();
+   const [,d1,d2]=await Promise.all([ahead,o1,o2]);
+   ok('see: and the rest as it comes, to the last who asked, each chunk read once',b.join()==='0/3true,1/3true,2/3true'&&asked.join()==='0,1,2'&&d1.blocks.length===6&&d2.blocks.length===6);}
   x=await lab(pics(8),[2,2,2,2]);d=await x.C.get('doc:x',see({pid:'gone'},()=>{throw new Error('x');}));
   ok('see: a page that is nowhere: the book opens all the same',d.blocks.length===8&&x.log.length===4);
 

@@ -1621,67 +1621,87 @@ let blockIndex={},order={},secOf={},picIndex={}; // picIndex: the open book's pi
 const BUSY_OUT=4000;
 let busyT=0;
 function busy(on){clearTimeout(busyT);$('#busy').classList.toggle('hidden',!on);$('#busyOut').classList.add('hidden');if(on) busyT=setTimeout(()=>$('#busyOut').classList.remove('hidden'),BUSY_OUT);}
-// The pages of a chapter that is still coming, over the screen: the one asked for and, in page view, those after it as they arrive, to
-// swipe on through. They are only looked at: nothing of the book is open until it is whole, so no place, mark or progress can be saved
-// from a part of it. The reader then opens at the page on screen, and this goes once the reader has drawn it (a picture not decoded
-// yet would flash white between the two).
-// PK: the chapter being shown: got (its chunks by number), n (how many), from (the first page's block, once known), pages (drawn), moved (swiped)
+// The pages of a chapter that is still coming, over the screen: the one asked for and, in page view, the others as they arrive, to turn
+// to by a swipe, a click or a key, as in the pager. A page not in yet has a slide that says so and becomes the page when it comes. They
+// are only looked at: nothing of the book is open until it is whole, so no place, mark or progress can be saved from a part of it. The
+// reader then opens at the page on screen, and this goes once the reader has drawn it (a picture not decoded yet would flash white
+// between the two).
+// PK: the chapter being shown: got (its chunks by number), n (how many), from (the page asked for: its chunk and block, once known),
+// lead (the slides before that page: as many as the pages before it, or one when their number isn't known), back (those of them that are in,
+// by their distance from it: -1 …), pages (it and those after it, without a gap), at (the slide on screen), moved (turned by the reader)
 let peekN=0,PK=null;
 const pkBox=$('#peek');
 function peekShow(){pkBox.classList.remove('hidden');$('#busy').classList.add('peeking');}
-// o: {src: a small copy to show first, pid: the block asked for, or pg: the page's number from 0, more: false for that page alone}
+// o: {src: a small copy to show first, pid: the block asked for, or pg: the page's number from 0 or 'last', more: false for that page alone}
 function peekStart(o){
-  peekOff();PK={...o,got:new Map(),n:0,from:null,pages:[],moved:false};
+  peekOff();PK={...o,got:new Map(),n:0,from:null,lead:0,back:new Map(),pages:[],at:0,moved:false};
   pkBox.dir=pgRtl()?'rtl':'ltr';pkBox.classList.toggle('alone',o.more===false);
   if(!o.src) return;
   const k=PK,i=new Image();i.src=o.src;i.alt='';
   i.decode().then(()=>{if(PK!==k||k.pages.length) return;const s=document.createElement('div');s.className='pks';s.append(i);pkBox.replaceChildren(s);peekShow();},()=>{});
 }
-// a chunk has come: p {i, blocks}, n: how many the chapter has
-function peekPart(p,n){
+// a chunk has come: p {i, blocks}, n: how many the chapter has, numbered: its pages are pictures, which can be counted by their ids (not a lesson's)
+function peekPart(p,n,numbered){
   const k=PK;if(!k) return;
   k.got.set(p.i,p);k.n=n;$('#busyN').textContent=n>1?` ${k.got.size} of ${n}`:'';
-  const upTo=c=>{const l=[];for(;k.got.has(c);c++) l.push(...k.got.get(c).blocks);return {blocks:l,whole:c>=n};};
+  const upTo=c=>{const l=[];for(;k.got.has(c);c++) l.push(...k.got.get(c).blocks);return {blocks:l,whole:c>=n,end:c};};
   // a run of text goes on into the next chunk unless a picture or the chapter's end closes it
   const closed=({blocks,whole})=>{const l=pagesOf({blocks});if(l.length&&l[l.length-1].text&&!whole) l.pop();return l;};
+  const pics=p=>numbered&&p.blocks.every(x=>x.t==='img'),has=(p,pid)=>p.blocks.some(b=>b.id===pid);
   if(!k.from){
-    if(k.pid){if(p.blocks.some(b=>b.id===k.pid)) k.from={c:p.i,pid:k.pid};}
-    else{
-      const l=closed(upTo(0));
-      if(l.length>k.pg){const pid=l[k.pg].pid;k.from={c:[...k.got.values()].find(x=>x.blocks.some(b=>b.id===pid)).i,pid};}
-      else{const b=p.blocks.every(x=>x.t==='img')&&p.blocks.find(x=>blockNo(x.id)===k.pg);if(b) k.from={c:p.i,pid:b.id};} // numbered from 0, as the app numbers them
-    }
+    const front=upTo(0),l=closed(front);
+    if(k.pid){if(has(p,k.pid)) k.from={c:p.i,pid:k.pid};}
+    else if(k.pg==='last'){const e=p.i===n-1&&pagesOf(p).pop();if(e) k.from={c:p.i,pid:e.pid};}
+    else if(l.length>k.pg){const pid=l[k.pg].pid;k.from={c:[...k.got.values()].find(x=>has(x,pid)).i,pid};}
+    else{const b=pics(p)&&p.blocks.find(x=>blockNo(x.id)===k.pg);if(b) k.from={c:p.i,pid:b.id};} // numbered from 0, as the app numbers them
     if(!k.from) return;
+    const at=k.from.c<front.end?l.findIndex(x=>x.blocks.some(b=>b.id===k.from.pid)):-1,no=blockNo(k.from.pid);
+    k.lead=k.more===false?0:at>=0?at:pics(k.got.get(k.from.c))&&no>=0?no:1;k.at=k.lead;
+    if(at>=0) l.slice(0,k.lead).forEach((x,i)=>k.back.set(i-k.lead,x));
   }
-  const r=upTo(k.from.c),at=r.blocks.findIndex(b=>b.id===k.from.pid),l=closed({...r,blocks:r.blocks.slice(at)}),was=k.pages.length;
+  const r=upTo(k.from.c),l=closed({...r,blocks:r.blocks.slice(r.blocks.findIndex(b=>b.id===k.from.pid))}),was=k.pages.length,no=blockNo(k.from.pid);
   k.pages=k.more===false?l.slice(0,1):l;
-  if(k.pages.length===was) return;
-  const add=k.pages.slice(was).map(p=>{const s=document.createElement('div');s.className='pks';
-    if(p.text){s.classList.add('txt');s.innerHTML='<div class="pkcard">'+p.blocks.filter(b=>b.les!=='a'&&!(b.les==='mean'&&prefs.lesQuiz)).map(b=>blockHTML(b,false,true).replace(/ id="h-[^"]*"/,'')).join('')+'</div>';}
-    return s;});
-  k.slides=(k.slides||[]).concat(add);
-  if(was){if(k.slides[0].isConnected){pkBox.append(...add);peekFill();}return;} // the first is still being decoded: they go in with it
-  const first=()=>{if(PK!==k) return;pkBox.replaceChildren(...k.slides);pkBox.scrollLeft=0;peekFill();peekShow();};
+  const late=[]; // pages before the one asked for that have come now
+  if(k.lead&&pics(k.got.get(k.from.c))) for(const q of k.got.values()) if(pics(q)) for(const b of q.blocks){const i=blockNo(b.id)-no;if(i<0&&i>=-k.lead&&!k.back.has(i)){k.back.set(i,{pid:b.id,text:false,blocks:[b]});late.push(i);}}
+  if(!k.pages.length) return;
+  const whole=r.whole||k.more===false;
+  if(!k.slides) k.slides=Array.from({length:k.lead},(_,i)=>peekSlide(k.back.get(i-k.lead)));
+  else late.forEach(i=>peekSlide(k.back.get(i),k.slides[k.lead+i]));
+  for(let i=was;i<k.pages.length;i++) k.slides[k.lead+i]=peekSlide(k.pages[i],k.slides[k.lead+i]); // the first of them takes the slide that waited
+  const end=k.lead+k.pages.length;
+  if(whole) k.slides.splice(end).forEach(s=>s.remove());else if(!k.slides[end]) k.slides[end]=peekSlide();
+  if(was){if(k.slides[0].isConnected){pkBox.append(...k.slides.filter(s=>!s.isConnected));peekFill();}return;} // the first is still being decoded: they go in with it
+  const first=()=>{if(PK!==k) return;pkBox.replaceChildren(...k.slides);peekShow();pkBox.scrollLeft=(pgRtl()?-1:1)*k.lead*pkBox.clientWidth;peekFill();};
   if(k.pages[0].text){first();return;}
-  const i=new Image();i.src=k.pages[0].blocks[0].src;i.alt='';add[0].append(i);i.decode().then(first,first);
+  const i=new Image();i.src=k.pages[0].blocks[0].src;i.alt='';k.slides[k.lead].append(i);i.decode().then(first,first);
 }
-const peekAt=()=>Math.min(PK.pages.length-1,Math.max(0,Math.round(Math.abs(pkBox.scrollLeft)/(pkBox.clientWidth||1))));
+// a slide: of page p (its picture comes with peekFill), or of one not in yet; s: the slide that waited for it
+function peekSlide(p,s=document.createElement('div')){
+  s.className='pks'+(p?p.text?' txt':'':' wait');
+  s.innerHTML=!p?'<p>Loading this page…</p>':p.text?'<div class="pkcard">'+p.blocks.filter(b=>b.les!=='a'&&!(b.les==='mean'&&prefs.lesQuiz)).map(b=>blockHTML(b,false,true).replace(/ id="h-[^"]*"/,'')).join('')+'</div>':'';
+  return s;
+}
+const peekOf=i=>i<PK.lead?PK.back.get(i-PK.lead):PK.pages[i-PK.lead];
+const peekAt=()=>Math.min(pkBox.children.length-1,Math.max(0,Math.round(Math.abs(pkBox.scrollLeft)/(pkBox.clientWidth||1))));
 function peekFill(){ // the pages near the one on screen hold their picture, as in the pager
   if(!PK||!PK.pages.length) return;const at=peekAt();
-  [...pkBox.children].forEach((s,i)=>{const p=PK.pages[i],im=s.querySelector(':scope>img');if(!p||p.text) return;
+  [...pkBox.children].forEach((s,i)=>{const p=peekOf(i),im=s.querySelector(':scope>img');if(!p||p.text) return;
     if(Math.abs(i-at)<=2){if(!im){const e=document.createElement('img');e.alt='';e.decoding='async';e.draggable=false;e.src=p.blocks[0].src;s.append(e);}}else if(im) im.remove();});
 }
 let pkT=0,pkFinger=0;
-pkBox.addEventListener('scroll',()=>{if(!PK||!PK.pages.length) return;pkT=performance.now();if(peekAt()!==(PK.at||0)){PK.at=peekAt();PK.moved=true;peekFill();}},{passive:true});
+pkBox.addEventListener('scroll',()=>{if(!PK||!PK.pages.length) return;pkT=performance.now();if(peekAt()!==PK.at){PK.at=peekAt();PK.moved=true;peekFill();}},{passive:true});
 for(const k of ['touchstart','touchend','touchcancel']) pkBox.addEventListener(k,e=>{pkFinger=e.touches.length;pkT=performance.now();},{passive:true});
-pkBox.onclick=e=>{ // the sides turn the page, as in the pager
-  if(!PK||!PK.pages.length) return;const x=e.clientX/innerWidth,d=x<1/3?-1:x>2/3?1:0;
-  if(d){const to=Math.max(0,Math.min(PK.pages.length-1,peekAt()+(pgRtl()?-d:d)));pkBox.scrollTo({left:(pgRtl()?-1:1)*to*pkBox.clientWidth});}
-};
-// The chapter is whole: a swipe under way is let finish. → the page the reader should open at, if it isn't the one asked for
-async function peekEnd(){
+function peekGo(d){ // d pages on, or back
+  if(!PK||!PK.pages.length||PK.more===false||pkBox.matches('.hidden,.done')) return;
+  const to=Math.max(0,Math.min(pkBox.children.length-1,peekAt()+d));pkBox.scrollTo({left:(pgRtl()?-1:1)*to*pkBox.clientWidth});
+}
+pkBox.onclick=e=>{const x=e.clientX/innerWidth,d=x<1/3?-1:x>2/3?1:0;if(d) peekGo(pgRtl()?-d:d);}; // the sides turn the page, as in the pager
+// The chapter, d, is whole: a turn under way is let finish. → the page the reader should open at, if it isn't the one asked for
+async function peekEnd(d){
   for(const end=performance.now()+3000;PK&&performance.now()<end&&(pkFinger||performance.now()-pkT<160);) await new Promise(r=>setTimeout(r,40));
-  return PK&&PK.moved?PK.pages[peekAt()].pid:null;
+  if(!PK||!PK.moved||!PK.from) return null;
+  const l=pagesOf(d),a=l.findIndex(p=>p.blocks.some(b=>b.id===PK.from.pid)); // counted from the page asked for: the one on screen may not have come yet
+  return a<0?null:l[Math.max(0,Math.min(l.length-1,a+peekAt()-PK.lead))].pid;
 }
 function peekOff(){peekN++;PK=null;pkFinger=0;pkBox.classList.add('hidden');pkBox.classList.remove('done');pkBox.replaceChildren();$('#busy').classList.remove('peeking');$('#busyN').textContent='';}
 function peekDone(img){pkBox.classList.add('done');const n=++peekN,off=()=>{if(n===peekN) peekOff();};if(!img||$('#peek').classList.contains('hidden')) return off();Promise.race([img.decode().catch(()=>{}),new Promise(r=>setTimeout(r,800))]).then(off);}
@@ -1713,8 +1733,8 @@ async function openBookNow(id,opts,tok){
   const t0=performance.now();
   // a book of pages that has to be fetched: the page asked for first (a bookmark's, or the one last read), then those after it
   const pages=(META.find(x=>x.id===id)||{}).words===0,pk=opts&&opts.peek;let see;
-  if(pages&&!(META.find(x=>x.id===id)||{}).slim&&DB.kind==='cloud'&&!(opts&&opts.hl)&&!(opts&&opts.pg==='last')&&(pgMode()||opts&&opts.pid)){
-    see={at:pk?pk.at:-1,part:(p,n)=>{if(tok===openTok) peekPart(p,n);},
+  if(pages&&!(META.find(x=>x.id===id)||{}).slim&&DB.kind==='cloud'&&!(opts&&opts.hl)&&(pgMode()||opts&&opts.pid)){
+    see={at:pk?pk.at:-1,part:(p,n,numbered)=>{if(tok===openTok) peekPart(p,n,numbered);},
       begin:async()=>{ // asked only when the book isn't on this device
         if(opts&&opts.pid) return {pid:opts.pid};
         let pg=opts&&opts.pg;
@@ -1743,7 +1763,7 @@ async function openBookNow(id,opts,tok){
   // (other devices' marks) go to onRemoteState while this book is open.
   const w=await DB.openState(id,(s,info)=>onRemoteState(id,s,info));
   const st=w.state||{hl:[],pos:0,maxP:0,done:[]};
-  const onPage=await peekEnd(); // swiped on while it loaded
+  const onPage=await peekEnd(d); // swiped on while it loaded
   if(tok!==openTok){w.close();return;} // another book was asked for meanwhile, or Cancel
   if(onPage) opts={...opts,pid:onPage,pg:undefined};
   closeStateWatch(); // the book left behind
@@ -2586,15 +2606,20 @@ $('#pager').addEventListener('click',e=>{
   pgLast={t,mid:false,bars:false};
   const left=x<=1/3;pgGo(PGI+(left===pgRtl()?1:-1));
 });
-function pgKey(e){
-  if(!PGON||e.metaKey||e.ctrlKey||e.altKey||document.querySelector('.modal:not(.hidden),.drawer.open')) return false;
-  if(e.key===' '&&e.target.closest('button,a,select,[role=slider]')) return false; // Space presses the focused control
+function pgKeyDir(e){ // the pages a key turns: 1, -1 or 0
+  if(e.metaKey||e.ctrlKey||e.altKey||e.key===' '&&e.target.closest('button,a,select,[role=slider]')) return 0; // Space presses the focused control
   let d=0;
   if(e.key==='ArrowLeft') d=pgRtl()?1:-1;
   else if(e.key==='ArrowRight') d=pgRtl()?-1:1;
   else if(e.key==='PageDown'||(e.key===' '&&!e.shiftKey)) d=1;
   else if(e.key==='PageUp'||(e.key===' '&&e.shiftKey)) d=-1;
-  if(!d) return false;
+  return d;
+}
+function pgKey(e){
+  // while a book loads its pages turn (peekGo), never those of the chapter left behind, still open under it
+  if(!$('#busy').classList.contains('hidden')){const d=pgKeyDir(e);if(d){e.preventDefault();peekGo(d);}return true;}
+  if(!PGON||document.querySelector('.modal:not(.hidden),.drawer.open')) return false;
+  const d=pgKeyDir(e);if(!d) return false;
   e.preventDefault();pgGo(PGI+d);return true;
 }
 // the bar's two buttons: the mode (kept at the page) and the order
