@@ -52,7 +52,7 @@ await t.run(async()=>{
   ok('the ⋯ of a cover is clear of its title and author',await page.$$eval('#shelfBody .book',bs=>bs.every(b=>{const m=b.querySelector('.c-more').getBoundingClientRect();
     return [...b.querySelectorAll('.c-t,.c-a')].every(e=>e.getBoundingClientRect().bottom<=m.top+1);})));
 
-  // a series shelf's name row in each Look (v97): the count and Contents are never broken, the name never inside a word
+  // a series shelf's name row in each Look (v96): the count and Contents are never broken, the name never inside a word
   for(const look of ['classic','leather','ukiyoe','scroll','lotus','river']){
     await page.evaluate(l=>{const k='upwind:prefs',o=JSON.parse(localStorage.getItem(k)||'{}');o.look=l;localStorage.setItem(k,JSON.stringify(o));},look);
     await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('.shelf-row[data-shelf="saga"] .cover');

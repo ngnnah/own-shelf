@@ -10,7 +10,7 @@ own-shelf is Nhat's reading app: books, pasted articles, web pages, Kindle notes
 
 ## Open work
 
-1. **The Notebook crash on the iPhone: not confirmed fixed.** Safari gave up with "A problem repeatedly occurred". Reading three books at a time (v83) wasn't enough; v84 draws and reads a page at a time and hasn't been checked on the phone. That memory is the cause comes from reading the code, not a measurement. If v84 still fails, look first at two places in `app.js`: `nbReadHl` reads the marks of every marked book at the start, eight at a time, and `nbBook` fetches a marked chapter whole when it isn't on the phone.
+1. **The Notebook on the iPhone:** v84 stopped the crash (Nhat, 2027-01-02: "notebook opens now"); v95 makes it faster, timed only in Chrome. If it crashes again, suspect memory first: `nbBook` in `app.js`, and don't read more books at once to go faster. What is left of the wait is the first look at a chapter that isn't on the phone: about 1.3 MB for a picture shown at 88 px. Small copies kept in the account, as anime moments have, would end it, but add a record per mark.
 2. **Try the features on a real iPhone** that have only run in headless Chrome: the list [below](#not-yet-tried-on-a-real-iphone).
 
 Every other branch on GitHub at this date was merged into `main` and is done with. Some went in as rewritten commits, so Git may still call them unmerged, and a few were later replaced or reverted.
@@ -63,7 +63,9 @@ Known gaps, none urgent: Commonplace steps 2 and 3 of its [spec](docs/superpower
 - Furigana in a block's `text`: `{漢字|かんじ}`. The left side needs a kanji, the right side only kana. Restore stores the plain text plus `ruby` offsets (`rubyBlock`).
 - A paragraph (`t: 'p'`) says what it is with `les`. `jp` starts an item and `exjp` an example inside it; each is followed by its `ro` (romaji), `words` (word by word) and `mean` (meaning). `rule` and `q` each start an item of their own, and `a` answers the `q`. `jp` and `exjp` get a Listen button when they hold Japanese and no Latin letters, Quiz covers `mean`, and `a` is always covered until tapped. A block without `les` is drawn as plain text and ends the item.
 
-**Notebook.** The marks, which are small, give the order and the counts. Highlights shows 20 cards at a time (`NB_PAGE`) and reads a book only for a card on show or a search, two at once (`NB_PAR`). What it read is kept on the device (`nbBook`), so a reload carries on from there. Words reads only books with a Coral highlight, three at a time (`BOOK_PAR`).
+**Notebook.** The marks, which are small, give the order and the counts: first those this device holds, then the server's, 30 books to a query (`states`), which change only the books that differ. Highlights shows 20 cards at a time (`NB_PAGE`) and reads a book only for a card on show or a search, two at once (`NB_PAR`). Of a manga chapter not on the device it reads only the chunks with the marked pages (`getMarked`), usually 2 of about 10: the first, to count pages from, and the marked one. What it read is kept on the device (`nbBook`), so a reload carries on from there. Words reads only books with a Coral highlight, three at a time (`BOOK_PAR`).
+
+**A tapped manga bookmark** shows the page before its chapter is in: the card's small copy, then the page's own chunk, read first (`see` in `get('doc:')`), then the reader. `#peek` is only a picture over the screen; no part-read book is ever opened, so nothing can save its place, marks or progress from one. `tools/notebook-measure.mjs` times both.
 
 **Shelf.** Covers and list rows are drawn as you reach them (`lazyHTML`, `lzFill`), so the page doesn't hold the whole shelf. The header is kept short so the first books show without scrolling (v87); `firstbooks.mjs` guards it in every Look at phone and laptop sizes. In the Shelves view a series' row opens at the chapter to read next (`rowAt`, `rowsToPlace`), and `ROWX` keeps a row's place between renders. `goOn` passes over a chapter at 100% that isn't finished, for every Continue. A shelf's own page hides `#contWrap` and has its own Continue at the top (`shelfOnlyHTML`).
 
@@ -124,7 +126,7 @@ No one has recorded a check of these. When Nhat confirms one, delete its line.
 - **Backup:** Back up shelf on the full library (is every file saved, one tap each?), and restoring those files together.
 - **Shelf:** dragging books and shelves, collapsing, Grid, the bin (on a phone it hides on the way down the page, v94) and Select books, library search; a series' row keeping its place after Back.
 - **Reading:** adding a picture to a book, and the selection toolbar's two rows; picture highlights and the page box; the note and word sheets above the keyboard, and whether dragging the page drops it; the scrubber; Book details and the date picker; the buttons at the end of a chapter and the shorter opening (v92).
-- **Notebook:** Highlights and Words on v84, with the full library: do they open and scroll without Safari reloading the page? Also Commonplace and its swipe actions.
+- **Notebook:** Highlights and Words on v95, with the full library: how soon do the cards come, and does a tapped manga bookmark show its page at once? Also Commonplace and its swipe actions.
 - **Page view:** whether a stray edge swipe now goes only to the shelf. Lesson cards: selecting text, a sideways swipe on a scrolling card, the Japanese font.
 - **Looks and scenes:** smooth scrolling, Scroll's curled edges, the leather band under the notch.
 - **App:** opening offline while signed in, importing a PDF offline, the automatic reload after an update, real launch time.

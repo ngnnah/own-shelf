@@ -11,6 +11,8 @@
 // app.js run against this file would store adds but never removals, so it gets one "reload" message and writes nothing.
 // get('state:<id>') returns { …plain fields, hl: [...], bm: [...] }; put('state:<id>', state) adds a whole state (a new
 // book, a restore): it sets every mark and field it holds and removes nothing.
+//   states(ids, { cached })                                many books' states in one go → Map id → state, without those that got no
+//                                                          answer; cached: what this device holds, and no wait for the server
 // watchMeta calls cb(list) at least once with the current shelf, then again on remote changes.
 // Keys: "meta:<id>" (shelf entry), "doc:<id>" (book content), "state:<id>" (highlights,
 // position), "settings:app", "plate:<id>" (one bookplate's picture), "pic:<id>" (one picture added to a book), "trash:<id>", "word:<id>", "entry:<id>".
@@ -126,6 +128,11 @@ export function makeLocal({ onError = () => {}, marks } = {}) {
         return out;
       });
     },
+    async states(ids) {
+      const out = new Map();
+      await Promise.all(ids.map(async id => { const s = await api.get('state:' + id); if (s) out.set(id, s); }));
+      return out;
+    },
     async openState(id, cb) {
       const state = await api.get('state:' + id);
       const on = e => { if (e.data && e.data.id === id) api.get('state:' + id).then(s => s && cb(s)).catch(() => {}); };
@@ -175,9 +182,26 @@ export function chunkBlocks(blocks, limit = CHUNK_BYTES) {
   return out;
 }
 
+// Which chunk of a long chapter holds a block, guessed from its number: a chapter's blocks are numbered in order ("b17"), and a
+// chunk takes as many as fit. k: that number, n: how many chunks, seen: Map chunk → { lo, hi } (the numbers it was found to
+// hold). → the chunk to read next, or -1 when it can't be anywhere else.
+export const blockNo = pid => { const m = /(\d+)$/.exec(pid || ''); return m ? +m[1] : NaN; };
+export function guessChunk(k, n, seen = new Map()) {
+  if (!(k >= 0) || !(n > 0)) return -1;
+  let L = -1, U = n, near = null;
+  for (const [c, { lo, hi }] of seen) {
+    if (k > hi) L = Math.max(L, c); else if (k < lo) U = Math.min(U, c); else return -1;   // its place, and it isn't there
+    if (!near || Math.abs(lo - k) < Math.abs(near.lo - k)) near = { c, lo, hi };
+  }
+  if (U - L < 2) return -1;
+  const per = near ? Math.max(1, near.c ? near.lo / near.c : near.hi - near.lo + 1) : 2;   // blocks to a chunk; two pictures is usual
+  const g = Math.floor(near ? near.c + (k - near.lo) / per : k / per);
+  return Math.max(L + 1, Math.min(U - 1, g));
+}
+
 // fs: the firebase-firestore module namespace (injected so this can be tested without Firebase)
 // pages (optional): the app's own copy of the books of pages, kept out of Firebase's offline store (downloads.js):
-//   { get(id) → {doc}|null, save(id, doc), refresh(id, doc), drop(id), fetch(id, n) → the data of its n chunks from the server, read
+//   { get(id) → {doc}|null, save(id, doc), refresh(id, doc), drop(id), fetch(id, n, only) → the data of its n chunks (only: of these) from the server, read
 //     without the persistent cache, write(id, parts) → the chunks written to the server through the same second app and
 //     acknowledged (rejects when that fails), is(doc) → a book of pages, online() }
 //   Every book, text or pages, is read and written this way, so one shelf's books can leave the device alone (v63); only a restore writes through the second app (put's { lean: true }).
@@ -231,12 +255,12 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
   const flights = new Map(), from = new Map(), unreached = new Set();
   // keep false (a library search: get(k, { keep: false })): read the book without saving it; its own flight, so an open that
   // arrives meanwhile still saves.
-  function pagesDoc(id, head, keep = true) {
+  function pagesDoc(id, head, keep = true, see) {
     const fk = keep ? id : id + '#nokeep';
-    if (!flights.has(fk)) flights.set(fk, pagesRead(id, head, keep).finally(() => flights.delete(fk)));
+    if (!flights.has(fk)) flights.set(fk, pagesRead(id, head, keep, see).finally(() => flights.delete(fk)));
     return flights.get(fk);
   }
-  async function pagesRead(id, head, keep = true) {
+  async function pagesRead(id, head, keep = true, see) {
     const { nChunks, ...rest } = head, want = nChunks || 1;
     const build = parts => ({ ...rest, blocks: parts.slice(0, nChunks || parts.length).flatMap(p => p.blocks || []) });
     const byI = list => list.sort((a, b) => a.i - b.i);
@@ -250,12 +274,57 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
     }
     if (!pages.online()) return null;
     let parts;
-    try { parts = await pages.fetch(id, want); } catch (e) { return null; }
+    try {
+      const first = see && want > 1 ? await seeBlock(id, want, see) : [], rest = Array.from({ length: want }, (_, i) => i).filter(i => !first.some(p => p.i === i));
+      parts = first.concat(!rest.length ? [] : await (first.length ? pages.fetch(id, want, rest) : pages.fetch(id, want)));
+    } catch (e) { return null; }
     if (!parts || parts.length < want) return null;   // empty or partial: read it the normal way, never "not found"
     const doc = build(byI(parts));
     if (!head.words && !pages.is(doc)) return null;
     if (keep) { from.set(id, 'server'); pages.save(id, doc); }   // not waited for
     return doc;
+  }
+  // The chunk with the block see.pid, read before the rest of its book, so the page asked for shows while the others come (see.show
+  // gets the block). see.at: its chunk, when known. → the chunks read on the way, all of them needed anyway; three tries.
+  async function seeBlock(id, n, see) {
+    const k = blockNo(see.pid), seen = new Map(), out = [];
+    let c = see.at >= 0 && see.at < n ? see.at : guessChunk(k, n);
+    for (let turn = 0; turn < 3 && c >= 0 && !seen.has(c); turn++) {
+      const [p] = await pages.fetch(id, n, [c]);
+      out.push(p);
+      const b = (p.blocks || []).find(x => x.id === see.pid);
+      if (b) { try { see.show(b); } catch (e) {} break; }
+      const r = rangeOf(p); if (!r) break;
+      seen.set(c, r); c = guessChunk(k, n, seen);
+    }
+    return out;
+  }
+  const rangeOf = p => { const no = (p.blocks || []).map(b => blockNo(b.id)).filter(x => x >= 0); return no.length ? { lo: Math.min(...no), hi: Math.max(...no) } : null; };
+  // Only the marked blocks of a book of pages that is not on this device: a chapter is several MB, a marked page one chunk of it.
+  // → { head, parts, pageNo }, or null when it has to be read whole. pageNo (Map pid → page number) comes with a chapter of
+  // pictures numbered in order, whose pages can be counted from their ids and its first chunk (a page put in later out of that order,
+  // in a chunk not read, would shift the count; opening the chapter puts it right, nbWhole in app.js); in any other (a lesson, with text
+  // between its pictures) the chunks are read from the start as far as the last marked block, and the pages are counted.
+  async function markedParts(id, head, pids) {
+    const n = head.nChunks, got = new Map(), need = new Set(pids);
+    const add = ps => ps.forEach(p => { got.set(p.i, p); (p.blocks || []).forEach(b => need.delete(b.id)); });
+    const fetch = async list => { const l = [...new Set(list)].filter(i => i >= 0 && !got.has(i)); if (l.length) add(await pages.fetch(id, n, l)); return l.length; };
+    const inOrder = () => [...got.values()].sort((a, b) => a.i - b.i);
+    const numbered = () => inOrder().every(p => { const bl = p.blocks || [], a = bl.length && blockNo(bl[0].id); return bl.length && bl.every((b, j) => b.t === 'img' && blockNo(b.id) === a + j); });
+    if (!head.layout && !(head.notes || []).length && pids.every(p => blockNo(p) >= 0)) {
+      await fetch([0, guessChunk(blockNo(pids[0]), n)]);
+      while (need.size && numbered()) {
+        const seen = new Map(inOrder().map(p => [p.i, rangeOf(p)]));
+        if (!await fetch([guessChunk(blockNo([...need][0]), n, seen)])) break;
+      }
+      if (!need.size && numbered()) {
+        const a = blockNo(got.get(0).blocks[0].id);
+        return { parts: inOrder(), pageNo: new Map(inOrder().flatMap(p => p.blocks.map(b => [b.id, blockNo(b.id) - a + 1]))) };
+      }
+    }
+    const last = () => need.size ? n - 1 : Math.max(...inOrder().filter(p => (p.blocks || []).some(b => pids.includes(b.id))).map(p => p.i));
+    for (let i = 0; i <= last(); i += 3) await fetch([i, i + 1, i + 2].filter(j => j <= last()));
+    return { parts: inOrder(), pageNo: null };
   }
   // The header of a book: the cache first, then the server, twice at most (8 s, then 15 s): a stream that has just woken after
   // the app was in the background answers late or fails once. → { head } | { gone: true } (the server says there is none)
@@ -352,6 +421,44 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
     if (online && !(md && md.base)) fold(id);
     return assemble(id, md, ld);
   }
+  // Many books' states: 30 to a query, all at once, where a read each would take as many trips to the server (billed the same, one
+  // per document). cached: this device's copy, in one read of its list; a book it holds only half of is left out.
+  async function statesOf(ids, { cached, ms = 10000 } = {}) {
+    const out = new Map(), want = new Set(ids);
+    if (!cached && !fs.query) { await Promise.all(ids.map(async id => { const s = await readState(id); if (s) out.set(id, s); })); return out; }
+    const local = name => held(fs.getDocsFromCache(col(name))).then(s => new Map(s.docs.filter(d => want.has(d.id)).map(d => [d.id, d.data()])), () => new Map());
+    if (cached) {
+      const mine = await local('marks');
+      const older = [...mine.values()].some(d => !d.base) ? await local('state') : new Map();
+      for (const [id, md] of mine) if (md.base || older.has(id)) out.set(id, assemble(id, md, older.get(id)));
+      return out;
+    }
+    // no answer from the server (offline, or too slow): what this device holds of a book, even if that is one document of its two, as readState gives
+    const rest = async () => {
+      if (ids.every(id => out.has(id) || none.has(id))) return out;
+      const mine = await local('marks'), older = await local('state');
+      for (const id of ids) if (!out.has(id) && !none.has(id)) { const st = assemble(id, mine.get(id), older.get(id)); if (st) out.set(id, st); }
+      return out;
+    };
+    const none = new Set();   // the server says it has neither document
+    if (offline()) return rest();
+    const list = (name, l) => within(fs.getDocs(fs.query(col(name), fs.where(fs.documentId(), 'in', l))), ms);
+    const byDoc = s => new Map(s.docs.map(d => [d.id, d.data()]));
+    const jobs = []; for (let i = 0; i < ids.length; i += 30) jobs.push(ids.slice(i, i + 30));
+    const unbased = [];
+    await Promise.all(jobs.map(async l => {
+      try {
+        const s = await list('marks', l), sure = !(s.metadata && s.metadata.fromCache), mine = byDoc(s), rest = l.filter(id => !(mine.get(id) || {}).base);
+        for (const id of l) if (!rest.includes(id)) out.set(id, assemble(id, mine.get(id)));
+        if (!rest.length || !sure) return;   // not the server's answer: a missing document may only be missing here
+        const s2 = await list('state', rest), older = byDoc(s2);
+        if (s2.metadata && s2.metadata.fromCache) return;
+        for (const id of rest) { const st = assemble(id, mine.get(id), older.get(id)); if (st) { out.set(id, st); unbased.push(id); } else none.add(id); }
+      } catch (e) {}
+    }));
+    (async () => { for (const id of unbased) await fold(id); })();
+    return rest();
+  }
   // the states being watched, each with its newest assembled state, which get() answers from without a read
   const watched = new Map();
 
@@ -375,6 +482,24 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
         return !!(await pagesDoc(id, head));
       } catch (e) { return false; }
     },
+    // A book with only the blocks named (its marked pages) when that is less to read: { doc, pageNo, at }. doc.blocks may leave others
+    // out (pageNo then says which page each is), at is the chunk each block was in. Nothing is saved on this device; undefined
+    // as get('doc:'). A book with words, in one chunk, on this device already, or whose parts can't be read comes whole.
+    async getMarked(id, pids) {
+      const whole = async () => { const doc = await this.get('doc:' + id, { keep: false }); return doc && { doc }; };
+      if (!pages || !pages.online() || !pids.length) return whole();
+      const own = await held(pages.get(id)).catch(() => null);
+      if (own) return { doc: own.doc };
+      const { head } = await headerOf(id);
+      if (!head || head.words || !(head.nChunks > 1)) return whole();
+      if (await held(fs.getDocFromCache(ref('books', id, 'chunks', '0'))).then(s => s.exists(), () => false)) return whole();
+      try {
+        const { parts, pageNo } = await markedParts(id, head, pids), { nChunks, ...rest } = head;
+        const all = parts.length === nChunks;
+        return { doc: { ...rest, blocks: parts.flatMap(p => p.blocks || []) }, ...(all ? {} : { part: true }), ...(pageNo ? { pageNo } : {}), at: new Map(parts.flatMap(p => (p.blocks || []).map(b => [b.id, p.i]))) };
+      } catch (e) { return whole(); }
+    },
+    // opts.see: { pid, at, show }: the block to read first, before the rest of a book of pages (seeBlock)
     // opts.keep === false: a read that only looks (the library search) and saves nothing on this device; a copy already here is used
     async get(k, opts) {
       const keep = !(opts && opts.keep === false);
@@ -394,7 +519,7 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
         if (!head) { if (no) unreached.add(id); return undefined; }
         if (keep) from.set(id, 'server');   // unless the chunks are in Firebase's store (pagesRead says so)
         if (pages) {
-          const got = await pagesDoc(id, head, keep);
+          const got = await pagesDoc(id, head, keep, opts && opts.see);
           if (got) return got;
           if (!pages.online()) return undefined;
         }
@@ -478,6 +603,11 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
       }
       if (fields.size) fs.setDoc(ref('marks', id), data, { mergeFields: [...fields.values()] }).catch(onError);
       return Promise.resolve();
+    },
+    async states(ids, opts) {
+      const out = await statesOf([...new Set(ids)].filter(isId), opts);
+      for (const id of ids) { const w = watched.get(id); if (w && w.last !== undefined) out.set(id, w.last); if (out.has(id)) out.set(id, plain(out.get(id))); }
+      return out;
     },
     markSet(id, kind, m) { return this.markBatch(id, [{ kind, set: m }]); },
     markDel(id, kind, mid) { return this.markBatch(id, [{ kind, del: mid }]); },
