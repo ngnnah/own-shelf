@@ -67,7 +67,7 @@ Known gaps, none urgent: Commonplace steps 2 and 3 of its [spec](docs/superpower
 
 **A tapped manga bookmark** shows the page before its chapter is in: the card's small copy, then the page's own chunk, read first (`see` in `get('doc:')`), then the reader. `#peek` is only a picture over the screen; no part-read book is ever opened, so nothing can save its place, marks or progress from one. `tools/notebook-measure.mjs` times both.
 
-**Shelf.** Covers and list rows are drawn as you reach them (`lazyHTML`, `lzFill`), so the page doesn't hold the whole shelf. The header is kept short so the first books show without scrolling (v87); `firstbooks.mjs` guards it in every Look at phone and laptop sizes.
+**Shelf.** Covers and list rows are drawn as you reach them (`lazyHTML`, `lzFill`), so the page doesn't hold the whole shelf. The header is kept short so the first books show without scrolling (v87); `firstbooks.mjs` guards it in every Look at phone and laptop sizes. In the Shelves view a series' row opens at the chapter to read next (`rowAt`, `rowsToPlace`), and `ROWX` keeps a row's place between renders. `goOn` passes over a chapter at 100% that isn't finished, for every Continue. A shelf's own page hides `#contWrap` and has its own Continue at the top (`shelfOnlyHTML`).
 
 **Anime.** One record per show, `anime:<id>`, with a small index of its moments. Each moment's picture is its own record, `moment:<id>`, with a 320 px copy in `momentthumb:<id>`; lists read only the small copies. A show's status comes from its dates (`statusOf`). Pages: `?view=anime`, `&show=<id>`.
 
@@ -124,7 +124,7 @@ No one has recorded a check of these. When Nhat confirms one, delete its line.
 
 - **Adding:** Paste on the shelf and Paste link, with links copied in other apps.
 - **Backup:** Back up shelf on the full library (is every file saved, one tap each?), and restoring those files together.
-- **Shelf:** dragging books and shelves, collapsing, Grid, the bin and Select books, library search.
+- **Shelf:** dragging books and shelves, collapsing, Grid, the bin (on a phone it hides on the way down the page, v94) and Select books, library search; a series' row keeping its place after Back.
 - **Reading:** adding a picture to a book, and the selection toolbar's two rows; picture highlights and the page box; the note and word sheets above the keyboard, and whether dragging the page drops it; the scrubber; Book details and the date picker; the buttons at the end of a chapter and the shorter opening (v92).
 - **Notebook:** Highlights and Words on v95, with the full library: how soon do the cards come, and does a tapped manga bookmark show its page at once? Also Commonplace and its swipe actions.
 - **Page view:** whether a stray edge swipe now goes only to the shelf. Lesson cards: selecting text, a sideways swipe on a scrolling card, the Japanese font.

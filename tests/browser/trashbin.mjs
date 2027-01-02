@@ -41,7 +41,9 @@ const hidden=sel=>until(s=>document.querySelector(s).classList.contains('hidden'
 const ghost=()=>page.$('.drag-ghost').then(Boolean);
 const binLit=()=>page.$eval('#bin',e=>e.classList.contains('drop'));
 const binScale=()=>page.$eval('#bin',e=>e.getBoundingClientRect().width/e.offsetWidth);
-const binSpot=()=>page.$eval('#bin',e=>{const r=e.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};});
+// back where it belongs first: on a phone it hides on the way down the page, and returns a frame after a scroll up
+const binBack=()=>page.waitForFunction(()=>{const b=document.querySelector('#bin');return !b.classList.contains('away')||document.body.classList.contains('drag-book');});
+const binSpot=async()=>(await binBack(),page.$eval('#bin',e=>{const r=e.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};}));
 // a point inside an element, brought into view sideways inside its shelf (the page stays put while the element shows)
 const spot=(sel,scroll=true)=>page.$eval(sel,(e,scroll)=>{if(scroll)e.scrollIntoView({block:'nearest',inline:'center'});const r=e.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+Math.min(r.height/2,40)};},scroll);
 const noSideways=()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth);

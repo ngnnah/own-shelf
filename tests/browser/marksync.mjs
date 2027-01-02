@@ -173,6 +173,10 @@ await t.run(async()=>{
   const hid=(await srvMark()).hl[0];
   await remote("s.hlm['"+hid+"'].note='a note'",);
   await A.waitForFunction(h=>document.querySelector('mark[data-h="'+h+'"]')?.classList.contains('noted'),{timeout:6000},hid);
+  // the stand-in server is one localStorage entry that every page rewrites whole, so a page saving within the same few
+  // milliseconds as this write can put the note back (Firestore can't): first let both pages' own saves finish
+  {const sent=async()=>(await Promise.all([A,B].map(p=>p.evaluate(()=>window.__writes.length)))).join();
+   let was='',since=0;must('both pages have finished saving',await until(async()=>{const n=await sent();if(n!==was){was=n;since=Date.now();}return Date.now()-since>1500;},15000));}
   await remote("delete s.hlm['"+hid+"'].note");
   ok('a note removed elsewhere is gone on A (whole entries replace, nothing merges back)',await A.waitForFunction(h=>!document.querySelector('mark[data-h="'+h+'"]')?.classList.contains('noted'),{timeout:6000},hid).then(()=>true,()=>false));
 

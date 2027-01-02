@@ -156,7 +156,7 @@ await t.run(async()=>{
   await page.evaluate(()=>{const b=document.querySelector('.shelf-row[data-shelf="saga"] .books');b.scrollIntoView({block:'center'});});
   const drawn=()=>page.$$eval('.shelf-row[data-shelf="saga"] .cover',c=>c.map(x=>x.dataset.open));
   const d0=(await drawn()).length;
-  ok(`Saga's shelf starts with ${d0} of its 120 covers`,d0===24&&(await t.text('.shelf-row[data-shelf="saga"] .shelf-label small'))==='120');
+  ok(`Saga's shelf starts with ${d0} of its 120 covers`,d0>=35&&d0<120&& /* as far as chapter 31, where the row opens, and a few more */(await t.text('.shelf-row[data-shelf="saga"] .shelf-label small'))==='120');
   for(let i=0;i<60&&(await drawn()).length<120;i++){await page.$eval('.shelf-row[data-shelf="saga"] .books',b=>{b.scrollLeft=b.scrollWidth;});await sleep(30);}
   ok('scrolling it sideways brings the rest, in order',(await drawn()).join()===Array.from({length:120},(_,i)=>'s'+i).join());
   await page.evaluate(()=>{document.querySelector('[data-v="list"]').click();});await page.waitForSelector('#shelfBody tbody tr');
