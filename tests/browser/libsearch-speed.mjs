@@ -27,7 +27,7 @@ const fmt=r=>`first ${Math.round(r.first)} ms, complete ${Math.round(r.done)} ms
 
 await t.run(async()=>{
   await cloud(t,'new',O);
-  must(`${N} books on the shelf`,await t.page.evaluate(n=>document.querySelectorAll('.book').length>=n,N));
+  must(`${N} books on the shelf`,await t.page.evaluate(n=>+document.querySelector('#stats b').textContent>=n,N));
   const fresh=await timed('ritual');
   console.log('     fresh start, first search: '+fmt(fresh));
   const again=await timed('kamilo');   // another search in the same session

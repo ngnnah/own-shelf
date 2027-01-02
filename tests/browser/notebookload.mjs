@@ -1,6 +1,6 @@
 // Opening the Notebook with many marked manga chapters (v83): iPhone Safari ran out of memory on the Words tab, because every
-// tab read every marked book whole, all at once. Words reads only books with coral highlights, Highlights three books at a time,
-// small copies of the pages are kept, and a second opening reads no book again.
+// tab read every marked book whole, all at once. Words reads only books with coral highlights, Highlights a page of
+// 20 marks at a time, two books at once (v84); small copies of the pages are kept on the device, so a reload or a second opening reads no book again.
 // Usage: node tests/browser/notebookload.mjs [repo dir]
 import {start,sleep} from './lib.mjs';
 
@@ -39,17 +39,40 @@ await t.run(async()=>{
   ok('Words shows its words, and To sort counts the coral highlight',shown&&sorted);
   ok('Words reads only the book with a coral highlight, no manga chapter',r.ids==='coral'||console.log('  read:',r));
 
-  await page.click('#nbTabHl');
-  await page.waitForFunction(n=>document.querySelectorAll('#nbList .hcard').length===n,{timeout:30000},N+2).catch(()=>{});
+  const cards=()=>page.$$eval('#nbList .hcard',c=>c.length),has=n=>page.waitForFunction(n=>document.querySelectorAll('#nbList .hcard').length===n&&!document.querySelector('#nbList .hwait'),{timeout:30000},n).then(()=>true,()=>false);
+  await page.setViewport({width:390,height:600});
+  await page.click('#nbTabHl');const one=await has(20);await sleep(300);
   r=await reads();
-  ok('Highlights, opened from Words, lists every mark',(await page.$$('#nbList .hcard')).length===N+2&&(await text('#nbStats')).startsWith('2 highlights'));
-  ok('it reads each other book once, at most three at a time',r.n===N+2&&r.max<=3||console.log('  read:',r.n,'at once:',r.max));
+  ok('Highlights, opened from Words, draws the newest 20 marks',one&&(await text('#nbMore'))===`Show more · 20 of ${N+2}`);
+  ok('and counts every mark before its book is read',(await text('#nbStats'))===`2 highlights · 0 notes · ${N+2} books · ${N} bookmarks`&&(await text('#nbChips .chip'))===`All ${N+2}`);
+  ok('it reads only the books of those 20, two at a time at most',r.n===20&&r.max<=2||console.log('  read:',r.n,'at once:',r.max));
   const pic=await page.evaluate(async()=>{const l=[...document.querySelectorAll('#nbList .hpic img')],i=new Image();i.src=l[0].src;await i.decode();return {n:l.length,longest:Math.max(...l.map(i=>i.src.length)),w:i.width,h:i.height};});
-  ok('each bookmarked page shows as a small copy, sharp at 88 px',pic.n===N&&pic.w===264&&pic.h===396&&pic.longest<15e4||console.log('  picture:',pic));
+  ok('each bookmarked page shows as a small copy, sharp at 88 px',pic.n===18&&pic.w===264&&pic.h===396&&pic.longest<15e4||console.log('  picture:',pic));
+  await page.evaluate(()=>{document.querySelector('#nbList').children[0].mark=1;scrollTo(0,document.documentElement.scrollHeight);});
+  ok('scrolling to the end brings the rest, and Show more goes',await has(N+2)&&!(await t.vis('#nbMore'))&&(await reads()).n===N+2);
+  ok('the cards already there are the same elements',await page.evaluate(()=>document.querySelector('#nbList').children[0].mark===1));
 
   await page.click('#nbBack');await page.waitForSelector('#shelf:not(.hidden)');
-  await page.click('#nbBtn');await page.waitForFunction(n=>document.querySelectorAll('#nbList .hcard').length===n,{timeout:30000},N+2).catch(()=>{});
-  ok('opening it again reads no book again',(await reads()).n===r.n&&(await page.$$('#nbList .hcard')).length===N+2);
+  await page.click('#nbBtn');await has(20);
+  ok('opening it again reads no book again',(await reads()).n===N+2);
   await page.click('#nbTabWd');
   ok('and To sort keeps its highlight',await t.until(()=>/To sort \(1\)/.test(document.querySelector('#wdChips').textContent)));
+
+  // a reload (Safari's own, after it ran out of memory) goes on from what the device kept
+  await boot('?view=notebook');await has(20);
+  ok('after a reload no book is read again',(await reads()).n===0);
+  await page.type('#nbQ','Lantern Manga · 3');
+  ok('a search looks in every book, past the 20 shown',await page.waitForFunction(()=>{const c=[...document.querySelectorAll('#nbList .hcard .sec b')].map(b=>b.textContent);return c.length===3&&['3','13','23'].every(n=>c.includes('Lantern Manga · '+n))&&!document.querySelector('.nb-busy');},{timeout:10000}).then(()=>true,()=>false));
+
+  // killed halfway: what was read stays read
+  await page.evaluate(()=>new Promise(s=>{const q=indexedDB.deleteDatabase('own-shelf-libix');q.onsuccess=q.onerror=q.onblocked=s;}));
+  await boot('?view=notebook');await page.waitForFunction(()=>window.__docs.length>=6,{timeout:10000});
+  await boot('?view=notebook');await has(20);const half=(await reads()).n;
+  ok(`stopped after a few books, the next opening reads only the others (${half} of 20)`,half>0&&half<=16);
+
+  // a changed mark is read again, a removed book leaves the device copy
+  await page.evaluate(()=>new Promise(s=>{const q=indexedDB.open('upwind',1);q.onsuccess=()=>{const tx=q.result.transaction('kv','readwrite'),k=tx.objectStore('kv'),g=k.get('state:sky');g.onsuccess=()=>{g.result.hl[0].note='A new note.';k.put(g.result,'state:sky');};k.delete('meta:m5');k.delete('doc:m5');k.delete('state:m5');tx.oncomplete=()=>{q.result.close();s();};};}));
+  await boot('?view=notebook');await has(20);await sleep(300);
+  ok('a mark changed since is read again, with its note',(await text('#nbList')).includes('A new note.')&&(await reads()).ids.includes('sky'));
+  ok('a book removed since leaves the copy on this device',await page.evaluate(()=>new Promise(s=>{const q=indexedDB.open('own-shelf-libix');q.onsuccess=()=>{const g=q.result.transaction('ix').objectStore('ix').getAllKeys();g.onsuccess=()=>{q.result.close();s(g.result.some(k=>k.startsWith('nb:'))&&!g.result.some(k=>k.endsWith('|m5')));};};})));
 });

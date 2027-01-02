@@ -96,12 +96,14 @@ label.fl,div.fl{display:grid;gap:.3rem;font:600 .82rem var(--ui);color:var(--mut
 /* six ways to arrange: narrower buttons keep them on one line on a phone; where even those don't fit (under about 360 px),
    the row wraps into a second line instead of widening the page */
 @media (max-width:440px){#segGroup button{padding-inline:.32rem;font-size:.8rem}#segGroup{flex-wrap:wrap;justify-content:center;max-width:100%;border-radius:22px}}
-.cont{display:flex;gap:1rem;align-items:center;background:var(--sheet);border:1.5px solid var(--rule);border-radius:22px;padding:1rem 1.2rem;margin-bottom:2rem}
-.cont .cv{width:44px;height:62px;border-radius:4px 8px 8px 4px;flex:none;box-shadow:inset 4px 0 0 rgba(0,0,0,.18)}
-.cont .ct{flex:1;min-width:0}
-.cont .ct small{font:600 .72rem var(--ui);letter-spacing:.07em;text-transform:uppercase;color:var(--sea)}
-.cont .ct b{display:block;font:600 1.3rem/1.2 var(--display);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.cont .ct span{font:400 .85rem var(--ui);color:var(--muted)}
+.cont{display:flex;gap:.7rem;align-items:center;width:100%;min-height:46px;background:var(--sheet);color:var(--ink);border:1.5px solid var(--rule);border-radius:14px;padding:.4rem .9rem .4rem .7rem;margin-bottom:1rem;text-align:left;cursor:pointer}
+@media (hover:hover){.cont:hover{border-color:var(--sea)}}
+.cont i{flex:none;width:6px;height:26px;border-radius:3px}
+.cont small{flex:none;font:600 .85rem var(--ui);color:var(--sea)}
+.cont b{flex:1;min-width:0;font:600 1.05rem/1.3 var(--display);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cont span{flex:none;font:500 .82rem var(--ui);color:var(--muted);font-variant-numeric:tabular-nums}
+.cont em{font-style:normal}
+@media (max-width:520px){.cont em{display:none}}
 .shelf-row{margin-bottom:2.6rem;border-radius:14px;outline:2px dashed transparent;outline-offset:8px;transition:outline-color .15s,background-color .15s,box-shadow .15s}
 .shelf-label{font:600 1.5rem var(--display);margin:0 0 .9rem;display:flex;align-items:baseline;gap:.5rem}
 .shelf-label small{font:500 .8rem var(--ui);color:var(--muted)}
@@ -673,6 +675,12 @@ body.focus .fn-card .hp{opacity:1}
 .dr-list{flex:1;overflow:auto;padding:.2rem 1.2rem 1rem}
 .empty{font-family:var(--display);color:var(--muted);line-height:1.5;padding:2rem .4rem;text-align:center}
 .hcard{border-radius:16px;background:var(--paper);padding:.8rem .95rem .7rem;margin-bottom:.7rem;border-left:6px solid var(--sunS)}
+/* the Notebook's cards still being read, and the button under a page of them */
+.hwait{min-height:84px;border-radius:16px;background:var(--paper);padding:.8rem .95rem;margin-bottom:.7rem;border-left:6px solid var(--rule)}
+.hwait b{display:block;font:600 .75rem var(--ui,system-ui);color:var(--muted);overflow-wrap:anywhere}
+.hwait i{display:block;width:70%;height:.9rem;margin-top:.7rem;border-radius:6px;background:var(--rule);opacity:.6}
+.nb-more{display:flex;margin:1rem auto}
+.nb-busy{margin:0 0 .8rem;font:500 .9rem var(--ui);color:var(--muted)}
 .hcard .q{font-size:1.02rem;line-height:1.5;cursor:pointer;margin:0}
 .hcard .q:hover{text-decoration:underline;text-decoration-color:var(--wave)}
 .hcard .sec{font:600 .75rem var(--ui,system-ui);color:var(--muted);margin-bottom:.3rem}
@@ -1586,16 +1594,16 @@ body.dragging .g-more{pointer-events:none}
 .rc .ct-m{white-space:nowrap}
 #recentWrap:empty{display:none}
 #recentWrap{margin:0 0 1.2rem}
-.rc-main>summary{display:flex;align-items:center;gap:.6rem;min-height:44px;cursor:pointer;list-style:none;font:600 1.25rem var(--display)}
+.rc-main>summary{display:flex;align-items:center;gap:.6rem;min-height:44px;cursor:pointer;list-style:none;font:600 1.1rem var(--display)}
 .rc-main>summary::-webkit-details-marker{display:none}
 .rc-main>summary::after{content:"";width:.45rem;height:.45rem;border:solid currentColor;border-width:0 2px 2px 0;transform:translateY(-.15rem) rotate(45deg);transition:transform .2s}
 .rc-main:not([open])>summary::after{transform:rotate(-45deg)}
 @media (prefers-reduced-motion:reduce){.rc-main>summary::after{transition:none}}
-.rc-cols{display:grid;gap:1rem}
-@media (min-width:760px){.rc-cols{grid-template-columns:1fr 1fr;gap:2rem}}
-.rc-main .ct-h{font-size:1rem}
+.rc-main{margin-bottom:1.4rem}
+.rc-main .ct-row{padding:.25rem .3rem}
+.rc-main .ct-t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rc-main .ct-t small{display:inline;margin-left:.5rem;font-size:.78rem;text-transform:none;letter-spacing:0;font-weight:500;color:var(--muted)}
 .rc-main .ct-m{white-space:nowrap}
-.rc-main .ct-t small{text-transform:none;letter-spacing:0;font-weight:500;color:var(--muted)}
 .ct-sum{margin:0 0 1rem;font:500 .9rem var(--ui);color:var(--muted)}
 .ct-go{display:flex;flex-direction:column;align-items:flex-start;gap:.1rem;max-width:100%;text-align:left;margin:0 0 1.4rem;white-space:normal}
 .ct-go b{font:600 .95rem var(--ui)}
