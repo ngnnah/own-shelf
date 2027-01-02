@@ -572,6 +572,15 @@ rt{user-select:none;-webkit-user-select:none;font-size:.55em;font-weight:400;lin
 #pager.zoomed{overflow-x:hidden} /* pinch-zoomed in: a swipe pans the page, it doesn't turn it */
 #pager .pgs{flex:0 0 100%;width:100%;height:100%;box-sizing:border-box;scroll-snap-align:start;scroll-snap-stop:always;position:relative;direction:ltr;display:grid;place-items:center;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
 #pager .pgs img{position:absolute;top:0;bottom:0;left:env(safe-area-inset-left,0px);display:block;width:calc(100% - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px));height:100%;padding:0;border:0;border-radius:0;box-shadow:none;margin:0;object-fit:contain;-webkit-user-drag:none;-webkit-touch-callout:none}
+/* a Japanese page with its lines as text below it: the picture at the size it has on any page, moved up under the mini bar when there is
+   room, so the lines start on the same screen. --ar: the picture's width over its height (app.js pgSetImg) */
+#pager .pgs.duo,#peek .pks.duo{display:block;place-items:normal;container-type:size;overflow-x:hidden;overflow-y:auto;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch;scrollbar-width:thin;padding:0 env(safe-area-inset-right,0px) 0 env(safe-area-inset-left,0px)}
+#peek .pks.duo{touch-action:pan-x pan-y pinch-zoom}
+#pager.zoomed .pgs.duo{overflow-y:hidden} /* zoomed in, a drag pans the page, as on any other */
+.pgpic{box-sizing:content-box;--ph:min(100cqh,calc(100cqw / var(--ar,.69)));height:var(--ph);padding-top:clamp(0px,calc(100cqh - var(--ph)),calc(env(safe-area-inset-top,0px) + 44px))}
+#pager .pgpic img,#peek .pgpic img{position:static;display:block;width:100%;height:100%;object-fit:contain;-webkit-user-drag:none;-webkit-touch-callout:none}
+.pgtext{max-width:40rem;margin:0 auto;padding:.7rem 1.1rem calc(env(safe-area-inset-bottom,0px) + 1.6rem);overflow-wrap:anywhere;cursor:auto;user-select:text;-webkit-user-select:text;-webkit-touch-callout:default}
+.pgtext .hp{margin:0 0 .3em}
 #pager .pgs.bmk::after{content:"";position:absolute;top:env(safe-area-inset-top,0px);right:12px;width:12px;height:20px;background:var(--buoy);clip-path:polygon(0 0,100% 0,100% 100%,50% 72%,0 100%);pointer-events:none}
 /* The corner: swipe down from the top right to bookmark (app.js pgCornerSetup). Below the safe-area inset, where an iPhone's own swipe opens Control Center */
 #pager #pgCorner{position:fixed;z-index:22;top:env(safe-area-inset-top,0px);right:0;width:30%;height:110px;overflow:hidden;touch-action:pan-x pinch-zoom;-webkit-tap-highlight-color:transparent}

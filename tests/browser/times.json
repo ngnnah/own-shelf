@@ -60,6 +60,7 @@
  "libsearch-nosave.mjs": 7.4,
  "pagepen.mjs": 16.3,
  "lessonpages.mjs": 17.6,
+ "pagelines.mjs": 17,
  "bookmark-counts.mjs": 6.4,
  "anime.mjs": 53.7,
  "anime-words.mjs": 8.9,
