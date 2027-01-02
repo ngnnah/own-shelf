@@ -93,7 +93,7 @@ await t.run(async()=>{
   const lc=await lastCh(p);
   ok('and the device notes how it opened: where from, how long ('+JSON.stringify(lc)+')',!!lc&&lc.from==='server'&&lc.ms>0&&lc.ms<cold+50);
   await home(p);await p.click('#setBtn');await p.waitForSelector('#setM:not(.hidden)');await until(()=>document.querySelector('#dlTotal').textContent!=='');await sleep(250);
-  ok('Settings says so: "'+await text('#dlLast',p)+'"',/^Last chapter: \d+\.\d s, from the server$/.test(await text('#dlLast',p)));
+  ok('Settings says so: "'+await text('#dlLast',p)+'"',/^Last chapter: \d+\.\d s, from the server( · [\d.]+ MB)?$/.test(await text('#dlLast',p)));
   await p.evaluate(()=>document.querySelector('#sDevice').scrollIntoView({block:'start'}));await sleep(300);
   if(shots) await p.screenshot({path:join(shots,'chapter-load-settings-390.png')});
 
@@ -149,7 +149,7 @@ await t.run(async()=>{
   // Settings → Downloads on this device
   await home(p);await p.click('#setBtn');await p.waitForSelector('#setM:not(.hidden)');await until(()=>document.querySelector('#dlTotal').textContent!=='');await sleep(250);
   const line=await text('#dlLast',p);
-  ok('Settings, Downloads on this device: "'+line+'"',/^Last chapter: \d+\.\d s, from this device$/.test(line));
+  ok('Settings, Downloads on this device: "'+line+'"',/^Last chapter: \d+\.\d s, from this device( · [\d.]+ MB)?$/.test(line));
   await p.click('#setM [data-cancel]');await p.waitForSelector('#setM',{hidden:true});
 
 

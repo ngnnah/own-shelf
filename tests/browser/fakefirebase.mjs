@@ -125,13 +125,15 @@ export async function setDoc(r,v,o){if(r.mem){if(localStorage.getItem('__memhang
 export async function deleteDoc(r){docs.delete(r.path);if(!r.mem) cache.delete(r.path);save();notify();}
 // __memdead: its reads never answer at all. __memstall=1: the next one doesn't, nor any after it until the network is turned off and on (disableNetwork), never answer
 let stalled=false;export const disableNetwork=async()=>{note('offnet');stalled=false;},enableNetwork=async()=>{note('onnet');};
-const never=()=>new Promise(()=>{});
+const never=()=>new Promise(()=>{});let memOut=0;const memWait=[];
 export async function getDoc(r){
   if(r.mem){if(!navigator.onLine) throw Object.assign(new Error('Failed to get document because the client is offline.'),{code:'unavailable'});
     if(!localStorage.getItem('__pagesauth')||localStorage.getItem('__memfail')) throw Object.assign(new Error('boom'),{code:'permission-denied'});
     if(localStorage.getItem('__memdead')) return never();
     const st=Number(localStorage.getItem('__memstall')||0);if(st){localStorage.setItem('__memstall',st-1);stalled=true;}if(stalled) return never();
-    await line([r.path]);if(localStorage.getItem('__memempty')) throw Object.assign(new Error('Failed to get document because the client is offline.'),{code:'unavailable'});
+    // __together: reads made together are answered together, when the last is in, as the SDK does (measured 2027-01-02)
+    memOut++;await line([r.path]);memOut--;if(localStorage.getItem('__together')){if(memOut) await new Promise(r=>memWait.push(r));else memWait.splice(0).forEach(r=>r());}
+    if(localStorage.getItem('__memempty')) throw Object.assign(new Error('Failed to get document because the client is offline.'),{code:'unavailable'});
     window.__memReads=(window.__memReads||0)+1;return snap(r.path);}   // server only: nothing enters the cache
   window.__reads++;await line([r.path]);if(localStorage.getItem('__docfail')==='1'&&r.path.split('/').length===4&&r.path.split('/')[2]==='books'){localStorage.setItem('__docfail','0');throw Object.assign(new Error('Failed to get document because the client is offline.'),{code:'unavailable'});}   // __docfail=1: the next read of a book's header fails once
   if(docs.has(r.path)){cache.add(r.path);save();}L('get',r.path,docs.has(r.path)?[r.path]:[]);return snap(r.path);}
