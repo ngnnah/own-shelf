@@ -81,7 +81,7 @@ Known gaps, none urgent: Commonplace steps 2 and 3 of its [spec](docs/superpower
 
 - Firestore rather than Firebase Storage, and a Worker rather than Cloud Functions: the alternatives need Firebase's paid plan.
 - Readability runs in the browser, so the Worker stays a small fetcher that answers only this site and listed emails.
-- Removing a book that has highlights needs "yes" typed; everything deleted waits 30 days in the Trash, with Undo.
+- Removing a book that has highlights needs "yes" typed; everything deleted waits 30 days in the Trash, with Undo. Opening Book details or a show closes a waiting Undo message (`undoOff`), which would cover their buttons.
 - Highlight colours are named by meaning. Mint is no longer offered, but old Mint highlights keep working.
 - Scores run from 1 to 7: 5 is great, 6 and 7 are all-time favourites.
 

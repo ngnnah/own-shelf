@@ -22,7 +22,7 @@ const CHEV = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke
 const newId = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const today = () => ymd(new Date());
 
-let ctx = null;                    // what app.js gives: db(), toast, movedToTrash, toTrash, shrinkImage, STAR, show, goShelf
+let ctx = null;                    // what app.js gives: db(), toast, undoOff, movedToTrash, toTrash, shrinkImage, STAR, show, goShelf
 let A = new Map();                 // id → show, the account's list (kept live by watch)
 let M = new Map();                 // moment id → {id, animeId, src, at}: pictures, never change once written (read only when one is opened)
 let T = new Map();                 // moment id → small copy (data URL, ~320 px): what the wall and the strip show
@@ -393,6 +393,7 @@ export function openShow(a, isNew, o = {}) {
   if (!a) return;
   if (backing) { backing.then(() => openShow(a, isNew, o)); return; }
   if (S.open) finish({ save: !S.open.isNew && dirty(), nav: false });
+  ctx.undoOff();
   const rec = JSON.parse(JSON.stringify(a)); rec.tags = rec.tags || []; rec.moments = rec.moments || [];
   const link = isLink(rec.source);
   S.open = { rec, orig: snapshot(rec), isNew: !!isNew, more: false, fromOther: link };
