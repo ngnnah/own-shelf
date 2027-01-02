@@ -57,7 +57,7 @@ await t.run(async()=>{
   await pick(A);
   await until(()=>/added/.test(document.querySelector('#toast').textContent)||/Restored/.test(document.querySelector('#toast').textContent));
   const s1=await seen(),steps=s1.filter(x=>/Restoring \d+ of 12 · /.test(x));
-  ok('the line names the file being read, with its size',s1.some(x=>/^Reading series-one\.json \(\d/.test(x)));
+  ok('the line names the file being read, with its size',s1.some(x=>/^Loading series-one\.json \(\d/.test(x)));
   ok('it says "Restoring k of 12 · title" and advances through every book',steps.length===12&&steps[0].startsWith('Restoring 1 of 12 · The Fable · 1.')&&steps[11].startsWith('Restoring 12 of 12'));
   ok('it ends on what came in: 12 books added, none already here',s1.at(-1)==='12 books added, 0 already here');
   ok('the toast still gives the usual summary and Settings closes',(await toast())==='Restored 12 books'&&!(await vis('#setM')));

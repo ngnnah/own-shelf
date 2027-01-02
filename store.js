@@ -175,11 +175,17 @@ export function chunkBlocks(blocks, limit = CHUNK_BYTES) {
 
 // fs: the firebase-firestore module namespace (injected so this can be tested without Firebase)
 // pages (optional): the app's own copy of the books of pages, kept out of Firebase's offline store (downloads.js):
-//   { get(id) → {doc}|null, save(id, doc), refresh(id, doc), drop(id), fetch(id) → the chunks' data from the server, read
+//   { get(id) → {doc}|null, save(id, doc), refresh(id, doc), drop(id), fetch(id, n) → the data of its n chunks from the server, read
 //     without the persistent cache, write(id, parts) → the chunks written to the server through the same second app and
 //     acknowledged (rejects when that fails), is(doc) → a book of pages, online() }
 //   Every book, text or pages, is read and written this way, so one shelf's books can leave the device alone (v63); only a restore writes through the second app (put's { lean: true }).
-export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks, pages } = {}) {
+// Nothing a book waits for to open may wait for ever: on an iPhone, IndexedDB and a Firestore stream can stop answering, with no
+// error, after the app was in the background. within(p, ms) rejects then, and the next way to read the book is tried.
+// waits: how long the device's own stores (device) and a list of chunks from the server (server) get. pages.fetch has its own limit.
+export const within = (p, ms) => { let t; return Promise.race([p, new Promise((_, rej) => { t = setTimeout(() => rej(new Error('no answer in ' + ms + ' ms')), ms); })]).finally(() => clearTimeout(t)); };
+export const WAITS = { device: 8000, server: 45000 };
+export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks, pages, waits = WAITS } = {}) {
+  const held = p => within(p, waits.device);
   const stale = marks !== MARKS_VERSION;
   let told = false;
   const refuse = () => { if (!told) { told = true; onError(staleError()); } return Promise.resolve(); };
@@ -198,7 +204,7 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
   const offline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
   async function fresh(r, ms = 2500) {
     let timer;
-    const cache = () => fs.getDocFromCache(r).catch(() => null);
+    const cache = () => held(fs.getDocFromCache(r)).catch(() => null);
     if (offline()) return cache();
     try {
       const snap = await Promise.race([
@@ -233,7 +239,7 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
     const build = parts => ({ ...rest, blocks: parts.slice(0, nChunks || parts.length).flatMap(p => p.blocks || []) });
     const byI = list => list.sort((a, b) => a.i - b.i);
     let snap = null;
-    try { snap = await fs.getDocsFromCache(col('books', id, 'chunks')); } catch (e) {}
+    try { snap = await held(fs.getDocsFromCache(col('books', id, 'chunks'))); } catch (e) {}
     if (snap && !snap.empty && snap.docs.length >= want) {   // already in Firebase's store: opened before downloads, or added here
       from.set(id, 'device');
       const doc = build(byI(snap.docs.map(d => d.data())));
@@ -242,7 +248,7 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
     }
     if (!pages.online()) return null;
     let parts;
-    try { parts = await pages.fetch(id); } catch (e) { return null; }
+    try { parts = await pages.fetch(id, want); } catch (e) { return null; }
     if (!parts || parts.length < want) return null;   // empty or partial: read it the normal way, never "not found"
     const doc = build(byI(parts));
     if (!head.words && !pages.is(doc)) return null;
@@ -254,7 +260,7 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
   // | { unreached: true } (no answer, which is not the same as missing).
   async function headerOf(id) {
     const r = ref('books', id);
-    try { const s = await fs.getDocFromCache(r); if (s.exists()) return { head: s.data() }; } catch (e) {}
+    try { const s = await held(fs.getDocFromCache(r)); if (s.exists()) return { head: s.data() }; } catch (e) {}
     for (const ms of [8000, 15000]) {
       let timer, snap = null;
       try {
@@ -271,8 +277,8 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
   }
   async function chunkDocs(id) {
     let snap = null;
-    try { snap = await fs.getDocsFromCache(col('books', id, 'chunks')); } catch (e) {}
-    if (!snap || snap.empty) snap = await fs.getDocs(col('books', id, 'chunks'));
+    try { snap = await held(fs.getDocsFromCache(col('books', id, 'chunks'))); } catch (e) {}
+    if (!snap || snap.empty) snap = await within(fs.getDocs(col('books', id, 'chunks')), waits.server);
     return snap;
   }
 
@@ -380,7 +386,7 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
       if (pending.has(k)) return plain(pending.get(k).v);
       if (kind === 'doc') {
         unreached.delete(id);
-        const own = pages ? await pages.get(id) : null;
+        const own = pages ? await held(pages.get(id)).catch(() => null) : null;   // a copy that can't be read: the server's
         if (own) { from.set(id, 'device'); return own.doc; }
         const { head, unreached: no } = await headerOf(id);
         if (!head) { if (no) unreached.add(id); return undefined; }
@@ -390,10 +396,12 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
           if (got) return got;
           if (!pages.online()) return undefined;
         }
-        const snap = await chunkDocs(id);
+        let snap;
+        try { snap = await chunkDocs(id); } catch (e) { unreached.add(id); return undefined; }   // failed, or no answer in time
         let parts = snap.docs.map(d => d.data()).sort((a, b) => a.i - b.i);
         if (parts.length < (head.nChunks || 0)) {
-          const s2 = await fs.getDocs(col('books', id, 'chunks'));
+          let s2;
+          try { s2 = await within(fs.getDocs(col('books', id, 'chunks')), waits.server); } catch (e) { unreached.add(id); return undefined; }
           parts = s2.docs.map(d => d.data()).sort((a, b) => a.i - b.i);
         }
         // a book of pages short of its chunks is not the book: say there was no answer, don't show a part
@@ -493,8 +501,8 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
         const close = () => { unsub(); if (watched.get(id) === w) watched.delete(id); };
         const done = (st, fromCache) => { if (!first) return false; first = false; clearTimeout(tm); resolve({ state: plain(st), fromCache, close }); return true; };
         const fromCacheOnly = async () => {
-          const m = await fs.getDocFromCache(ref('marks', id)).catch(() => null), md = m && m.exists() ? m.data() : undefined;
-          const l = md && md.base ? null : await fs.getDocFromCache(ref('state', id)).catch(() => null);
+          const m = await held(fs.getDocFromCache(ref('marks', id))).catch(() => null), md = m && m.exists() ? m.data() : undefined;
+          const l = md && md.base ? null : await held(fs.getDocFromCache(ref('state', id))).catch(() => null);
           return assemble(id, md, l && l.exists() ? l.data() : undefined);
         };
         const unsub = fs.onSnapshot(ref('marks', id), async s => {
