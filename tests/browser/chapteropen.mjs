@@ -70,7 +70,11 @@ await t.run(async()=>{
   const at=f=>wait(f=>{const b=document.querySelector('#peek'),s=b.children[Math.round(Math.abs(b.scrollLeft)/b.clientWidth)],m=s&&s.querySelector('img');return f==='wait'?s&&s.textContent==='Loading this page…':m&&m.naturalWidth===f;},f);
   const slow=async bw=>{await boot();await p.evaluate(bw=>{localStorage.setItem('__bw',bw);localStorage.setItem('upwind:pgStall',9000);},bw);await p.reload({waitUntil:'domcontentloaded'});await p.waitForSelector('#shelf:not(.hidden) [data-open="new"]');await p.waitForFunction(()=>window.__pagesSignIns>0);};
   await slow(150000);await p.setViewport({width:1280,height:800});
-  await tap('new');await peek();await p.keyboard.press('ArrowLeft');ok('the left arrow goes on (right to left)',await at(401));
+  await tap('new');await peek();
+  // Safari moves a right-to-left strip by what is added at its end, so the page turned by itself as the chapter came (Nhat, 2027-01-03: "allow
+  // turning while loading, not auto turn to the current loading page"). Chrome doesn't: what can be held here is that the strip never grows.
+  await p.evaluate(()=>{const b=document.querySelector('#peek');window.__w=new Set();(function f(){if(!b.classList.contains('hidden')) window.__w.add(b.scrollWidth);requestAnimationFrame(f);})();});
+  await p.keyboard.press('ArrowLeft');ok('the left arrow goes on (right to left)',await at(401));
   await p.keyboard.press('ArrowRight');ok('the right one goes back',await at(400));
   await p.keyboard.press(' ');ok('Space goes on',await at(401));
   await p.keyboard.press('PageDown');ok('a page not in yet says it is loading',await at('wait'));
@@ -78,6 +82,7 @@ await t.run(async()=>{
   ok('and shows by itself once it has come, before the chapter is in',await at(402)&&!(await vis('#reader')));
   await p.mouse.click(100,400);ok('a click on the left goes on',await at(403));
   await p.mouse.click(1200,400);ok('and on the right goes back',await at(402));
+  ok('the strip keeps its length while the pages come in',await p.evaluate(()=>window.__sent.length>=5&&window.__w.size===1)||console.log(await p.evaluate(()=>[...window.__w])));
   ok('the reader opens on that page',await open()&&(await text('#barTitle small'))==='3 / 20'||console.log(await text('#barTitle small')));
 
   await slow(150000);await tap('mid');await peek();await p.keyboard.press('ArrowRight');

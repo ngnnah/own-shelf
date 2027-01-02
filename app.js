@@ -1669,10 +1669,16 @@ function peekPart(p,n,numbered){
   else late.forEach(i=>peekSlide(k.back.get(i),k.slides[k.lead+i]));
   k.pages.slice(0,was).forEach((x,i)=>{if(x.below) pgBelow(k.slides[k.lead+i],x.below,true);}); // the lines below a page can go on in the next chunk
   for(let i=was;i<k.pages.length;i++) k.slides[k.lead+i]=peekSlide(k.pages[i],k.slides[k.lead+i]); // the first of them takes the slide that waited
-  const end=k.lead+k.pages.length;
-  if(whole) k.slides.splice(end).forEach(s=>s.remove());else if(!k.slides[end]) k.slides[end]=peekSlide();
-  if(was){if(k.slides[0].isConnected){pkBox.append(...k.slides.filter(s=>!s.isConnected));peekFill();}return;} // the first is still being decoded: they go in with it
-  const first=()=>{if(PK!==k) return;pkBox.replaceChildren(...k.slides);peekShow();pkBox.scrollLeft=(pgRtl()?-1:1)*k.lead*pkBox.clientWidth;peekFill();};
+  // The strip has its full length from the start, more slides than the chapter can need: Safari moves a strip that runs right to left by
+  // what is added at its end, so each piece that came turned the page by itself (v97 to v106; Chrome stays put)
+  if(!was){if(!whole) for(let i=k.slides.length,to=i+8*n+20;i<to;i++) k.slides.push(peekSlide());}
+  else if(!whole&&k.slides.length===k.lead+k.pages.length) for(let i=0;i<50;i++) k.slides.push(peekSlide()); // very many small pages
+  if(was){
+    if(!k.slides[0].isConnected) return; // the first is still being decoded: they go in with it
+    const add=k.slides.filter(s=>!s.isConnected);if(add.length){pkBox.append(...add);peekTo(k.at);}
+    peekFill();return;
+  }
+  const first=()=>{if(PK!==k) return;pkBox.replaceChildren(...k.slides);peekShow();peekTo(k.at);peekFill();};
   if(k.pages[0].text){first();return;}
   const i=new Image();i.src=k.pages[0].blocks[0].src;i.alt='';pgSetImg(k.slides[k.lead],i);i.decode().then(first,first);
 }
@@ -1683,6 +1689,7 @@ function peekSlide(p,s=document.createElement('div')){
   if(p&&p.below) pgBelow(s,p.below,true);
   return s;
 }
+const peekTo=i=>{pkBox.scrollLeft=(pgRtl()?-1:1)*i*pkBox.clientWidth;};
 const peekOf=i=>i<PK.lead?PK.back.get(i-PK.lead):PK.pages[i-PK.lead];
 const peekAt=()=>Math.min(pkBox.children.length-1,Math.max(0,Math.round(Math.abs(pkBox.scrollLeft)/(pkBox.clientWidth||1))));
 function peekFill(){ // the pages near the one on screen hold their picture, as in the pager
@@ -1695,7 +1702,7 @@ pkBox.addEventListener('scroll',()=>{if(!PK||!PK.pages.length) return;pkT=perfor
 for(const k of ['touchstart','touchend','touchcancel']) pkBox.addEventListener(k,e=>{pkFinger=e.touches.length;pkT=performance.now();},{passive:true});
 function peekGo(d){ // d pages on, or back
   if(!PK||!PK.pages.length||PK.more===false||pkBox.matches('.hidden,.done')) return;
-  const to=Math.max(0,Math.min(pkBox.children.length-1,peekAt()+d));pkBox.scrollTo({left:(pgRtl()?-1:1)*to*pkBox.clientWidth});
+  peekTo(Math.max(0,Math.min(pkBox.children.length-1,peekAt()+d)));
 }
 pkBox.onclick=e=>{const x=e.clientX/innerWidth,d=x<1/3?-1:x>2/3?1:0;if(d) peekGo(pgRtl()?-d:d);}; // the sides turn the page, as in the pager
 // The chapter, d, is whole: a turn under way is let finish. → the page the reader should open at, if it isn't the one asked for
