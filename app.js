@@ -1,5 +1,5 @@
 // own-shelf app (formerly Upwind). Started as a Claude artifact (Upwind); all data goes through the store.js adapters.
-import {MARKS_VERSION,makeLocal,makeCloud,clearDeviceCopy,exportShelf,importShelf,BOOKPLATE_MAX,PLATE_BYTES,validPlates,plateRefs,movePlates} from './store.js';
+import {MARKS_VERSION,makeLocal,makeCloud,clearDeviceCopy,backupParts,readBackup,importShelf,BOOKPLATE_MAX,PLATE_BYTES,validPlates,plateRefs,movePlates} from './store.js';
 import {firebaseConfig,WORKER_URL} from './config.js';
 import * as AN from './anime.js';
 import {makeDownloads,queueMerge,queueDone,queueLine,queueLeft,QUEUE_TRIES,clearDownloads,expiredIds,sweepDue,agoLabel,totalBytes,dlDaysOf,DL_CHOICES,aheadWanted,lastChapterLine,shelfSummary,toFetch,estimateBytes,needsAsk,progressLine,firstChapters,groupDownloads,sizeText,rangeBetween,pickLine,inOrder} from './downloads.js';
@@ -2856,9 +2856,11 @@ $('#expFmt').onclick=e=>{const b=e.target.closest('button');if(!b)return;EX.fmt=
 $('#expNotesOnly').onchange=e=>{EX.notesOnly=e.target.checked;refreshExport();};
 $('#expByColor').onchange=e=>{EX.byColor=prefs.exByColor=e.target.checked;savePrefs();refreshExport();};
 $('#expCopy').onclick=()=>{if(!EX.text){toast('Nothing to copy yet');return;}copyText(EX.text,'Copied to clipboard');};
-function download(name,text,type){
-  const u=URL.createObjectURL(new Blob([text],{type}));const a=document.createElement('a');
-  a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000);
+// text: a string or a Blob. keep: the caller lets the file go, by calling what this returns (a big one may take a while to save)
+function download(name,text,type,keep){
+  const u=URL.createObjectURL(text instanceof Blob?text:new Blob([text],{type})),drop=()=>URL.revokeObjectURL(u);const a=document.createElement('a');
+  a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();if(!keep) setTimeout(drop,4000);
+  return drop;
 }
 $('#expDl').onclick=()=>{
   if(!EX.text){toast('Nothing to export yet');return;}
@@ -4302,7 +4304,7 @@ function openSettings(){
   $('#signOut').classList.toggle('hidden',!cloud);$('#signIn').classList.toggle('hidden',cloud||!fb);
   $('#sWorker').value=SETTINGS.workerUrl||'';$('#sWorker').placeholder=WORKER_URL||'https://own-shelf-fetch.example.workers.dev';$('#sWorker').disabled=!cloud;
   $('#sMeanings').innerHTML=BY_MEANING.map(c=>`<label class="cm"><i style="background:var(--${c}S)" title="${COLORNAME(c)}"></i><input class="f" data-c="${c}" value="${esc(meaning(c))}" placeholder="${esc(MEANINGS[c])}" maxlength="40" autocomplete="off" aria-label="What ${COLORNAME(c)} highlights mean"></label>`).join('');
-  renderBookplates();
+  renderBookplates();bkLast();
   $('#sDevice').classList.toggle('hidden',!cloud); // in local mode this device's IndexedDB is the library: never offered
   if(cloud){deviceInfo();dlRender();}
   $('#trashN').textContent='Trash';DB.all('trash:').then(l=>{$('#trashN').textContent=trashLabel(l.length);},()=>{});
@@ -4391,20 +4393,56 @@ $('#sSave').onclick=async()=>{
   if(DB&&(v!==(SETTINGS.workerUrl||'')||renamed)){SETTINGS={...SETTINGS,workerUrl:v,meanings:mn};await DB.put('settings:app',SETTINGS);toast('Settings saved');}
   closeModal('#setM');
 };
+// Backing up: backupParts (store.js) reads one book at a time and hands over a file each time one is full, so a big library
+// never sits in memory at once. A library that fits in one file is saved as before. Of several, the first is saved by itself
+// and each later one by a tap on the same button: a phone's browser may ignore a download that no tap asked for, and the next
+// file is only built once this one is handed over. #bkLine says how far it is; #bkLast when the last whole backup was made
+// (settings:app's lastBackup, {at, books, files, missing?}, so every device shows it).
+const BK={busy:false,save:null};
+const BK_MAX=matchMedia('(pointer:coarse)').matches?100*1048576:400*1048576; // a phone or tablet has less memory
+function bkShow(txt,frac){
+  $('#bkLine').classList.remove('hidden');$('#bkTxt').textContent=txt;
+  const bar=$('#bkBar');bar.classList.toggle('hidden',frac==null);if(frac!=null) bar.firstChild.style.width=Math.round(frac*100)+'%';
+}
+function bkLast(){
+  const l=SETTINGS.lastBackup;
+  $('#bkLast').textContent=l&&l.at?`Last backup: ${fmtDay(l.at)}, ${plural(l.books,'book')}${l.files>1?` in ${l.files} files`:''}${l.missing?`, ${l.missing} left out`:''}.`:'No backup recorded yet.';
+}
+const someTitles=l=>l.slice(0,3).map(t=>clip(t)).join(', ')+(l.length>3?` and ${l.length-3} more`:'');
 $('#backupBtn').onclick=async e=>{
-  const b=e.currentTarget,label=b.textContent;b.disabled=true;b.textContent='Backing up…';
+  if(BK.save){BK.save();return;} // the next file is ready: this tap saves it
+  if(BK.busy) return;
+  const b=e.currentTarget,label=b.textContent,db=DB,res={},day=new Date().toISOString().slice(0,10);
+  let drop=()=>{},files=0,t=0;
+  BK.busy=true;b.disabled=true;b.textContent='Backing up…';$('#setErr').classList.add('hidden');
   try{
-    await DB.flush();const data=await exportShelf(DB,META,shelves(),SETTINGS.studyLog,validPlates(plates()));
-    download(`own-shelf-backup-${new Date().toISOString().slice(0,10)}.json`,JSON.stringify(data),'application/json');
-    toast(`Backed up ${data.books.length} book${data.books.length===1?'':'s'}`);
+    await db.flush();
+    for await(const p of backupParts(db,META,{shelves:shelves(),studyLog:SETTINGS.studyLog,bookplates:validPlates(plates()),max:ls.get('backupMax',BK_MAX),res,onProgress:async({i,n,title})=>{
+      bkShow(`Backing up ${i+1} of ${n} · ${clip(title||'Untitled')}`,(i+1)/n);
+      if(performance.now()-t>120){t=performance.now();await rsPaint();}
+    }})){
+      const one=p.last&&p.n===1,save=()=>{drop();drop=download(`own-shelf-backup-${day}${one?'':`-part-${p.n}${p.last?'-last':''}`}.json`,p.blob,'application/json',true);files++;};
+      if(p.n===1) save();
+      else{
+        bkShow(`File ${p.n}${p.last?', the last one,':''} is ready (${mb(p.blob.size)}). Tap Save file ${p.n}.`,null);
+        b.textContent=`Save file ${p.n}`;b.disabled=false;
+        if($('#setM').classList.contains('hidden')) toast(`Backup file ${p.n} is ready to save in Settings`);
+        await new Promise(ok=>{BK.save=()=>{BK.save=null;save();ok();};});
+        b.disabled=true;b.textContent='Backing up…';
+      }
+    }
+    const out=res.missing.length;
+    if(db===DB){SETTINGS={...SETTINGS,lastBackup:{at:Date.now(),books:res.books,files,...(out?{missing:out}:{})}};DB.put('settings:app',SETTINGS);bkLast();}
+    toast(`Backed up ${plural(res.books,'book')}${files>1?` in ${files} files`:''}`);
+    const why=[out&&`${plural(out,'book')} couldn’t be read and ${out===1?'is':'are'} not in the backup: ${someTitles(res.missing)}.`,res.noMarks.length&&`The highlights of ${plural(res.noMarks.length,'book')} couldn’t be read and are not in the backup: ${someTitles(res.noMarks)}.`].filter(Boolean);
+    if(why.length) setErr(`${why.join(' ')} Check your connection and back up again.`);
   }catch(err){console.error(err);setErr('The backup failed. Try again.');}
-  finally{b.disabled=false;b.textContent=label;}
+  finally{const d=drop;setTimeout(()=>d(),60000);BK.busy=false;BK.save=null;b.disabled=false;b.textContent=label;$('#bkLine').classList.add('hidden');}
 };
 $('#restoreBtn').onclick=()=>$('#restoreFile').click();
 // Restoring: one file at a time. Files picked while one runs wait their turn (RS.q), and the line names the next one. The page
 // stays usable (the work is awaited in small steps, the dialog may be closed meanwhile): #rsLine in Settings and, while Settings
-// is closed, the same text in the toast say what it is doing. Where the time goes: reading and parsing the file (one
-// synchronous JSON.parse, which nothing can animate), then each book's text and state written here (awaited, book by book), and
+// is closed, the same text in the toast say what it is doing. Where the time goes: scanning the file (readBackup), then each book's text and state written here (awaited, book by book), and
 // in the cloud the same writes only queued (never awaited, as everywhere), so the upload runs on after the loop: the last phase.
 const RS={q:[],busy:false,t:0,last:''};
 const clip=(t,k=40)=>t.length>k?t.slice(0,k-1).trimEnd()+'…':t;
@@ -4416,7 +4454,7 @@ function rsShow(txt,frac){
 }
 const rsPaint=()=>new Promise(r=>setTimeout(r,0));
 $('#restoreFile').onchange=async e=>{
-  const fs=[...e.target.files];e.target.value='';if(!fs.length) return;
+  const fs=[...e.target.files].sort((a,b)=>a.name.localeCompare(b.name,'en',{numeric:true}));e.target.value='';if(!fs.length) return;
   $('#setErr').classList.add('hidden');
   const wait=RS.busy;RS.q.push(...fs);
   if(wait){rsShow(RS.last||'Restoring…',$('#rsBar').classList.contains('hidden')?null:parseFloat($('#rsBar').firstChild.style.width)/100);return;}
@@ -4439,7 +4477,7 @@ $('#restoreFile').onchange=async e=>{
 async function restoreOne(f,run){
   const name=f.name||'backup',pre=run.files>1?`${name}: `:'';
   rsShow(`Reading ${clip(name,28)} (${mb(f.size)})…`,null);await rsPaint();
-  let data;try{data=JSON.parse(await f.text());}catch(err){$('#rsLine').classList.add('hidden');setErr(`${pre}That file isn’t an own-shelf backup.`);return false;}
+  let data;try{data=await readBackup(f);}catch(err){$('#rsLine').classList.add('hidden');setErr(`${pre}That file isn’t an own-shelf backup.`);return false;}
   const had=new Set(shelves().map(s=>s.id)),r={};
   const apply=()=>{ // what came in so far, on screen: after a failure too, so the books already restored show on the shelf
     if(r.shelves) SETTINGS={...SETTINGS,shelves:r.shelves};if(r.studyLog) SETTINGS={...SETTINGS,studyLog:r.studyLog};
@@ -5118,12 +5156,12 @@ function showVersion(){ // Settings' last line and the shelf's footer say the sa
 }
 // A new version that takes control reloads the page by itself when nobody is mid-task: at once while the app is fresh
 // (found within FRESH_MS of loading or of the last return, before any tap, key or typing), else the next time it comes back on screen. Otherwise
-// the toast's Reload stays. Once per version (sessionStorage); never with a field focused, a dialog open or moments being added.
+// the toast's Reload stays. Once per version (sessionStorage); never with a field focused, a dialog open, moments being added, or a backup or restore under way.
 let touched=false,PENDV='',shownAt=Date.now();
 for(const ev of ['pointerdown','keydown','input']) addEventListener(ev,()=>{touched=true;},true);
 const busyNow=()=>{
   const a=document.activeElement;
-  return !!(a&&(/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)||a.isContentEditable))||!!document.querySelector('.modal:not(.hidden)')||AN.isBusy();
+  return !!(a&&(/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)||a.isContentEditable))||!!document.querySelector('.modal:not(.hidden)')||AN.isBusy()||BK.busy||RS.busy;
 };
 function autoReload(resumed){
   if(!NEWV) return false;
