@@ -43,13 +43,14 @@ function fakeFirestore(){
       else {const n={};deep(n,v);docs.set(r.path,n);}
       notify();},
     async deleteDoc(r){docs.delete(r.path);notify();},
-    async runTransaction(db,fn){const sets=[];await fn({get:async r=>snap(r.path),set:(r,v,o)=>sets.push([r,v,o])});for(const [r,v,o] of sets) await fs.setDoc(r,v,o);},
+    async runTransaction(db,fn){const sets=[];const out=await fn({get:async r=>snap(r.path),set:(r,v,o)=>sets.push([r,v,o]),delete:r=>sets.push([r])});for(const [r,v,o] of sets) await (v===undefined?fs.deleteDoc(r):fs.setDoc(r,v,o));return out;},
     getDoc:async r=>snap(r.path),getDocFromCache:async r=>snap(r.path),
     getDocs:async c=>query(c.path),getDocsFromCache:async c=>query(c.path),
     onSnapshot(c,cb){const s={path:c.path,cb};subs.push(s);cb(isDoc(c.path)?snap(c.path):query(c.path));return()=>subs.splice(subs.indexOf(s),1);}
   };
   return {fs,docs,writes:()=>writes};
 }
+async function txRun(f,fn){let out;await f.fs.runTransaction({},async tx=>{out=await fn(tx);});return out;}
 const tick=()=>new Promise(r=>setTimeout(r,0));
 const errs=[];
 
@@ -653,6 +654,58 @@ const errs=[];
   c=await setup({getDocFromCache:never,onSnapshot:()=>()=>{}});
   const w=await c.openState('x',()=>{});
   ok('hang: a book\'s marks never answer → it opens, known to be from the cache',w.state===undefined&&w.fromCache);w.close();
+}
+
+// a manga chapter cut down to its marked pages
+{
+  const pic=i=>({id:'b'+i,t:'img',sec:0,src:'data:image/png;base64,'+String.fromCharCode(65+i%26).repeat(300000)});
+  const lab=async(n=12,head={},over={})=>{
+    const f=fakeFirestore(),asked=[],own=new Map();let at;
+    const fetch=async(id,k,only)=>(only||Array.from({length:k},(_,i)=>i)).map(i=>{asked.push(i);const d=f.docs.get(`users/u/books/${id}/chunks/${i}`);if(!d) throw new Error('a chunk is missing');return structuredClone(d);});
+    const pages={get:async id=>own.get(id)||null,save:(id,doc)=>own.set(id,{doc}),refresh(){},drop:id=>own.delete(id),fetch,is:d=>d.blocks.length>0||!!d.slim,online:()=>true};
+    const C=makeCloud({...f.fs,...over},{},'u',{marks:2,pages,slimAt:()=>at});
+    await C.put('doc:x',{id:'x',title:'X',author:'',words:0,sections:[{i:0,heading:null}],notes:[],blocks:Array.from({length:n},(_,i)=>pic(i)),...head});await tick();
+    return {f,C,asked,own,shelf:v=>{at=v;},chunks:()=>[...f.docs.keys()].filter(k=>k.includes('/x/chunks/')).length,header:()=>f.docs.get('users/u/books/x')};
+  };
+  let L=await lab();const was=L.chunks();
+  await L.C.markSet('x','hl',{id:'h',color:'sun',note:'mine',img:true,segs:[{pid:'b7',s:0,e:0}]});await L.C.markSet('x','bm',{id:'k',pid:'b3',at:1});await L.C.putFields('x',{pg:9,finished:true,score:6});
+  const before=()=>{const {base,...m}=L.f.docs.get('users/u/marks/x');return JSON.stringify(m);};await L.C.flush();const marks=before();
+  L.own.set('x',{doc:{id:'x',blocks:[pic(0)]}});
+  let r=await L.C.slim('x');L.shelf(r.at);let d=await L.C.get('doc:x');
+  ok('slim: only the marked pages stay, under their own ids, the rest of the chunks is deleted',r.done&&r.n===2&&d.blocks.map(b=>b.id).join()==='b3,b7'&&d.blocks[1].src===pic(7).src&&L.chunks()===1&&was===6);
+  ok('slim: each page keeps its number',d.slim.no.b3===4&&d.slim.no.b7===8&&d.slim.n===2);
+  ok('slim: no mark, place, score or finish is changed',before()===marks&&L.f.docs.get('users/u/marks/x').score===6);
+  const asked=L.asked.length;r=await L.C.slim('x');
+  ok('slim: again changes nothing',r.already&&r.at===d.slim.at&&L.asked.length===asked);
+  await L.C.put('doc:x',{...d,title:'New',blocks:Array.from({length:12},(_,i)=>pic(i))},{head:true});await tick();
+  ok('slim: a title saved on a device that still holds every page sends none back',L.chunks()===1&&L.header().title==='New'&&L.header().nChunks===1&&!!L.header().slim);
+
+  // another device: an old copy and an old header
+  const oldHead={id:'x',title:'X',words:0,sections:[],notes:[],nChunks:6},real=L.f.fs;
+  const two=makeCloud({...real,getDocFromCache:async q=>q.path.endsWith('/books/x')?{exists:()=>true,data:()=>structuredClone(oldHead)}:real.getDocFromCache(q),getDocsFromCache:async()=>({empty:true,docs:[]})},{},'u',{marks:2,pages:{get:async()=>null,save(){},drop(){},online:()=>true,is:x=>x.blocks.length>0||!!x.slim,
+    fetch:async(id,k)=>Array.from({length:k},(_,i)=>{const c=L.f.docs.get(`users/u/books/x/chunks/${i}`);if(!c) throw new Error('a chunk is missing');return c;})}});
+  ok('slim: a device with the old header still opens what was kept',(await two.get('doc:x'))?.blocks.map(b=>b.id).join()==='b3,b7');
+  L.own.set('x',{doc:{id:'x',blocks:[pic(0),pic(1)]}});
+  ok('slim: and its old copy of the whole chapter goes',(await L.C.get('doc:x')).blocks.length===2&&(await L.C.get('doc:x')).slim&&!L.own.has('x'));
+
+  // the whole chapter again, from a file, once it was deleted
+  const file={app:'upwind',version:1,books:[{meta:{id:'x'},doc:{id:'x',title:'X',words:0,sections:[],notes:[],blocks:Array.from({length:12},(_,i)=>pic(i))},state:null}]};
+  L.shelf(undefined);const back=await importShelf(L.C,file,[],(doc,st)=>({id:doc.id,hl:(st.hl||[]).length}));await tick();L.own.clear();
+  ok('slim: a file restored over a deleted chapter brings its pages back, the marks kept',back.added===1&&(await L.C.get('doc:x')).blocks.length===12&&!L.header().slim&&(await L.C.get('state:x')).hl.length===1);
+
+  L=await lab();r=await L.C.slim('x');L.shelf(r.at);
+  ok('slim: a chapter with no mark keeps no page, reads none, and still opens',r.done&&r.n===0&&L.asked.length===0&&L.chunks()===1&&(await L.C.get('doc:x')).blocks.length===0);
+  for(const [what,head] of [['a lesson',{layout:'pages'}],['a book with words',{words:9}],['one with notes',{notes:[{id:'n',text:'x'}]}],['one with a heading',{sections:[{i:0,heading:'b0'}]}]]){
+    L=await lab(12,head);r=await L.C.slim('x');ok(`slim: ${what} is left alone`,r.skip==='text'&&L.chunks()===6&&!L.header().slim);}
+
+  // a page marked on another device while this one was reading
+  L=await lab(12);let once=true;const C2=makeCloud({...L.f.fs,runTransaction:async(db,fn)=>{if(once){once=false;L.f.docs.set('users/u/marks/x',{base:true,bmm:{z:{id:'z',pid:'b10',at:2}}});}return txRun(L.f,fn);}},{},'u',{marks:2,pages:{get:async()=>null,save(){},drop(){},online:()=>true,is:()=>true,
+    fetch:async(id,k,only)=>(only||Array.from({length:k},(_,i)=>i)).map(i=>L.f.docs.get(`users/u/books/x/chunks/${i}`))}});
+  r=await C2.slim('x');ok('slim: a page marked elsewhere meanwhile stays too',r.n===1&&L.header().slim.no.b10===11);
+
+  for(const [what,over] of [['the connection goes',{runTransaction:async()=>{throw Object.assign(new Error('x'),{code:'unavailable'});}}],['only the cache answers',{getDoc:async()=>({exists:()=>true,data:()=>({nChunks:6}),metadata:{fromCache:true}})}]]){
+    L=await lab(12,{},over);const all=JSON.stringify([...L.f.docs]);
+    ok(`slim: when ${what} it fails and nothing has changed`,await L.C.slim('x').then(()=>false,()=>true)&&JSON.stringify([...L.f.docs])===all);}
 }
 
 // the Notebook's reads: many states at once, and only the marked pages of a chapter that isn't on the device

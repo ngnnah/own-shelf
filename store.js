@@ -150,6 +150,8 @@ export function makeLocal({ onError = () => {}, marks } = {}) {
 //   meta/{id}                 shelf entry (small)
 //   books/{id}                book header (everything except blocks) + nChunks
 //   books/{id}/chunks/{i}     slices of the blocks array, each well under Firestore's 1 MiB doc limit
+//                             A manga chapter cut down to its marked pages (slim, below) has only those as blocks, under their own ids. Its header says
+//                             slim: { at, n, no }: when, how many pages are kept, and each one's page number by block id; each chunk carries the same stamp, slim: at
 //   state/{id}                the older reading state: arrays hl and bm and the plain fields. Older apps keep writing it; this
 //                             one only reads it, as the base of the overlay below, and never writes it
 //   marks/{id}                the book's reading state now: highlights in the map hlm and bookmarks in bmm, each mark an entry
@@ -210,7 +212,11 @@ export function guessChunk(k, n, seen = new Map()) {
 // waits: how long the device's own stores (device) and a list of chunks from the server (server) get. pages.fetch has its own limit.
 export const within = (p, ms) => { let t; return Promise.race([p, new Promise((_, rej) => { t = setTimeout(() => rej(new Error('no answer in ' + ms + ' ms')), ms); })]).finally(() => clearTimeout(t)); };
 export const WAITS = { device: 8000, server: 45000 };
-export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks, pages, waits = WAITS } = {}) {
+// slimAt(id): when the shelf says a chapter was cut down to its marked pages (0: it wasn't; undefined: not known). A copy or a header
+// on this device that disagrees is an old one, and the server's is read instead.
+const cutAt = x => x && x.slim ? x.slim.at || 0 : 0;
+export const SLIM_MAX = 8 * 1048576;   // one Firestore commit holds 10 MiB
+export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks, pages, slimAt = () => undefined, waits = WAITS } = {}) {
   const held = p => within(p, waits.device);
   const stale = marks !== MARKS_VERSION;
   let told = false;
@@ -255,18 +261,26 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
   const flights = new Map(), from = new Map(), unreached = new Set();
   // keep false (a library search: get(k, { keep: false })): read the book without saving it; its own flight, so an open that
   // arrives meanwhile still saves.
+  const current = (id, x) => { const at = slimAt(id); return at === undefined || cutAt(x) === at; };
+  // this device's own copy of a book, or null. One from before its other pages were removed goes, unless there is no connection
+  async function ownCopy(id) {
+    const own = pages ? await held(pages.get(id)).catch(() => null) : null;
+    if (!own || current(id, own.doc) || !pages.online()) return own;
+    pages.drop(id);
+    return null;
+  }
   function pagesDoc(id, head, keep = true, see) {
     const fk = keep ? id : id + '#nokeep';
     if (!flights.has(fk)) flights.set(fk, pagesRead(id, head, keep, see).finally(() => flights.delete(fk)));
     return flights.get(fk);
   }
-  async function pagesRead(id, head, keep = true, see) {
-    const { nChunks, ...rest } = head, want = nChunks || 1;
+  async function pagesRead(id, head, keep = true, see, again) {
+    const { nChunks, ...rest } = head, want = nChunks || 1, mine = p => (p.slim || 0) === cutAt(head);
     const build = parts => ({ ...rest, blocks: parts.slice(0, nChunks || parts.length).flatMap(p => p.blocks || []) });
     const byI = list => list.sort((a, b) => a.i - b.i);
     let snap = null;
     try { snap = await held(fs.getDocsFromCache(col('books', id, 'chunks'))); } catch (e) {}
-    if (snap && !snap.empty && snap.docs.length >= want) {   // already in Firebase's store: opened before downloads, or added here
+    if (snap && !snap.empty && snap.docs.length >= want && snap.docs.every(d => +d.id >= want || mine(d.data()))) {   // already in Firebase's store: opened before downloads, or added here
       from.set(id, 'device');
       const doc = build(byI(snap.docs.map(d => d.data())));
       if (head.words && keep) pages.save(id, doc);   // a text book counts as on this device from now on (a book of pages stays where it is)
@@ -275,8 +289,12 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
     if (!pages.online()) return null;
     let parts;
     try {
-      parts = await (see ? inReadingOrder(id, want, see, head) : pages.fetch(id, want));
-    } catch (e) { return null; }
+      parts = await (see && !head.slim ? inReadingOrder(id, want, see, head) : pages.fetch(id, want));
+    } catch (e) { parts = null; }
+    if (!again && (!parts || !parts.every(mine))) {   // its pages may have been removed since this header was read (slim)
+      const s = await within(fs.getDoc(ref('books', id)), waits.device).catch(() => null), h = s && s.exists() ? s.data() : null;
+      if (h && cutAt(h) !== cutAt(head)) return pagesRead(id, h, keep, null, true);
+    }
     if (!parts || parts.length < want) return null;   // empty or partial: read it the normal way, never "not found"
     const doc = build(byI(parts));
     if (!head.words && !pages.is(doc)) return null;
@@ -334,8 +352,9 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
   // the app was in the background answers late or fails once. → { head } | { gone: true } (the server says there is none)
   // | { unreached: true } (no answer, which is not the same as missing).
   async function headerOf(id) {
-    const r = ref('books', id);
-    try { const s = await held(fs.getDocFromCache(r)); if (s.exists()) return { head: s.data() }; } catch (e) {}
+    const r = ref('books', id);let old = null;
+    try { const s = await held(fs.getDocFromCache(r)); if (s.exists()) { old = { head: s.data() }; if (current(id, old.head)) return old; } } catch (e) {}
+    if (old && (offline() || (pages && !pages.online()))) return old;
     for (const ms of [8000, 15000]) {
       let timer, snap = null;
       try {
@@ -348,7 +367,7 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
       }
       if (pages && !pages.online()) break;
     }
-    return { unreached: true };
+    return old || { unreached: true };
   }
   async function chunkDocs(id) {
     let snap = null;
@@ -485,7 +504,7 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
     async prefetch(id) {
       try {
         if (!pages || !pages.online()) return false;
-        if (await pages.get(id)) return true;
+        if (await ownCopy(id)) return true;
         const { head } = await headerOf(id);
         if (!head) return false;
         return !!(await pagesDoc(id, head));
@@ -497,10 +516,10 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
     async getMarked(id, pids) {
       const whole = async () => { const doc = await this.get('doc:' + id, { keep: false }); return doc && { doc }; };
       if (!pages || !pages.online() || !pids.length) return whole();
-      const own = await held(pages.get(id)).catch(() => null);
+      const own = await ownCopy(id);
       if (own) return { doc: own.doc };
       const { head } = await headerOf(id);
-      if (!head || head.words || !(head.nChunks > 1)) return whole();
+      if (!head || head.words || head.slim || !(head.nChunks > 1)) return whole();
       if (await held(fs.getDocFromCache(ref('books', id, 'chunks', '0'))).then(s => s.exists(), () => false)) return whole();
       try {
         const { parts, pageNo } = await markedParts(id, head, pids), { nChunks, ...rest } = head;
@@ -522,7 +541,7 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
       if (pending.has(k)) return plain(pending.get(k).v);
       if (kind === 'doc') {
         unreached.delete(id);
-        const own = pages ? await held(pages.get(id)).catch(() => null) : null;   // a copy that can't be read: the server's
+        const own = await ownCopy(id);   // a copy that can't be read: the server's
         if (own) { from.set(id, 'device'); return own.doc; }
         const { head, unreached: no } = await headerOf(id);
         if (!head) { if (no) unreached.add(id); return undefined; }
@@ -532,11 +551,11 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
           if (got) return got;
           if (!pages.online()) return undefined;
         }
-        const snap = await chunkDocs(id);   // failed, or no answer in time: get rejects, never "not there"
-        let parts = snap.docs.map(d => d.data()).sort((a, b) => a.i - b.i);
+        const mine = d => (d.slim || 0) === cutAt(head), snap = await chunkDocs(id);   // failed, or no answer in time: get rejects, never "not there"
+        let parts = snap.docs.map(d => d.data()).filter(mine).sort((a, b) => a.i - b.i);
         if (parts.length < (head.nChunks || 0)) {
           const s2 = await within(fs.getDocs(col('books', id, 'chunks')), waits.server);
-          parts = s2.docs.map(d => d.data()).sort((a, b) => a.i - b.i);
+          parts = s2.docs.map(d => d.data()).filter(mine).sort((a, b) => a.i - b.i);
         }
         // a book of pages short of its chunks is not the book: say there was no answer, don't show a part
         if (parts.length < (head.nChunks || 0) && pages && !head.words && pages.online()) { unreached.add(id); return undefined; }
@@ -563,8 +582,15 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
         return;
       }
       if (kind === 'doc') {
-        const { blocks = [], ...head } = plain(v);
+        const { blocks = [], ...head } = plain(v), cut = head.slim ? { slim: cutAt(head) } : {};
         if (pages) pages.refresh(id, plain(v));
+        // opts.head: only what Book details edits. A book of pages is saved this way, so a device that was offline while the chapter's
+        // other pages were removed can't send them back.
+        if (opts && opts.head) {
+          const f = {}; for (const k of ['title', 'author', 'written', 'writtenSort', 'source', 'color']) if (head[k] !== undefined) f[k] = head[k];
+          fs.setDoc(ref('books', id), f, { merge: true }).catch(onError);
+          return;
+        }
         const parts = chunkBlocks(blocks);
         // A restore (importShelf passes { lean: true }) brings whole novels: online, a book Firebase's store doesn't hold goes up
         // through the second app, so it doesn't land in the store, which can't be emptied one book at a time. The chunks are
@@ -576,14 +602,14 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
           try { const c = await fs.getDocsFromCache(col('books', id, 'chunks')); held = !c.empty; } catch (e) {}
           if (!held) {
             try {
-              await pages.write(id, parts.map((b, i) => ({ i, blocks: b })));
+              await pages.write(id, parts.map((b, i) => ({ i, blocks: b, ...cut })));
               fs.setDoc(ref('books', id), { ...head, nChunks: parts.length }).catch(onError);
               return;
             } catch (e) {}
           }
         }
         // chunks first, header last: a header always points at chunks that exist
-        parts.forEach((b, i) => fs.setDoc(ref('books', id, 'chunks', String(i)), { i, blocks: b }).catch(onError));
+        parts.forEach((b, i) => fs.setDoc(ref('books', id, 'chunks', String(i)), { i, blocks: b, ...cut }).catch(onError));
         fs.setDoc(ref('books', id), { ...head, nChunks: parts.length }).catch(onError);
         // remove leftovers from an older, longer version
         fs.getDocsFromCache(col('books', id, 'chunks')).then(s => s.docs.forEach(d => {
@@ -595,6 +621,61 @@ export function makeCloud(fs, db, uid, { onError = () => {}, delay = 2500, marks
       if (kind === 'settings' || kind === 'trash' || kind === 'plate' || kind === 'pic' || kind === 'anime' || kind === 'moment' || kind === 'momentthumb') { write(p, v); return; }   // rare: write straight away (the SDK sends writes in order, so a plate lands before the list that names it)
       pending.set(k, { p, v: plain(v) });
       if (!timer) timer = setTimeout(flush, delay);
+    },
+    // A manga chapter cut down to its marked pages: every page with a highlight or a bookmark stays, under its own id, and the rest is deleted
+    // from the cloud. One transaction, so it happens whole or not at all, and only with the server's answer: it is never queued. The marks are read again inside it, so a page
+    // marked on another device meanwhile stays too. They are never written. → { done, at, n } | { already, at } | { skip: 'gone' | 'text' | 'big' }; rejects when the server
+    // doesn't answer, and nothing has changed then, or it went through and the next call says already.
+    async slim(id) {
+      if (stale) { refuse(); throw staleError(); }
+      const down = () => Object.assign(new Error('offline'), { code: 'unavailable' });
+      if (!pages || !pages.online() || offline()) throw down();
+      await within(flush(), waits.server);
+      const local = await this.get('state:' + id).catch(() => null);   // a mark made here and still on its way up
+      const pidsOf = st => st ? [...(st.hl || []).flatMap(h => (h.segs || []).map(g => g.pid)), ...(st.bm || []).map(b => b.pid)] : [];
+      const read = async r => { const s = await within(fs.getDoc(r), waits.server); if (s.metadata && s.metadata.fromCache) throw down(); return s.exists() ? s.data() : undefined; };
+      const marked = async get => {
+        const md = await get(ref('marks', id)), ld = md && md.base ? undefined : await get(ref('state', id));
+        return [...new Set([...pidsOf(assemble(id, md, ld)), ...pidsOf(local)])].filter(Boolean);
+      };
+      const text = h => h.words || h.layout || (h.notes || []).length || (h.sections || []).some(s => s && s.heading);   // not only pictures: left alone
+      let out;
+      for (let turn = 0; turn < 3; turn++) {
+        const head = await read(ref('books', id));
+        if (!head) return { skip: 'gone' };
+        if (head.slim) { out = { already: true, at: cutAt(head) }; break; }
+        if (text(head)) return { skip: 'text' };
+        const n = head.nChunks || 1, pids = await marked(read), keep = new Set(pids), no = {}; let blocks = [];
+        if (pids.length) {
+          const got = await markedParts(id, { ...head, nChunks: n }, pids), all = got.parts.flatMap(p => p.blocks || []);
+          if (all.some(b => b.t !== 'img')) return { skip: 'text' };
+          blocks = all.filter(b => keep.has(b.id));
+          all.forEach((b, i) => { if (keep.has(b.id)) no[b.id] = got.pageNo ? got.pageNo.get(b.id) : i + 1; });   // without pageNo the chunks were read from the first on
+        }
+        if (size(blocks) > SLIM_MAX) return { skip: 'big' };
+        const at = Date.now(), parts = chunkBlocks(blocks);
+        out = await within(fs.runTransaction(db, async tx => {
+          const get = async r => { const s = await tx.get(r); return s.exists() ? s.data() : undefined; };
+          const h = await get(ref('books', id)), now = await marked(get);
+          if (!h) return { skip: 'gone' };
+          if (h.slim) return { already: true, at: cutAt(h) };
+          if ((h.nChunks || 1) !== n || now.some(p => !keep.has(p))) return null;   // changed since it was read: again
+          parts.forEach((b, i) => tx.set(ref('books', id, 'chunks', String(i)), { i, blocks: b, slim: at }));
+          for (let i = parts.length; i < n; i++) tx.delete(ref('books', id, 'chunks', String(i)));
+          tx.set(ref('books', id), { ...h, nChunks: parts.length, slim: { at, n: blocks.length, no } });
+          return { done: true, at, n: blocks.length };
+        }), 120000);
+        if (out) break;
+      }
+      if (!out) throw Object.assign(new Error('the marks keep changing'), { code: 'aborted' });
+      if (out.skip) return out;
+      // this device: its own copy goes, and Firebase's store learns what the chapter is now
+      await pages.drop(id);
+      try {
+        await within(fs.getDoc(ref('books', id)), waits.device);
+        if (!(await held(fs.getDocsFromCache(col('books', id, 'chunks')))).empty) await within(fs.getDocs(col('books', id, 'chunks')), waits.server);
+      } catch (e) {}
+      return out;
     },
     // A sync's marks in one write: each added or changed mark replaces exactly its own entry of the map (mergeFields, not
     // merge: a plain merge would merge the entry into the old one, and a note deleted since would survive); each removed
@@ -911,7 +992,8 @@ export async function importShelf(db, data, existing, metaFor, shelves = [], opt
     if (!have.has(id)) {
       // Not on the shelf. A book in the Trash (only its shelf entry is gone) keeps its stored content and state, which
       // may be newer than the backup's, and gains the backup's highlights missing by id; its content isn't written again.
-      const kept = await db.get('state:' + id), stored = kept && await db.get('doc:' + id);
+      const kept = await db.get('state:' + id);let stored = kept && await db.get('doc:' + id);
+      if (stored && stored.slim && !b.doc.slim) { stored = { ...b.doc, id, blocks: b.doc.blocks.map(rubyBlock) }; await db.put('doc:' + id, stored, { lean: true }); }   // only its marked pages were kept: the file has them all
       let doc, state;
       if (stored) {
         doc = stored; state = { ...kept, hl: kept.hl || [] };
