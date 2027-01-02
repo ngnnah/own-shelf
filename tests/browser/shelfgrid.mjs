@@ -137,26 +137,45 @@ await t.run(async()=>{
   ok('Back returns to Recent',(await pressed())==='Recent'&&(await page.$('#shelfBody .rc'))!==null);
   ok('a shelf\'s page has no main-page Recent',(await page.$('#recentWrap .rc-main'))===null);
 
-  /* ---------- the main page's Recent (Nhat, 2026-12-23): both lists across every shelf, five rows each, a fold kept per device ---------- */
-  const mainRecent=()=>page.evaluate(()=>[...document.querySelectorAll('#recentWrap .ct-part')].map(p=>({h:p.querySelector('.ct-h').textContent,rows:[...p.querySelectorAll('.ct-row')].map(r=>({id:r.dataset.open,sh:(r.querySelector('.ct-t small')||{}).textContent||'',w:r.querySelector('.ct-m').textContent}))})));
-  await visit('');
+  /* ---------- the main page's Read lately (Nhat, 2026-12-23; 2027-01-02: no Added lately, three short rows): across every shelf, a fold kept per device ---------- */
+  const mainRecent=()=>page.$$eval('#recentWrap .ct-row',rs=>rs.map(r=>({id:r.dataset.open,h:Math.round(r.getBoundingClientRect().height),sh:(r.querySelector('.ct-t small')||{}).textContent||'',w:r.querySelector('.ct-m').textContent})));
+  await putMeta(['t1','a1'],{opened:5});await visit('');
   let mr=await mainRecent();
-  ok('the main page shows Recent, open: Read lately and Added lately',await page.$eval('#recentWrap .rc-main',d=>d.open)&&mr.map(p=>p.h).join('|')==='Read lately|Added lately');
-  ok('Read lately: one row per novel or manga, Saga\'s chapter just opened, then Love Unseen 3 (its 1 and 2, read before it, not shown)',mr[0].rows.map(r=>r.id).join()===[tapId,'l3'].join());
-  ok(`Read lately starts with the chapter just opened (${tapId}), "today"; its title names its shelf, so no shelf line`,mr[0].rows[0].id===tapId&&mr[0].rows[0].sh===''&&mr[0].rows[0].w==='today');
-  ok('Added lately: one row per novel or manga, five: Saga\'s newest chapter, Travel\'s two books (no series), Pride\'s and Alice\'s newest',mr[1].rows.map(r=>r.id).join()===['s119','t2','t1','p3','a1'].join());
-  ok('Recent sits between Continue reading and the shelves',await page.evaluate(()=>{const c=document.querySelector('#contWrap').getBoundingClientRect(),r=document.querySelector('#recentWrap').getBoundingClientRect(),b=document.querySelector('#shelfBody').getBoundingClientRect();return c.bottom<=r.top+1&&r.bottom<=b.top+1;}));
+  ok('the main page shows Read lately, open, and no Added lately',await page.$eval('#recentWrap .rc-main',d=>d.open)&&(await t.text('#recentWrap summary'))==='Read lately'&&!(await t.text('#recentWrap')).includes('Added'));
+  ok('three rows, one per novel or manga: Saga\'s chapter just opened, Love Unseen 3 (not its 1 and 2), then one of the two opened long ago',mr.length===3&&mr[0].id===tapId&&mr[1].id==='l3'&&['t1','a1'].includes(mr[2].id));
+  ok(`it starts with the chapter just opened (${tapId}), "today"; its title names its shelf, so no shelf name after it`,mr[0].sh===''&&mr[0].w==='today');
+  ok(`each row is one line, 44 px tall (${mr.map(r=>r.h)})`,mr.every(r=>r.h>=44&&r.h<=46));
+  ok('Read lately sits between Continue and the shelves',await page.evaluate(()=>{const c=document.querySelector('#contWrap').getBoundingClientRect(),r=document.querySelector('#recentWrap').getBoundingClientRect(),b=document.querySelector('#shelfBody').getBoundingClientRect();return c.bottom<=r.top+1&&r.bottom<=b.top+1;}));
+  const ct=await page.$eval('#contWrap .cont',e=>({h:Math.round(e.getBoundingClientRect().height),id:e.dataset.open,t:e.tagName,l:e.getAttribute('aria-label')}));
+  ok(`Continue is one button, one line (${ct.h} px)`,ct.t==='BUTTON'&&ct.h>=44&&ct.h<=52&&/^Continue reading .+ read/.test(ct.l));
   await shot('main-recent-390.png');
-  await view(320);ok('the main page\'s Recent at 320 px: no sideways scroll',await noSide());await view(390);
+  await view(320);ok('the main page at 320 px: no sideways scroll',await noSide());
+  await view(1280,900);await shot('main-recent-1280.png');ok('and at 1280 px, still one line',(await page.$eval('#contWrap .cont',e=>e.getBoundingClientRect().height))<=52);await view(390);
+
+  /* ---------- covers and rows drawn as you reach them (v84) ---------- */
+  await page.evaluate(()=>{const b=document.querySelector('.shelf-row[data-shelf="saga"] .books');b.scrollIntoView({block:'center'});});
+  const drawn=()=>page.$$eval('.shelf-row[data-shelf="saga"] .cover',c=>c.map(x=>x.dataset.open));
+  const d0=(await drawn()).length;
+  ok(`Saga's shelf starts with ${d0} of its 120 covers`,d0<20&&(await t.text('.shelf-row[data-shelf="saga"] .shelf-label small'))==='120');
+  for(let i=0;i<60&&(await drawn()).length<120;i++){await page.$eval('.shelf-row[data-shelf="saga"] .books',b=>{b.scrollLeft=b.scrollWidth;});await sleep(30);}
+  ok('scrolling it sideways brings the rest, in order',(await drawn()).join()===Array.from({length:120},(_,i)=>'s'+i).join());
+  await page.evaluate(()=>{document.querySelector('[data-v="list"]').click();});await page.waitForSelector('#shelfBody tbody tr');
+  const total=await page.evaluate(()=>+document.querySelector('#stats b').textContent),rows=()=>page.$$eval('#shelfBody tbody tr',r=>r.length);
+  await page.evaluate(()=>scrollTo(0,0));
+  ok('the List view starts with its first 60 rows',(await rows())===60&&total>120);
+  for(let i=0;i<30&&(await rows())<total;i++){await page.evaluate(()=>scrollTo(0,document.documentElement.scrollHeight));await sleep(40);}
+  ok(`scrolling down brings all ${total}, each once`,(await rows())===total&&(await page.$$eval('#shelfBody tbody tr',r=>new Set(r.map(x=>x.dataset.open)).size))===total);
+  await page.evaluate(()=>{document.querySelector('[data-v="shelves"]').click();scrollTo(0,0);});
+
   await page.click('#recentWrap .rc-main>summary');
   ok('its title folds it, kept across a reload',await until(()=>!document.querySelector('#recentWrap .rc-main').open)&&(await (async()=>{await visit('');return page.$eval('#recentWrap .rc-main',d=>!d.open);})()));
   await page.click('#recentWrap .rc-main>summary');await until(()=>document.querySelector('#recentWrap .rc-main').open);
-  await page.click(`#recentWrap .rc-opened .ct-row[data-open="${tapId}"]`);await t.reader();
-  ok('a tap on a main-page Recent row opens that book',(await search())==='?book='+tapId);
+  await page.click(`#recentWrap .ct-row[data-open="${tapId}"]`);await t.reader();
+  ok('a tap on a Read lately row opens that book',(await search())==='?book='+tapId);
   await page.goBack();await onShelf();
   await putMeta(['t1'],{title:undefined});await visit('');
-  ok('a book with no title: the main page still shows its shelves and Recent',(await page.$$('#shelfBody .shelf-row')).length>0&&(await page.$('#recentWrap .rc-main'))!==null);
-  await putMeta(['t1'],{title:'Atlas of Winds'});
+  ok('a book with no title: the main page still shows its shelves and Read lately',(await page.$$('#shelfBody .shelf-row')).length>0&&(await page.$('#recentWrap .rc-main'))!==null);
+  await putMeta(['t1'],{title:'Atlas of Winds',opened:0});await putMeta(['a1'],{opened:0});
   await visit('?shelf=saga');
   await page.click('#shelfBody [data-so="grid"]');
 

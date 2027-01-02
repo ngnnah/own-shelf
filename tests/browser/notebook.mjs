@@ -181,7 +181,7 @@ await t.run(async()=>{
   await page.click('#nbBtn');await page.waitForSelector('#nbList .bmcard',{timeout:5000});
   const first=await reads();
   ok('the Notebook still finds that book\'s bookmarks',(await bmCards())===nbBm);
-  ok('its state was read twice the first time (the count, then the Notebook), and the count is written back',first===2&&(await metaBm())>=1);
+  ok('its state was read once (the count comes with it), and the count is written back',first===1&&(await metaBm())>=1);
   await page.$eval('#nbBack',e=>e.click());await page.waitForSelector('#shelf:not(.hidden)');
   await page.click('#nbBtn');await page.waitForSelector('#nbList .bmcard',{timeout:5000});
   ok('the second time its state is read once, for the list only',(await reads())-first===1);
@@ -220,7 +220,7 @@ await t.run(async()=>{
   ok('All and All books leave no param',q()==='?view=notebook');
   await page.click('#nbTabWd');await page.waitForSelector('#wdChips [data-f]');
   ok('the Words tab is tab=words (no filter while All)',q()==='?view=notebook&tab=words'&&(await tabNow())==='wd');
-  await page.click('#wdChips [data-f="facts"]');
+  await page.$eval('#wdChips [data-f="facts"]',b=>b.click()); // the chips are drawn again when To sort's count comes
   ok('a Words chip is filter=',q()==='?view=notebook&tab=words&filter=facts');
   await page.click('#wdChips [data-f="sort"]');
   ok('To sort is filter=sort',q()==='?view=notebook&tab=words&filter=sort');
