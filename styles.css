@@ -136,7 +136,7 @@ label.fl,div.fl{display:grid;gap:.3rem;font:600 .82rem var(--ui);color:var(--mut
 @media (max-width:520px){.cont em{display:none}}
 .shelf-row{margin-bottom:2.6rem;border-radius:14px;outline:2px dashed transparent;outline-offset:8px;transition:outline-color .15s,background-color .15s,box-shadow .15s}
 .shelf-label{font:600 1.5rem var(--display);margin:0 0 .9rem;display:flex;align-items:baseline;gap:.5rem}
-.shelf-label small{font:500 .8rem var(--ui);color:var(--muted)}
+.shelf-label small{flex:none;font:500 .8rem var(--ui);color:var(--muted)}
 /* Arrange by Shelf: a shelf's name opens its dialog, and drags the shelf. An empty shelf is compact (~56 px at 390): its
    name, then a slim strip with the hint on a bare board, so Unsorted and the six starting shelves fit one phone screen.
    A collapsed one (.shut) is slimmer still (~40 px): its name and count on the board */
@@ -1766,7 +1766,9 @@ body.picking #shelfBody .cg-t.picked{outline:3px solid var(--sea);outline-offset
 .seriesline>span .tail{flex:none}
 .seriesline .sl-link{padding:.7rem 0}
 .sl-link .ico{flex:none}.sl-link span{min-width:0;overflow:hidden;text-overflow:ellipsis}
-.sl-ct{display:inline-flex;align-items:center;gap:.3rem;align-self:center;margin-left:.2rem;padding:.15rem .6rem;min-height:28px;border:1px solid var(--rule);border-radius:999px;font:600 .78rem var(--ui,system-ui);color:var(--sea);text-decoration:none;background:transparent}
+.sl-ct{flex:none;white-space:nowrap;display:inline-flex;align-items:center;gap:.3rem;align-self:center;margin-left:.2rem;padding:.15rem .6rem;min-height:28px;border:1px solid var(--rule);border-radius:999px;font:600 .78rem var(--ui,system-ui);color:var(--sea);text-decoration:none;background:transparent}
+@media (max-width:440px){#shelf .shelf-label:has(.sl-ct)::after{content:none}} /* Lotus and River: no room for the ornament beside Contents */
+@media (max-width:360px){.shelf-label:has(.sl-ct){gap:.25rem}.shelf-label .sl-ct{margin-left:0;padding-inline:.45rem}}
 .sl-ct:hover{border-color:var(--sea);background:var(--paper)}
 .sl-ct .ico{width:13px;height:13px}
 
