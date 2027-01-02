@@ -46,10 +46,19 @@ await t.run(async()=>{
   await page.click('#nbBack');await page.waitForSelector('#shelf:not(.hidden)');
 
   // 2. a newer export merges; the same export again changes nothing
+  // (a picture added to a passage, and one to the passage that goes, stay through the merge)
+  await page.click('.cover[aria-label^="The Lighthouse Ledger"]');await t.reader();
+  await page.evaluate(async()=>{const S=await import('./store.js'),A=S.makeLocal({marks:2});await A.open();const id=JSON.parse(localStorage.getItem('upwind:last')),d=await A.get('doc:'+id);
+    const src='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    const at=s=>d.blocks.find(b=>b.text&&b.text.includes(s)).id;
+    for(const [i,pid] of [['pk1',at('By the lamp')],['pk2',at('no chapter at all')]]){await A.put('pic:'+i,{id:i,src});await A.markSet(id,'pc',{id:i,pid,at:1,w:1,h:1});}});
+  await page.reload({waitUntil:'networkidle0'});await t.reader();
+  must('two pictures in the notebook',await until(()=>document.querySelectorAll('.bkrm').length===2));
   await pick(file('The Lighthouse Ledger - Notebook (2).html',newer));
   await until(()=>document.querySelector('#det').textContent.includes('Kindle highlights'));
   await page.click('#impGo');await t.reader();
   ok('newer export merges: 1 new, 1 gone',await toast('Merged: 1 new highlight · 1 no longer in the notebook')&&(await text('#hlCount'))==='7'&&(await books())===1);
+  ok('a newer export keeps the added pictures, the first after its passage',await page.$$eval('#col .bkrm',l=>l.length===2)&&await page.$$eval('#col .hp,#col figure.fig',l=>{const i=l.findIndex(e=>e.textContent.includes('By the lamp'));return l[i+1].tagName==='FIGURE';}));
   ok('the new passage is highlighted',(await page.$$eval('mark.hl',m=>m.map(x=>x.textContent).join(' '))).includes('A brand new line from the second read.'));
   await page.$eval('#barTitle',e=>e.click()); // hidden at phone widthawait page.waitForSelector('#detM:not(.hidden)');
   ok('merge keeps what Details set',await page.$eval('#dSource',e=>e.value)==='https://example.com/ledger'&&await page.$eval('#dTitle',e=>e.value)==='The Lighthouse Ledger (Harbour Tales Book 2)');

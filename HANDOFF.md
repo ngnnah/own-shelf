@@ -12,7 +12,6 @@ own-shelf is Nhat's reading app: books, pasted articles, web pages, Kindle notes
 
 1. **The Notebook crash on the iPhone: not confirmed fixed.** Safari gave up with "A problem repeatedly occurred". Reading three books at a time (v83) wasn't enough; v84 draws and reads a page at a time and hasn't been checked on the phone. That memory is the cause comes from reading the code, not a measurement. If v84 still fails, look first at two places in `app.js`: `nbReadHl` reads the marks of every marked book at the start, eight at a time, and `nbBook` fetches a marked chapter whole when it isn't on the phone.
 2. **Try the features on a real iPhone** that have only run in headless Chrome: the list [below](#not-yet-tried-on-a-real-iphone).
-3. **Branch `book-pictures`, kept on purpose:** Nhat will return to finish it. Don't delete it. One commit from 2026-12-08: **Picture** in the selection toolbar adds an image after a paragraph, with Remove and Undo (`tests/browser/bookpictures.mjs`). Only the file picker is built, not paste or drop. It started at v14, so bring it up to date with `main` and give it a new `VERSION` first.
 
 Every other branch on GitHub at this date was merged into `main` and is done with. Some went in as rewritten commits, so Git may still call them unmerged, and a few were later replaced or reverted.
 
@@ -39,13 +38,17 @@ Known gaps, none urgent: Commonplace steps 2 and 3 of its [spec](docs/superpower
 
 **Boot.** `start()` shows the shelf from the device's copy, then refreshes from the server. Nothing at launch may wait for the network (`faststart.mjs` guards this). `localStorage['upwind:mode'] = "local"` means "this device only", with no account.
 
-**Storage.** Everything goes through one key-value API: `get`, `put`, `del`, `all`, `watchMeta`, `flush`. Keys are `meta:` (shelf entry), `doc:` (content), `state:` (marks and place), `settings:app`, `word:`, `entry:` (Commonplace), `plate:`, `anime:`, `moment:`, `momentthumb:`, `trash:`. In Firestore they sit under `users/{uid}/`; content is split into chunks under 700 KB, because a document holds 1 MiB at most. Place and progress writes are grouped every 2.5 s to stay inside 20,000 writes a day.
+**Storage.** Everything goes through one key-value API: `get`, `put`, `del`, `all`, `watchMeta`, `flush`. Keys are `meta:` (shelf entry), `doc:` (content), `state:` (marks and place), `settings:app`, `word:`, `entry:` (Commonplace), `plate:`, `pic:`, `anime:`, `moment:`, `momentthumb:`, `trash:`. In Firestore they sit under `users/{uid}/`; content is split into chunks under 700 KB, because a document holds 1 MiB at most. Place and progress writes are grouped every 2.5 s to stay inside 20,000 writes a day.
 
 **How marks are stored.** Each highlight and bookmark is its own entry, added, changed or removed alone (`markBatch`, `markSet`, `markDel`), so no device's save can erase another's.
 - They live in `marks/{id}`: maps `hlm` and `bmm` by mark id, beside the plain fields (`PLAIN` in `store.js`).
 - The older `state/{id}` is only read, as a base layer, until `base: true` says it was folded in. A `null` in a map hides an older mark.
 - An app opened without `MARKS_VERSION` refuses to write.
 - Don't go back to merging whole states: that version lost marks made just before closing a book and was reverted.
+
+**Pictures added to a book.** Each is its own record, `pic:<id>`, never changed once written. Its place (the block it follows, and its size) is an entry of the reading state, `ST.pc`, stored and synced one by one like a bookmark (the map `pcm` in `marks/{id}`).
+- `withPics` puts the pictures into the open book's blocks and `bareDoc` takes them out: always save a book through `bareDoc`, so its text never holds them. A device with an older copy of the book would otherwise erase them.
+- A downloaded book shows its added pictures offline only after they have been seen once online.
 
 **Downloads.** Signed in, books are read through a second Firebase app with no disk cache and saved in the app's own IndexedDB, `own-shelf-downloads`, because Firestore's own cache can't drop one book. A paste, import or edit still takes the normal, persistent write: it may be the only copy of what Nhat typed. Pass `{keep: false}` to `get('doc:…')` for any read that only looks.
 
@@ -68,7 +71,7 @@ Known gaps, none urgent: Commonplace steps 2 and 3 of its [spec](docs/superpower
 
 **Link import.** The Worker fetches the page for a signed-in, listed email; `importArticle` in `parse.js` cleans it, runs Readability and puts back what Readability dropped. If a site refuses, the Internet Archive's copy is tried once. Check import changes with `tools/import-audit.mjs`.
 
-**Backup.** `{app: 'upwind', version: 1, books: [{meta, doc, state}], …}`. `backupParts` reads one book at a time into files of at most 100 MB on a touch screen, 400 MB elsewhere (`upwind:backupMax` in localStorage overrides it); each file after the first is saved by a tap. Every file is a backup by itself; the first also holds words, entries, shows, the study log and bookplates. `readBackup` scans a file in slices and `importShelf` reads each book as it reaches it: never `JSON.parse` a whole backup. Restore adds what is missing by id and never removes. Old files must keep working. `settings:app` keeps `lastBackup`.
+**Backup.** `{app: 'upwind', version: 1, books: [{meta, doc, state, pics}], …}` (`pics`: the book's added pictures, if any). `backupParts` reads one book at a time into files of at most 100 MB on a touch screen, 400 MB elsewhere (`upwind:backupMax` in localStorage overrides it); each file after the first is saved by a tap. Every file is a backup by itself; the first also holds words, entries, shows, the study log and bookplates. `readBackup` scans a file in slices and `importShelf` reads each book as it reaches it: never `JSON.parse` a whole backup. Restore adds what is missing by id and never removes. Old files must keep working. `settings:app` keeps `lastBackup`.
 
 **Addresses.** `?book=`, `?shelf=`, `?view=notebook`, `?view=anime`, `?study=1`, and `?add=`, `?url=`, `?text=` to add something. `applyRoute` follows the address bar.
 
@@ -120,7 +123,7 @@ No one has recorded a check of these. When Nhat confirms one, delete its line.
 - **Adding:** Paste on the shelf and Paste link, with links copied in other apps.
 - **Backup:** Back up shelf on the full library (is every file saved, one tap each?), and restoring those files together.
 - **Shelf:** dragging books and shelves, collapsing, Grid, the bin and Select books, library search.
-- **Reading:** picture highlights and the page box; the note and word sheets above the keyboard, and whether dragging the page drops it; the scrubber; Book details and the date picker; the buttons at the end of a chapter and the shorter opening (v92).
+- **Reading:** adding a picture to a book, and the selection toolbar's two rows; picture highlights and the page box; the note and word sheets above the keyboard, and whether dragging the page drops it; the scrubber; Book details and the date picker; the buttons at the end of a chapter and the shorter opening (v92).
 - **Notebook:** Highlights and Words on v84, with the full library: do they open and scroll without Safari reloading the page? Also Commonplace and its swipe actions.
 - **Page view:** whether a stray edge swipe now goes only to the shelf. Lesson cards: selecting text, a sideways swipe on a scrolling card, the Japanese font.
 - **Looks and scenes:** smooth scrolling, Scroll's curled edges, the leather band under the notch.

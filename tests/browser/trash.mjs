@@ -160,7 +160,7 @@ await t.run(async()=>{
   ok('Delete forever asks for a second tap',(await text(book))==='Tap again to delete'&&(await rows()).length===3);
   await page.click(book);
   await until(()=>document.querySelectorAll('#trashList .tr-row').length===2);
-  k=await keysUntil(k=>n(k,'doc:')===1);
+  k=await keysUntil(k=>n(k,'doc:')===1&&n(k,'state:')===1);
   ok('Delete forever removes the entry, the book and its state',(await toast())==='Deleted for good'&&(await rows()).length===2&&n(k,'doc:')===1&&n(k,'state:')===1&&n(k,'trash:')===2);
 
   // Empty Trash needs "yes"
