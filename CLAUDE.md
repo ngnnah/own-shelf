@@ -1,6 +1,8 @@
 # Notes for Claude
 
-Start by reading `HANDOFF.md`. It has the status, architecture, the ordered next steps and the gotchas.
+Start by reading `HANDOFF.md`. It has the open work, architecture, decisions and the lessons from things that broke. Keep it short and true: change or delete lines instead of adding dated entries.
+
+`docs/handoff-archive.md` is the old note and is **outdated**. Don't read it at the start or add to it; search it only for the detail or history of one feature, and check what it says against the code.
 
 - No build step: plain ES modules + CDN scripts. Keep it that way unless asked.
 - Pin every CDN version (pdf.js 3.11.174, Readability 0.5.0, Firebase 10.12.2).
