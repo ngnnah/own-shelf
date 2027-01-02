@@ -30,13 +30,20 @@ export const signInWithPopup=()=>new Promise(()=>{});export const signInWithRedi
   firestore:`const LAT=Number(localStorage.getItem('__lat')||0),CLAT=Number(localStorage.getItem('__clat')||0),wait=ms=>ms?new Promise(r=>setTimeout(r,ms)):0;
 const load=k=>JSON.parse(localStorage.getItem(k)||'null');
 const docs=new Map(Object.entries(load('__fs')||{})),cache=new Set(load('__fc')||[]),subs=[];window.__reads=0;
-const SYN=Number(localStorage.getItem('__synth')||0),NOSAVE=SYN||Number(localStorage.getItem('__synth2')||0);   // NOSAVE: the server's documents are built here, not stored
+const SYN=Number(localStorage.getItem('__synth')||0),NOSAVE=SYN||Number(localStorage.getItem('__synth2')||0)||!!window.__seed;   // NOSAVE: the server's documents are built here, not stored
 // window.__log: every read the server would bill, in order: {op: get|list|listen, path, n: documents billed, bytes, t: ms since the page began}
 // (a getDoc is one, a getDocs one per document or one for an empty result; a listener bills what its cache does not already hold, all of it once localStorage.__stale
 // is set: a listener that was closed for over 30 minutes re-reads its whole query). localStorage.__real: a listener answers from the offline cache at once
 // (fromCache true, when the cache has held that query before) and from the server LAT ms later, as the SDK does.
 window.__log=[];const REAL=!!localStorage.getItem('__real'),STALE=!!localStorage.getItem('__stale');
 const L=(op,path,keys,fromDocs)=>{const bytes=keys.reduce((a,k)=>a+JSON.stringify(docs.get(k)).length,0);window.__log.push({op,path,n:Math.max(1,keys.length),bytes,t:Math.round(performance.now())});};
+// window.__seed(docs), set before the page loads, puts documents too big for localStorage on the server. localStorage.__bw: the connection's bytes a second, shared by
+// every answer (one after another, as on one stream); window.__bytes counts what the server sent, window.__sent lists the chunks of books it sent
+if(window.__seed) window.__seed(docs);window.__fs=docs; // (a test changes it as another device would)
+const BW=Number(localStorage.getItem('__bw')||0),sizes=new Map();let lineFree=0;window.__bytes=0;window.__sent=[];
+const sizeOf=p=>{const v=docs.get(p);if(!v) return 60;if(!sizes.has(v)) sizes.set(v,(v.blocks||[]).reduce((a,b)=>a+(b.src||b.text||'').length+60,120)+(v.blocks?0:JSON.stringify(v).length));return sizes.get(v);};
+const line=async paths=>{await wait(LAT);const n=paths.reduce((a,p)=>a+sizeOf(p),0);window.__bytes+=n;paths.forEach(p=>{const m=p.split('/');if(m[4]==='chunks') window.__sent.push(m[3]+'/'+m[5]);});
+  if(BW){const now=performance.now();lineFree=Math.max(lineFree,now)+n/BW*1000;await wait(lineFree-now);}};
 const save=()=>{if(!NOSAVE) localStorage.setItem('__fs',JSON.stringify(Object.fromEntries(docs)));localStorage.setItem('__fc',JSON.stringify([...cache]));};
 
 // A made-up library of __synth books (the server's documents are built here, not stored: too big for localStorage):
@@ -83,7 +90,7 @@ const save=()=>{if(!NOSAVE) localStorage.setItem('__fs',JSON.stringify(Object.fr
   }
 }
 const snap=p=>({id:p.split('/').pop(),ref:{path:p},metadata:{fromCache:false},exists:()=>docs.has(p),data:()=>docs.has(p)?structuredClone(docs.get(p)):undefined});
-const under=p=>[...docs.keys()].filter(k=>k.startsWith(p+'/')&&!k.slice(p.length+1).includes('/'));
+const under=(p,ids)=>ids?ids.map(i=>p+'/'+i).filter(k=>docs.has(k)):[...docs.keys()].filter(k=>k.startsWith(p+'/')&&!k.slice(p.length+1).includes('/'));
 const query=keys=>{const d=keys.map(snap);return {empty:!d.length,docs:d,metadata:{fromCache:false}};};
 // __wlat: a listener's snapshot of a local write reaches it that many ms late, and shows the documents as they were when the write was made (the SDK
 // raises its local events only once its offline store has saved the write, which on a phone takes long behind big pictures; the app has gone on meanwhile)
@@ -108,6 +115,8 @@ export async function clearIndexedDbPersistence(){
   note('clear');cache.clear();save();
 }
 export const doc=(db,...p)=>({path:p.join('/'),mem:!!(db&&db.mem)}),collection=(db,...p)=>({path:p.join('/'),mem:!!(db&&db.mem)});
+// the one query the app makes: documents by id, 30 at most (store.js, states)
+export const documentId=()=>'__name__',where=(f,op,ids)=>{if(f!=='__name__'||op!=='in'||!ids.length||ids.length>30) throw new Error('fake where: '+op+' of '+ids.length);return {ids};},query_=(c,w)=>({...c,ids:w.ids});export {query_ as query};
 ${SEMANTICS}
 // the second Firestore writes to the server only (never the cache); offline, or with localStorage.__memwritefail set, it fails;
 // localStorage.__memhang: its writes never answer (the server is slow and the app is closed meanwhile); window.__memWrites counts its writes (shelfdownloads.mjs)
@@ -122,21 +131,21 @@ export async function getDoc(r){
     if(!localStorage.getItem('__pagesauth')||localStorage.getItem('__memfail')) throw Object.assign(new Error('boom'),{code:'permission-denied'});
     if(localStorage.getItem('__memdead')) return never();
     const st=Number(localStorage.getItem('__memstall')||0);if(st){localStorage.setItem('__memstall',st-1);stalled=true;}if(stalled) return never();
-    await wait(LAT);if(localStorage.getItem('__memempty')) throw Object.assign(new Error('Failed to get document because the client is offline.'),{code:'unavailable'});
+    await line([r.path]);if(localStorage.getItem('__memempty')) throw Object.assign(new Error('Failed to get document because the client is offline.'),{code:'unavailable'});
     window.__memReads=(window.__memReads||0)+1;return snap(r.path);}   // server only: nothing enters the cache
-  window.__reads++;await wait(LAT);if(localStorage.getItem('__docfail')==='1'&&r.path.split('/').length===4&&r.path.split('/')[2]==='books'){localStorage.setItem('__docfail','0');throw Object.assign(new Error('Failed to get document because the client is offline.'),{code:'unavailable'});}   // __docfail=1: the next read of a book's header fails once
+  window.__reads++;await line([r.path]);if(localStorage.getItem('__docfail')==='1'&&r.path.split('/').length===4&&r.path.split('/')[2]==='books'){localStorage.setItem('__docfail','0');throw Object.assign(new Error('Failed to get document because the client is offline.'),{code:'unavailable'});}   // __docfail=1: the next read of a book's header fails once
   if(docs.has(r.path)){cache.add(r.path);save();}L('get',r.path,docs.has(r.path)?[r.path]:[]);return snap(r.path);}
 export async function getDocFromCache(r){await wait(CLAT);if(!cache.has(r.path)) throw Object.assign(new Error('Failed to get document from cache.'),{code:'unavailable'});return snap(r.path);}
 export async function getDocs(c){
   if(c.mem){if(!navigator.onLine) throw Object.assign(new Error('Failed to get documents from server. Client is offline.'),{code:'unavailable'});
     if(!localStorage.getItem('__pagesauth')||localStorage.getItem('__memfail')) throw Object.assign(new Error('boom'),{code:'permission-denied'});
     if(localStorage.getItem('__memdead')||localStorage.getItem('__memstall')==='1') return never();
-    await wait(LAT);if(localStorage.getItem('__memempty')) return query([]);   // what the SDK answers when it decides it is offline: its cache, which is empty (no error)
+    await line(under(c.path));if(localStorage.getItem('__memempty')) return query([]);   // what the SDK answers when it decides it is offline: its cache, which is empty (no error)
     const k=under(c.path);window.__memReads=(window.__memReads||0)+Math.max(1,k.length);return query(k);}   // server only: nothing enters the cache
   if(localStorage.getItem('__chunkhang')&&c.path.endsWith('/chunks')) return never();   // the first Firestore's answer never comes either
-  await wait(LAT);if(localStorage.getItem('__chunkfail')&&c.path.endsWith('/chunks')) throw Object.assign(new Error('Failed to get documents from server.'),{code:'unavailable'});
-  const k=under(c.path);window.__reads+=Math.max(1,k.length);L('list',c.path,k);k.forEach(p=>cache.add(p));save();return query(k);}
-export async function getDocsFromCache(c){await wait(CLAT);return query(under(c.path).filter(p=>cache.has(p)));}
+  await line(under(c.path,c.ids));if(localStorage.getItem('__chunkfail')&&c.path.endsWith('/chunks')) throw Object.assign(new Error('Failed to get documents from server.'),{code:'unavailable'});
+  const k=under(c.path,c.ids);window.__reads+=Math.max(1,k.length);L('list',c.path,k);k.forEach(p=>cache.add(p));save();return query(k);}
+export async function getDocsFromCache(c){await wait(CLAT);return query(under(c.path,c.ids).filter(p=>cache.has(p)));}
 const isDocPath=p=>p.split('/').length%2===0;
 const notify2=s=>isDocPath(s.path)?snap(s.path):query(under(s.path));
 export function onSnapshot(c,cb){

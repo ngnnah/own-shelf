@@ -334,6 +334,10 @@ body.dragging,body.dragging *{cursor:grabbing!important;-webkit-user-select:none
 #dropAll.on{opacity:1}
 #busy{position:fixed;inset:0;z-index:130;display:grid;place-items:center;background:rgba(30,20,12,.4);font:italic 500 1.5rem var(--display);color:#FBF6EA}
 #busy>div{display:grid;justify-items:center;gap:1.1rem}
+#peek{position:fixed;inset:0;z-index:129;background:var(--paper);pointer-events:none}
+#peek img{position:absolute;top:0;left:env(safe-area-inset-left,0px);width:calc(100% - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px));height:100%;object-fit:contain} /* as the pager shows a page */
+#busy.peeking{background:none;align-content:end;padding-bottom:calc(env(safe-area-inset-bottom,0px) + 1.2rem);font-size:1.05rem}
+#busy.peeking>div{grid-auto-flow:column;align-items:center;padding:.5rem 1.1rem;border-radius:999px;background:rgba(30,20,12,.82)}
 #busyOut{min-height:44px;background:#FBF6EA;color:#1E140C;font-style:normal}
 
 /* ================= READER BAR ================= */

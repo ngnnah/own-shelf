@@ -1,4 +1,4 @@
-import {clearDeviceCopy,makeLocal,makeCloud,backupParts,readBackup,importShelf,BOOKPLATE_MAX,PLATE_BYTES,validPlates,plateRefs,plateRecords,movePlates,validMomentThumb,THUMB_BYTES,validScore} from './store.js';
+import {guessChunk,clearDeviceCopy,makeLocal,makeCloud,backupParts,readBackup,importShelf,BOOKPLATE_MAX,PLATE_BYTES,validPlates,plateRefs,plateRecords,movePlates,validMomentThumb,THUMB_BYTES,validScore} from './store.js';
 import {ok,done} from './test-util.mjs';
 
 // A backup as the app makes it (one file here) and reads it back, with its books and moments read in, as plain JSON.parse gives them
@@ -636,6 +636,61 @@ const errs=[];
   c=await setup({getDocFromCache:never,onSnapshot:()=>()=>{}});
   const w=await c.openState('x',()=>{});
   ok('hang: a book\'s marks never answer → it opens, known to be from the cache',w.state===undefined&&w.fromCache);w.close();
+}
+
+// the Notebook's reads: many states at once, and only the marked pages of a chapter that isn't on the device
+{
+  const r=(lo,hi)=>({lo,hi});
+  ok('guess: two blocks to a chunk until one has been seen',guessChunk(7,10)===3&&guessChunk(0,10)===0&&guessChunk(99,10)===9);
+  ok('guess: then by what was seen, always between its neighbours',guessChunk(30,10,new Map([[0,r(0,3)]]))===7&&guessChunk(5,10,new Map([[0,r(0,0)],[3,r(9,9)]]))===1);
+  ok('guess: -1 for an id without a number, or one that is nowhere',guessChunk(NaN,10)===-1&&guessChunk(5,10,new Map([[2,r(3,4)],[3,r(6,7)]]))===-1&&guessChunk(5,10,new Map([[2,r(3,8)]]))===-1);
+
+  // a chapter's chunks, unevenly filled; log: the chunks asked for
+  const lab=async(blocks,sizes,head={},over={})=>{
+    const f=fakeFirestore(),log=[];let i=0;
+    const parts=sizes.map((n,c)=>({i:c,blocks:blocks.slice(i,i+=n)}));
+    await f.fs.setDoc(f.fs.doc({},'users','u','books','x'),{id:'x',title:'X',words:0,sections:[],notes:[],nChunks:parts.length,...head});
+    const C=makeCloud({...f.fs,getDocsFromCache:async()=>({empty:true,docs:[]}),getDocFromCache:async r=>{if(r.path.includes('/chunks/')) throw new Error('not here');return f.fs.getDoc(r);}},{},'u',{marks:2,
+      pages:{get:async()=>null,save(id,d){log.saved=d;},is:()=>true,online:()=>true,fetch:async(id,n,only)=>{const l=only||parts.map(p=>p.i);log.push(...l);return l.map(i=>structuredClone(parts[i]));},...over}});
+    return {C,log,parts};
+  };
+  const pics=(n,from=0)=>Array.from({length:n},(_,i)=>({id:'b'+(i+from),t:'img',src:'p'+i}));
+  let x=await lab(pics(20),[2,2,2,2,2,2,2,2,2,2]),g=await x.C.getMarked('x',['b14']);
+  ok('marked: two chunks of ten for one marked page, its number known',x.log.join()==='0,7'&&g.part&&g.pageNo.get('b14')===15&&g.at.get('b14')===7&&g.doc.blocks.some(b=>b.id==='b14'));
+  ok('marked: nothing is saved on the device',!x.log.saved);
+  x=await lab(pics(20,1),[1,3,1,4,2,1,3,5]);g=await x.C.getMarked('x',['b18','b2']);
+  ok('marked: uneven chunks and ids from b1: still the right page numbers',g.pageNo.get('b18')===18&&g.pageNo.get('b2')===2&&x.log.length<8&&new Set(x.log).size===x.log.length);
+  const lesson=[...pics(4),{id:'t1',t:'p',text:'a'},{id:'t2',t:'p',text:'b'},...pics(8,6)];
+  x=await lab(lesson,[2,2,2,2,2,2,2],{layout:'pages'});g=await x.C.getMarked('x',['b7']);
+  ok('marked: a lesson is read from its start as far as the mark, without a gap',!g.pageNo&&g.doc.blocks.map(b=>b.id).join()===lesson.slice(0,g.doc.blocks.length).map(b=>b.id).join()&&g.doc.blocks.some(b=>b.id==='b7')&&g.doc.blocks.length<lesson.length);
+  x=await lab([pics(1)[0],{id:'zz',t:'img',src:'q'},...pics(8,1)],[2,2,2,2,2]);g=await x.C.getMarked('x',['b7']);
+  ok('marked: a page out of the numbering: counted, not guessed',!g.pageNo&&g.doc.blocks.map(b=>b.id).join()==='b0,zz,b1,b2,b3,b4,b5,b6,b7,b8'.split(',').slice(0,g.doc.blocks.length).join());
+  x=await lab(pics(8),[2,2,2,2]);g=await x.C.getMarked('x',['b40']);
+  ok('marked: a mark whose page is gone: the whole chapter, as proof',!g.part&&g.doc.blocks.length===8);
+  x=await lab(pics(8),[2,2,2,2],{},{fetch:async(id,n,only)=>{if(only) throw new Error('no');return [0,1,2,3].map(i=>({i,blocks:pics(2,i*2)}));}});g=await x.C.getMarked('x',['b3']);
+  ok('marked: parts that can\'t be read: the whole book',g.doc.blocks.length===8);
+
+  // opened at a marked page: that page first, and the book whole and in order
+  x=await lab(pics(20),[2,2,2,2,2,2,2,2,2,2]);let seen=null,d=await x.C.get('doc:x',{see:{pid:'b13',at:-1,show:b=>{seen=[b.id,x.log.length];}}});
+  ok('see: the page is shown after one chunk of ten',seen.join()==='b13,1');
+  ok('see: no chunk is read twice, and the book comes whole, in order, and is saved so',x.log.length===10&&new Set(x.log).size===10&&d.blocks.map(b=>b.id).join()===pics(20).map(b=>b.id).join()&&x.log.saved.blocks.length===20);
+  x=await lab(pics(8),[2,2,2,2]);d=await x.C.get('doc:x',{see:{pid:'gone',at:-1,show:()=>{throw new Error('x');}}});
+  ok('see: a page that is nowhere: the book opens all the same',d.blocks.length===8);
+
+  // states
+  const F=fakeFirestore();F.fs.documentId=()=>'id';F.fs.where=(f,o,l)=>{if(l.length>30) throw new Error('over 30');return l;};F.fs.query=(c,l)=>({...c,l});
+  let asks=0;const all=F.fs.getDocs,dead={on:false};F.fs.getDocs=async c=>{asks++;if(dead.on) return new Promise(()=>{});const s=await all(c);return c.l?{...s,docs:s.docs.filter(x=>c.l.includes(x.id))}:s;};
+  const C=makeCloud(F.fs,{},'u',{marks:2}),ids=[];
+  for(let i=0;i<70;i++){ids.push('k'+i);await F.fs.setDoc(F.fs.doc({},'users','u','marks','k'+i),{base:true,bmm:{a:{id:'a',pid:'b'+i,at:i}}});}
+  await F.fs.setDoc(F.fs.doc({},'users','u','state','old'),{hl:[{id:'h',color:'sun',segs:[]}]});ids.push('old','none');
+  let m=await C.states(ids);
+  ok('states: 72 books in three queries and one for the older marks',asks===4&&m.size===71&&m.get('k69').bm[0].pid==='b69'&&m.get('old').hl[0].id==='h'&&!m.has('none'));
+  ok('states: each is what get() answers',(await Promise.all(['k3','k69','old'].map(async i=>JSON.stringify(await C.get('state:'+i))===JSON.stringify(m.get(i))))).every(Boolean));
+  await tick();await tick();ok('states: the older marks are folded in, as by get()',F.docs.get('users/u/marks/old')?.base===true);
+  F.fs.getDocsFromCache=async c=>{const s=await all(c);return {...s,docs:s.docs.filter(x=>x.id!=='k5'&&!c.path.endsWith('/state'))};};
+  F.docs.set('users/u/marks/half',{hlm:{z:{id:'z'}}});asks=0;m=await C.states([...ids,'half'],{cached:true});
+  ok('states, cached: no server read; a book held only in part is left out, not shown with marks missing',asks===0&&m.size===70&&!m.has('k5')&&!m.has('half'));
+  dead.on=true;m=await C.states(ids.slice(0,40),{ms:30});ok('states: no answer: left out, no wait for ever',m.size===0);
 }
 
 ok('no write errors',errs.length===0);
