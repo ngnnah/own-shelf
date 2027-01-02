@@ -291,7 +291,7 @@ function onRemoteState(id,st,info){
 function show(view){
   if(view!=='study') syFlush(); // leaving Study writes the day's count (see syLog)
   $('#signin').classList.toggle('hidden',view!=='signin');
-  $('#shelf').classList.toggle('hidden',view!=='shelf');
+  $('#shelf').classList.toggle('hidden',view!=='shelf');if(view==='shelf') rowsToPlace(); // a hidden row loses its place
   $('#notebook').classList.toggle('hidden',view!=='notebook');
   $('#anime').classList.toggle('hidden',view!=='anime');
   $('#study').classList.toggle('hidden',view!=='study');
@@ -382,7 +382,7 @@ function bookHTML(m){
 // is elements: a library of a thousand chapters had some fifteen thousand of them on the main page.
 const LZ=[],LZ_ROWS=60,lzN=()=>Math.max(24,Math.ceil(innerWidth/130)+6);
 function lazyHTML(l,html,n){const k=l.length>n+4?n:l.length;if(k===l.length) return {html:l.map(html).join(''),at:''};LZ.push({l:l.slice(k),html});return {html:l.slice(0,k).map(html).join(''),at:` data-lz="${LZ.length-1}"`};}
-const booksDiv=l=>{const z=lazyHTML(l,bookHTML,lzN());return `<div class="books"${z.at}>${z.html}</div>`;};
+const booksDiv=(l,at='',min=0)=>{const z=lazyHTML(l,bookHTML,Math.max(min,lzN()));return `<div class="books"${z.at}${at}>${z.html}</div>`;};
 function lzFill(box,n){
   const z=LZ[box.dataset.lz];if(!z) return false;
   box.insertAdjacentHTML('beforeend',z.l.splice(0,n).map(z.html).join(''));if(!z.l.length) box.removeAttribute('data-lz');
@@ -405,9 +405,9 @@ function renderShelf(){
   else $('#shH1').textContent='Your shelf';
   if(!$('#shelf').classList.contains('hidden')) document.title=so?so.name+' · own-shelf':'own-shelf';
   $('#stats').innerHTML=so?`<b>${plural(shown.length,'book')}</b> · <b>${fin}</b> finished`:all.length?`<b>${shown.length}</b> ${shown.length===1?'text':'texts'} · <b>${hl}</b> highlights · <b>${fin}</b> finished`:'Nothing here yet';
-  const cont=[...all].filter(m=>!m.finished&&m.progress>0.01).sort((a,b)=>b.opened-a.opened)[0];
+  const cont=goOn([...all].filter(m=>!m.finished&&m.progress>0.01).sort((a,b)=>b.opened-a.opened)[0]);
   const cpc=cont?Math.round(cont.progress*100):0,cmin=cont&&cont.words?Math.max(1,Math.round(cont.words*(1-cont.progress)/230)):0;
-  $('#contWrap').innerHTML=cont?`<button type="button" class="cont" data-open="${esc(cont.id)}" aria-label="Continue reading ${esc(cont.title)}, ${cpc}% read${cmin?`, about ${cmin} min left`:''}"><i style="background:${cover(cont.id)[0]}"></i><small>Continue</small><b>${esc(cont.title)}</b><span>${cpc}%${cmin?`<em> · ${fmtMins(cmin)} left</em>`:''}</span></button>`:'';
+  $('#contWrap').innerHTML=cont?`<button type="button" class="cont" data-open="${esc(cont.id)}" aria-label="Continue reading ${esc(cont.title)}, ${cpc?cpc+'% read':'unread'}${cmin?`, about ${cmin} min left`:''}"><i style="background:${cover(cont.id)[0]}"></i><small>Continue</small><b>${esc(cont.title)}</b><span>${cpc?`${cpc}%${cmin?`<em> · ${fmtMins(cmin)} left</em>`:''}`:cmin?fmtMins(cmin):''}</span></button>`:'';
   const body=$('#shelfBody'),q=!!$('#q').value.trim();
   $('#shTools').classList.toggle('hidden',!dragOn()||q); // New shelf, Collapse all: not while searching
   $('#shNewest').classList.toggle('hidden',!dragOn()||q||newestFirst().every((s,i)=>s===shelves()[i])); // nothing to do when they already are
@@ -415,7 +415,9 @@ function renderShelf(){
   $('#qf').classList.toggle('hidden',!all.length||(!!shelfOnly&&!q)); // the filter chips: not on a shelf's own page unless searching
   document.querySelectorAll('#qf [data-qf]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.qf==='star4'?QF.star4:QF.sizes.has(b.dataset.qf)));
   {const rw=$('#recentWrap');if(rw) try{rw.innerHTML=!so&&all.length&&!q?recentMainHTML(all):'';}catch(err){rw.innerHTML='';console.warn('Recent',err);}} // never in the way of the shelves (2026-12-23: a v77 phone didn't load)
-  $('#contWrap').classList.toggle('hidden',q);$('#ctrl').classList.toggle('hidden',!all.length||q); // while searching, the results come right after the stats
+  $('#contWrap').classList.toggle('hidden',q||!!so); // a shelf's page has its own Continue, first thing under its name
+  $('.sh-hero').classList.toggle('hidden',q);$('#shelf').classList.toggle('so-page',!!so); // searching: the results start right under the search box and its chips
+  $('#ctrl').classList.toggle('hidden',!all.length||q); // while searching, the results come right after the stats
   if(!all.length){
     body.innerHTML=`<div class="empty-shelf"><img src="icons/mark.svg" alt=""><h2>An empty shelf, for now.</h2><p>Add a PDF, a text file, or paste any article. It lands here as a book you can read, highlight and come back to.</p><button class="btn sea" data-add>Add your first text</button></div>`;
     return;
@@ -442,7 +444,7 @@ function renderShelf(){
     body.innerHTML=gridHTML(list);const row=body.querySelector('.g-tray .books');if(row&&x){lzSide(row,x);row.scrollLeft=x;}return;
   }
   if(prefs.group==='shelf'){
-    body.innerHTML=shelfRows(list);const rs=[...body.querySelectorAll('.shelf-row')];
+    body.innerHTML=shelfRows(list);rowsToPlace();const rs=[...body.querySelectorAll('.shelf-row')];
     $('#foldAll').textContent=rs.length&&rs.every(r=>r.classList.contains('shut'))?'Expand all':'Collapse all';return;
   }
   const groups=new Map();
@@ -460,30 +462,38 @@ const SHELF_PAGES=[['contents','Contents'],['grid','Grid'],['recent','Recent'],[
 const shelfPageMode=sh=>SHELF_PAGES.some(([k])=>k===prefs.shelfPage)?prefs.shelfPage:shelfParts(sh).some(p=>p.series)?'contents':'covers';
 // A shelf's own score (1 to 7, the same marks as a book's), set on its page and saved at once; `score` is an optional field
 // of the shelf's entry in settings:app, so a rename, a move, the Trash and a backup carry it with the entry.
-const shelfScoreHTML=s=>`<div class="so-score"><div class="d-lab"><span class="so-sl" id="soScoreLb">Shelf score</span><span class="sc-mean">${s.score?scoreMeaning(s.score):'Not scored'}</span></div><div class="sc-pick" id="soScore" role="radiogroup" aria-labelledby="soScoreLb" data-shelf="${esc(s.id)}"><span class="sc-stars">${scorePickHTML(s.score||0)}</span>${s.score?'<button type="button" class="sc-clear" data-score="0">Clear</button>':''}</div></div>`;
+const shelfScoreHTML=s=>`<div class="so-score"><div class="d-lab"><span class="so-sl" id="soScoreLb">Shelf score</span><span class="sc-mean${s.score?'':' none'}">${s.score?scoreMeaning(s.score):'Not scored'}</span></div><div class="sc-pick" id="soScore" role="radiogroup" aria-labelledby="soScoreLb" data-shelf="${esc(s.id)}"><span class="sc-stars">${scorePickHTML(s.score||0)}</span>${s.score?'<button type="button" class="sc-clear" data-score="0">Clear</button>':''}</div></div>`;
 function setShelfScore(id,n){saveShelves(shelves().map(x=>{if(x.id!==id) return x;const {score,...r}=x;return n?{...r,score:n}:r;}));}
 function shelfOnlyHTML(list){
   const s=shelves().find(x=>x.id===shelfOnly),q=$('#q').value.trim(),mode=shelfPageMode(s.id);
   const top=`<div class="so-top"><button class="btn ghost so-back" data-all-shelves>← All shelves</button><div class="seg so-seg" role="group" aria-label="Show this shelf as">`+
     SHELF_PAGES.map(([k,l])=>`<button data-so="${k}" aria-pressed="${k===mode}">${l}</button>`).join('')+`</div></div>`;
-  const sc=shelfScoreHTML(s);
-  if(mode==='contents') return `<div class="ct-col">${top}${sc}${contentsHTML(s)}</div>`;
-  if(mode==='grid') return `<div class="ct-col">${top}${sc}${cgHTML(s)}</div>`;
-  if(mode==='recent') return `<div class="ct-col">${top}${sc}${recentHTML(s)}</div>`;
+  const sc=shelfScoreHTML(s),head=shelfGoHTML(shelfState(s))+top+sc; // Continue, then the switch, then the score, the same on all four
+  if(mode==='contents') return `<div class="ct-col">${head}${contentsHTML(s)}</div>`;
+  if(mode==='grid') return `<div class="ct-col">${head}${cgHTML(s)}</div>`;
+  if(mode==='recent') return `<div class="ct-col">${head}${recentHTML(s)}</div>`;
   const l=shelfBooks(shelfOnly,list);
-  return top+sc+`<section class="shelf-row so" data-shelf="${esc(s.id)}"><h3 class="shelf-label">`+
+  return head+`<section class="shelf-row so" data-shelf="${esc(s.id)}"><h3 class="shelf-label">`+
     `<button class="sl-name" data-shelf-edit="${esc(s.id)}" aria-label="${esc(s.name)}${shScoreAria(s)}: rename, copy link or delete">${esc(s.name)}</button>${s.score?starsHTML(s.score,'c-s sl-s'):''}${l.length?`<small>${l.length}</small>`:''}</h3>`+
     (l.length?booksDiv(l):`<div class="books"><p class="sl-hint">${q?`Nothing on this shelf matches “${esc(q)}”.`:'No books on this shelf yet.'}</p></div>`)+`<div class="plank"></div></section>`;
 }
 // What a shelf's Contents and Grid share: its parts in reading order, the book last opened on it, Continue's book (the
 // book last opened if unfinished, else the next unfinished one after it in reading order, else the first) and titles
 // shortened as Next and Previous shorten them (they keep their chapter number).
+// A chapter read to its end but not finished (a skim: a finish takes real reading time) is left behind: Continue goes on to
+// the next one of its series that is neither. At the end of the series, or for a book in none, the book itself.
+const readOut=m=>m.finished||pcOf(m)>=100;
+function goOn(m){
+  const c=m&&!m.finished&&readOut(m)&&chapNum(m.title),sr=c&&seriesOf(m.id);if(!sr) return m;
+  const by=new Map(META.map(x=>[x.id,x]));
+  return sr.ids.slice(sr.pos).map(id=>by.get(id)).find(x=>x&&!readOut(x)&&chapNum(x.title)?.pre===c.pre)||m;
+}
 function shelfState(s){
   const parts=shelfParts(s.id),books=parts.flatMap(p=>p.books),fin=books.filter(m=>m.finished).length;
   const last=books.reduce((a,m)=>m.opened>(a?a.opened:0)?m:a,null);
   const pre=new Map();parts.forEach(p=>p.books.forEach(m=>pre.set(m.id,p.series?p.pre:'')));
   const short=m=>pre.get(m.id)?seqTitle(pre.get(m.id),m.title):m.title;
-  let next=last&&!last.finished?last:null;
+  let next=last&&!last.finished?goOn(last):null;
   if(!next&&fin<books.length) next=books.slice(books.indexOf(last)+1).find(m=>!m.finished)||books.find(m=>!m.finished);
   return {parts,books,fin,last,next,short};
 }
@@ -503,7 +513,7 @@ function contentsHTML(s){
   };
   const withSeries=parts.some(p=>p.series);
   return `<section class="ct" data-shelf="${esc(s.id)}">`+
-    (books.length?'':`<p class="ct-sum">No books on this shelf yet.</p>`)+shelfGoHTML(ss)+
+    (books.length?'':`<p class="ct-sum">No books on this shelf yet.</p>`)+
     parts.map(p=>`<div class="ct-part${p.series?'':withSeries?' plain':''}">${p.series?`<h4 class="ct-h">${esc(p.series)}<small>${p.books.filter(m=>m.finished).length} of ${p.books.length} read</small></h4>`:''}<ol class="ct-list">${p.books.map(row).join('')}</ol></div>`).join('')+`</section>`;
 }
 // A shelf's Recent (Nhat, 2026-12-23: "a Recent tab/section to show most recently added/read items/chapters in a shelf (manga)"): Continue as on
@@ -520,7 +530,7 @@ function recentHTML(s){
   };
   const part=(head,k,none)=>{const l=books.filter(m=>m[k]).sort((a,b)=>b[k]-a[k]).slice(0,RECENT_N);
     return `<div class="ct-part rc-${k}"><h4 class="ct-h">${head}</h4>${l.length?`<ol class="ct-list">${l.map(m=>row(m,m[k])).join('')}</ol>`:`<p class="ct-sum">${none}</p>`}</div>`;};
-  return `<section class="ct rc" data-shelf="${esc(s.id)}">`+shelfGoHTML(ss)+part('Read lately','opened','Nothing here opened yet.')+part('Added lately','added','')+`</section>`;
+  return `<section class="ct rc" data-shelf="${esc(s.id)}">`+part('Read lately','opened','Nothing here opened yet.')+part('Added lately','added','')+`</section>`;
 }
 // The main page's Read lately (Nhat, 2026-12-23: "can we also include Recent section in the main page"; 2027-01-02: "remove added lately section on
 // homepage. also only show 3 entries in read lately section, which we could keep short in height"): the books last opened across every shelf,
@@ -558,7 +568,7 @@ function cgHTML(s){
       `<span class="cg-n">${esc(label)}</span><span class="cg-s">${m.finished?'✓':begun?pcOf(m)+'%':'–'}</span>`+
       (isLast&&begun?`<span class="cg-bar"><i style="width:${pcOf(m)}%"></i></span>`:'')+`</button></li>`;
   };
-  return `<section class="cg${cgUnread?' unread':''}" data-shelf="${esc(s.id)}">`+shelfGoHTML(st)+
+  return `<section class="cg${cgUnread?' unread':''}" data-shelf="${esc(s.id)}">`+
     `<div class="cg-top"><h4 class="cg-title">${noun[0]}</h4><div class="cg-chips" role="group" aria-label="Show">`+
     `<button class="cg-chip" data-cg="all" aria-pressed="${!cgUnread}">All ${books.length}</button><button class="cg-chip" data-cg="unread" aria-pressed="${cgUnread}">Unread</button>`+
     (last?`<button class="cg-chip" data-cg-last>Last read</button>`:'')+`</div></div>`+
@@ -582,6 +592,23 @@ async function openContents(id){
 // Arranged by shelf: Unsorted first while it holds books (a new shelf's books are in view), then every shelf in order.
 // A collapsed shelf is a slim strip, its name and count on a bare board, and still takes a dropped book. Searching
 // shows one list of results instead (libRender).
+// A series opens its row at the chapter to read next, the finished ones a swipe back. The place a row was scrolled to is
+// kept (ROWX) while that chapter stays the same, as a render draws the row again.
+const ROWX=new Map();
+function rowAt(s,parts,l){
+  if(!s.id||!parts.some(p=>p.series)) return [];
+  const {last,next}=shelfState(s),m=last&&(next||last),i=m?l.indexOf(m):-1;
+  return i>0&&parts.some(p=>p.series&&p.books.includes(m))?[` data-cur="${esc(m.id)}" data-ci="${i}"`,i+5]:[]; // drawn as far as that chapter and a few more
+}
+function rowsToPlace(){
+  document.querySelectorAll('#shelfBody .books[data-cur]').forEach(b=>{
+    if(!b.clientWidth) return; // not on screen: show() calls again
+    const id=b.closest('[data-shelf]').dataset.shelf,cur=b.dataset.cur,i=+b.dataset.ci,was=ROWX.get(id);
+    const x=was&&was.cur===cur?was.x:Math.round(b.children[i].getBoundingClientRect().left-b.getBoundingClientRect().left+b.scrollLeft)-42; // 42: the gap and the edge of the one before, so there is more that way
+    lzSide(b,x);b.scrollLeft=x;ROWX.set(id,{cur,x});
+  });
+}
+$('#shelfBody').addEventListener('scroll',e=>{const b=e.target;if(b.matches&&b.matches('.books[data-cur]')&&b.clientWidth) ROWX.set(b.closest('[data-shelf]').dataset.shelf,{cur:b.dataset.cur,x:b.scrollLeft});},{capture:true,passive:true});
 function shelfRows(list){
   const all=[{id:'',name:'Unsorted'},...shelves()],shut=shutSet();
   return all.map(s=>{const parts=shelfParts(s.id,list),l=parts.flatMap(p=>p.books);if(!l.length&&(!s.id||qfOn())) return ''; // Unsorted, and while a chip filters, every shelf with nothing to show, is left out
@@ -589,7 +616,7 @@ function shelfRows(list){
     return `<section class="shelf-row${fold?' shut':l.length?'':' bare'}" data-shelf="${esc(s.id)}"><h3 class="shelf-label">`+
       `<button class="sl-fold" data-fold="${esc(s.id)}" aria-label="${fold?'Expand':'Collapse'} ${esc(s.name)}" title="${fold?'Expand':'Collapse'}">${fold?'▸':'▾'}</button>`+
       `${s.id?`<button class="sl-name" data-shelf-edit="${esc(s.id)}" aria-label="${esc(s.name)}${shScoreAria(s)}: rename, move or delete">${esc(s.name)}</button>${s.score?starsHTML(s.score,'c-s sl-s'):''}`:'<span>Unsorted</span>'}${l.length?`<small>${l.length}</small>`:''}${s.id&&parts.some(p=>p.series)?`<a class="sl-ct" href="${esc(appUrl('shelf',s.id))}" data-contents="${esc(s.id)}">${ICO_LIST}Contents</a>`:''}${s.id?'<span class="sl-grip" aria-hidden="true" title="Drag to move this shelf"><i></i></span>':''}</h3>`+
-      (fold?'':l.length?booksDiv(l):'<div class="books"><p class="sl-hint">Drag books here</p></div>')+'<div class="plank"></div></section>';}).join('');
+      (fold?'':l.length?booksDiv(l,...rowAt(s,parts,l)):'<div class="books"><p class="sl-hint">Drag books here</p></div>')+'<div class="plank"></div></section>';}).join('');
 }
 // The Grid view, by shelf whatever Arrange by says: a tray of Unsorted's books, newest first, over a tile per shelf with
 // its name, count and first four covers in its reading order (shelfBooks). A tap on a tile opens that shelf's page
@@ -1026,6 +1053,14 @@ $('#shelf').addEventListener('click',e=>{if(dragClick){dragClick=false;e.stopPro
 // its books (again: none of them); nothing drags. The bar's Delete moves them all to the Trash with one Undo; Cancel or
 // Escape ends it, and so does leaving the shelf. The picks are ids, so they survive a search or a redraw.
 const bin=$('#bin'),binMenu=$('#binMenu');
+// The bin steps aside while the page moves down, so it covers no stars, ticks or covers, and returns on the way up, at either end, or as a
+// book is dragged or its menu is open (styles.css, .bin.away).
+let binY=0;
+addEventListener('scroll',()=>{
+  const y=scrollY,end=y+innerHeight>=document.documentElement.scrollHeight-4;
+  if(y<40||end||y<binY-6) bin.classList.remove('away');else if(y>binY+6) bin.classList.add('away');else return; // a small move either way changes nothing
+  binY=y;
+},{passive:true});
 let PICK=null,PICKAT=null,PJOB=null,binHeld=false; // PICK: the picked ids in select mode, else null. binHeld: a long press opened the menu
 // Removes books from the shelf: only their shelf entries go; content and state stay until the Trash lets go of them.
 // Any with highlights: "yes" typed first (ask: that question's title and button). → their Trash entries, or null.
@@ -1061,7 +1096,7 @@ binMenu.addEventListener('focusout',e=>{if(!binMenu.contains(e.relatedTarget)&&e
 document.addEventListener('pointerdown',e=>{if(!binMenu.contains(e.target)&&!bin.contains(e.target)) binMenuClose();},true);
 function startPick(){PICK=new Set();PICKAT=null;PJOB=null;document.body.classList.add('picking');$('#pickBar').classList.remove('hidden');markPicks();}
 // carry: the shelf was left, not select mode cancelled: a running download goes on (Cancel and Escape stop it)
-function endPick(carry){if(!PICK) return;if(!carry&&PJOB&&!PJOB.done) PJOB.stop=true;PICK=null;PICKAT=null;PJOB=null;document.body.classList.remove('picking');$('#pickBar').classList.add('hidden');markPicks();}
+function endPick(carry){if(!PICK) return;if(!carry&&PJOB&&!PJOB.done) PJOB.stop=true;PICK=null;PICKAT=null;PJOB=null;document.body.classList.remove('picking');$('#pickBar').classList.add('hidden');bin.classList.remove('away');markPicks();}
 // the checks follow PICK; renderShelf redraws #shelfBody, which this observer catches
 function markPicks(){
   document.querySelectorAll('#shelfBody [data-open]').forEach(el=>{

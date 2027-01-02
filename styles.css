@@ -150,6 +150,7 @@ label.fl,div.fl{display:grid;gap:.3rem;font:600 .82rem var(--ui);color:var(--mut
 .shelf-row.bare,.shelf-row.shut{margin-bottom:1.1rem}
 .shelf-row.bare .shelf-label{margin:0;line-height:1.1}
 .shelf-row.shut .shelf-label{margin:0 0 .4rem;line-height:1.1}
+.books[data-cur]{scroll-padding-left:42px} /* as in rowsToPlace: a swipe stops with the edge of the cover before showing */
 .shelf-row.bare .books{padding:.25rem .4rem .2rem}
 .shelf-row.bare .plank,.shelf-row.shut .plank{height:10px}
 .sl-hint{margin:0;font:italic 400 .85rem/1 var(--display);color:var(--muted)}
@@ -218,7 +219,8 @@ body.dragging,body.dragging *{cursor:grabbing!important;-webkit-user-select:none
 .d-done{align-items:center;justify-content:space-between;margin-top:1rem;padding:.5rem .2rem 0;border-top:1px solid var(--rule);font:600 .92rem var(--ui);color:var(--muted)}
 .cover .c-p{position:absolute;left:0;right:0;bottom:0;height:5px;background:rgba(0,0,0,.18)}
 .cover .c-p i{display:block;height:100%;background:currentColor;opacity:.75}
-.c-more{position:absolute;top:6px;right:calc(6px + var(--pg,3px));z-index:3;border:0;background:rgba(0,0,0,.18);color:#fff;border-radius:999px;width:28px;height:28px;font:700 .9rem var(--ui);opacity:0;transition:opacity .15s}
+/* by the cover's foot, where its right side is empty: at the top it sat on the title */
+.c-more{position:absolute;bottom:30px;right:calc(6px + var(--pg,3px));z-index:3;border:0;background:rgba(0,0,0,.18);color:#fff;border-radius:999px;width:28px;height:28px;font:700 .9rem var(--ui);opacity:0;transition:opacity .15s}
 .book:hover .c-more,.c-more:focus-visible{opacity:1}
 @media (pointer:coarse){.c-more{opacity:1}}
 .empty-shelf{text-align:center;padding:2rem 1rem 3rem;border:2px dashed var(--wave);border-radius:28px;background:var(--sheet)}
@@ -262,7 +264,7 @@ body.dragging,body.dragging *{cursor:grabbing!important;-webkit-user-select:none
 .pbar{display:inline-block;width:70px;height:6px;border-radius:9px;background:var(--rule);vertical-align:middle;margin-right:.4rem;overflow:hidden}
 .pbar i{display:block;height:100%;background:var(--sea)}
 /* phones: the covers show each length, so the table drops it with Added and Highlights; five columns don't fit 390 px */
-@media (max-width:700px){.tbl .c-added,.tbl .c-words,.tbl .c-hl{display:none}.tbl td,.tbl th button{padding-left:.5rem;padding-right:.5rem}.tbl .tt{font-size:1rem;gap:.55rem}.pbar{width:48px}
+@media (max-width:700px){.tbl .c-written,.tbl .c-added,.tbl .c-words,.tbl .c-hl{display:none}.tbl td,.tbl th button{padding-left:.5rem;padding-right:.5rem}.tbl .tt{font-size:1rem;gap:.55rem}.pbar{width:48px}
   /* a phone shows the Shelf column in Written's place, only while sorted by shelf */
   .tbl:not(.by-shelf) .c-shelf,.tbl.by-shelf .c-written{display:none}}
 /* a phone has no room for a sixth column (Score) beside Author: the author goes under the title, as in Juice's List */
@@ -273,7 +275,7 @@ body.dragging,body.dragging *{cursor:grabbing!important;-webkit-user-select:none
 .tbl .tt{overflow-wrap:anywhere;min-width:7rem}
 #shelfBody:has(>.tbl){overflow-x:auto}
 /* searching the library: one list of books, ranked, each with up to two snippets drawn as the in-book search's hits */
-.lib-sum{font:400 1.05rem var(--display);color:var(--muted);margin:0 0 .9rem;min-height:1.5em}
+.lib-sum{font:400 1.05rem var(--display);color:var(--muted);margin:.9rem 0;min-height:1.5em}
 .lib-list{max-width:48rem}
 .lib-r{background:var(--sheet);border:1.5px solid var(--rule);border-radius:18px;padding:.3rem;margin-bottom:.8rem}
 .lib-b{display:grid;grid-template-columns:auto minmax(0,1fr);gap:.1rem .8rem;align-items:center;width:100%;border:0;background:transparent;text-align:left;padding:.55rem .7rem;border-radius:14px;color:var(--ink);cursor:pointer}
@@ -1179,6 +1181,7 @@ body:has(#noteBox:not(.hidden),#wordBox:not(.hidden),#entryBox:not(.hidden)) #to
   display:grid;place-items:center;border:1.5px solid var(--rule);background:var(--sheet);color:var(--muted);box-shadow:0 6px 18px rgba(40,24,12,.22);transform-origin:100% 100%;
   transition:transform .18s cubic-bezier(.2,.8,.2,1),background-color .15s,color .15s,border-color .15s;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 .bin svg{width:24px;height:24px}
+@media (max-width:700px){body:not(.drag-book) .bin.away:not(:focus-visible,[aria-expanded="true"]){opacity:0;translate:0 90px;pointer-events:none}}
 @media (hover:hover){.bin:hover{color:var(--buoy);border-color:color-mix(in srgb,var(--buoy) 45%,var(--rule))}}
 .bin[aria-expanded="true"]{color:var(--buoy)}
 body.drag-book .bin{z-index:160;transform:scale(1.3); /* over the lifted cover, which slides under it */color:var(--buoy);border:2px dashed color-mix(in srgb,var(--buoy) 70%,transparent);background:color-mix(in srgb,var(--buoy) 10%,var(--sheet))}
@@ -1626,7 +1629,10 @@ body.dragging .g-more{pointer-events:none}
 /* direct links: Copy link rows in Details and the shelf dialog; a shelf shown alone */
 .set-row.lnk{align-items:center;justify-content:space-between;font:600 .92rem var(--ui);color:var(--muted)}
 #shelfM .set-row.lnk{margin-top:.8rem}
-.so-top{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.6rem;margin:0 0 1rem}
+.so-top{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.5rem;margin:0 0 .5rem}
+@media (max-width:440px){.so-top{column-gap:.3rem}.so-top .so-back{font-size:.88rem;padding:.5rem .6rem}.so-top .so-seg button{padding-inline:.45rem;font-size:.8rem}}
+/* a shelf's own page: no motto, its name and counts on a line */
+#shelf.so-page .sh-motto{display:none}
 .so-back{margin:0}
 .sh-dev{margin-top:.8rem;display:grid;gap:.3rem}
 .sh-dev-h{font:600 .92rem var(--ui);color:var(--muted)}
@@ -1652,7 +1658,7 @@ body.dragging .g-more{pointer-events:none}
 .rc-main .ct-t small{display:inline;margin-left:.5rem;font-size:.78rem;text-transform:none;letter-spacing:0;font-weight:500;color:var(--muted)}
 .rc-main .ct-m{white-space:nowrap}
 .ct-sum{margin:0 0 1rem;font:500 .9rem var(--ui);color:var(--muted)}
-.ct-go{display:flex;flex-direction:column;align-items:flex-start;gap:.1rem;max-width:100%;text-align:left;margin:0 0 1.4rem;white-space:normal}
+.ct-go{display:flex;align-items:baseline;gap:.2rem .7rem;flex-wrap:wrap;max-width:100%;text-align:left;margin:0 0 .7rem;white-space:normal;border-radius:22px}
 .ct-go b{font:600 .95rem var(--ui)}
 .ct-go span{font:500 .85rem var(--ui);opacity:.9;overflow-wrap:anywhere}
 .ct-part+.ct-part{margin-top:1.4rem}
@@ -1793,7 +1799,14 @@ body.picking #shelfBody .cg-t.picked{outline:3px solid var(--sea);outline-offset
 .sc-heart.on svg{fill:currentColor}
 .sc-heart:not(.on){color:color-mix(in srgb,var(--ink) 45%,var(--paper))}
 .sc-mean{font:500 .9rem var(--display);color:var(--ink)}
-.so-score{display:grid;grid-template-columns:minmax(0,1fr);gap:.3rem;margin:0 0 1rem}
+.so-score{display:flex;align-items:center;flex-wrap:wrap;gap:0 .6rem;margin:0 0 .8rem}
+.so-score .d-lab{display:contents}
+.so-score .sc-mean{order:2}
+@media (max-width:440px){.so-score .sc-mean.none{display:none}} /* five grey stars say it */
+.so-score .sc-pick{border:0;background:none;padding:0;flex:0 1 auto}
+.so-score .sc-star{width:36px;height:44px}
+@media (max-width:360px){.so-score{column-gap:.2rem}.so-score .sc-stars{gap:0}.so-score .sc-star.gap{margin-left:.2rem}.so-score .so-sl{font-size:.72rem}.so-score .sc-star{width:30px}}
+.so-score .sc-star svg{width:20px;height:20px}
 .so-sl{font:600 .82rem var(--ui);color:var(--muted)}
 .c-s.sl-s{margin:0;align-self:center;gap:1px}
 .sl-s svg{width:11px;height:11px}
