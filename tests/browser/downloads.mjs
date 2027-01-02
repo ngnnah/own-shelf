@@ -123,7 +123,7 @@ await t.run(async()=>{
   for(let i=0;i<30&&(await dlIds(p))!=='ch1,ch2,ch3';i++) await sleep(100);
   await setOpened(p,'ch2',3);await setOpened(p,'ch3',1); // read 3 days ago, yesterday
   await openSettings(p);
-  ok('Settings: Downloads on this device, signed in only',await vis('#sDevice',p)&&/^Downloads on this device/.test(await text('#sDevice > span',p)));
+  ok('Settings: Downloads on this device, signed in only',await vis('#sDevice',p)&&/^Downloads on this device/.test(await text('#sDevice .st-n',p)));
   const rs=await rows(p);
   ok('three saved chapters listed, last read first',rs.length===3&&rs[0].t==='Test Manga · 1. One');
   ok('each with its size (MB, one decimal) and when it was last read',rs.every(r=>/^\d+\.\d MB · last read /.test(r.s))&&/last read today$/.test(rs[0].s)&&/last read yesterday$/.test(rs[1].s)&&/last read 3 days ago$/.test(rs[2].s));
@@ -136,7 +136,7 @@ await t.run(async()=>{
     await p.setViewport({width:w,height:844,deviceScaleFactor:2});await sleep(300);
     await p.evaluate(()=>document.querySelector('#sDevice').scrollIntoView({block:'start'}));await sleep(200);
     const m=await p.evaluate(()=>({small:[...document.querySelectorAll('#dlList .dl-rm,#dlDays button,#devClear')].filter(b=>{const r=b.getBoundingClientRect();return r.height<43.5||r.width<43.5;}).map(b=>b.textContent),
-      over:document.documentElement.scrollWidth>innerWidth+1,dlg:(d=>d.scrollWidth>d.clientWidth+1)(document.querySelector('#setM .dlg')),
+      over:document.documentElement.scrollWidth>innerWidth+1,dlg:(d=>d.scrollWidth>d.clientWidth+1)(document.querySelector('.set-body')),
       cut:[...document.querySelectorAll('#dlList .dl-row,#dlDays')].some(r=>r.getBoundingClientRect().right>innerWidth+0.5)}));
     ok(`${w} px: every button 44 px or more, nothing cut off, no sideways scroll`,m.small.length===0&&!m.over&&!m.dlg&&!m.cut);
     if(w===320) await shotTo(p,'settings-320');

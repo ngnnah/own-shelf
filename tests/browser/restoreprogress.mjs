@@ -44,7 +44,8 @@ await page.evaluateOnNewDocument(()=>{
     .observe(document.querySelector('#rsTxt'),{childList:true,characterData:true,subtree:true});});
 });
 const seen=()=>page.evaluate(()=>window.__seen);
-const openSet=async()=>{await page.click('#setBtn');await page.waitForSelector('#setM:not(.hidden)');};
+// Settings may still be open after a restore that stopped; a tap on the gear beside the short dialog would close it
+const openSet=async()=>{if(!(await vis('#setM'))) await page.click('#setBtn');await page.waitForSelector('#setM:not(.hidden)');};
 const doneBooks=()=>page.$$eval('.cover',c=>c.length);
 
 await t.run(async()=>{

@@ -64,12 +64,12 @@ await t.run(async()=>{
   const rgb=h=>{const n=parseInt(h.slice(1),16);return `rgb(${n>>16}, ${n>>8&255}, ${n&255})`;};
   ok('Lotus & peach\'s card draws its own paper, peach leather and ink',card.lotus[0]===rgb('#EBD7BA')&&card.lotus[1]===rgb('#753322')&&card.lotus[2]===rgb('#2A1B12'));
   ok('Perfume River\'s card draws its own paper, pale band and ink',card.river[0]===rgb('#EFDFC6')&&card.river[1]===rgb('#D9CDB2')&&card.river[2]===rgb('#1D2626'));
-  await page.focus('#sLook .lk[data-look=scroll]');await page.keyboard.press('ArrowRight');
+  await page.$eval('#sLooks',e=>{e.open=true;});await page.focus('#sLook .lk[data-look=scroll]');await page.keyboard.press('ArrowRight');
   ok('arrow keys reach the personal cards',await page.evaluate(()=>document.activeElement.dataset.look)==='lotus');
   await closeSettings();
   await view(320,640);
   await page.click('#setBtn');await page.waitForSelector('#setM:not(.hidden)');await settle();
-  ok('at 320 px the six cards fit: no sideways scroll, none clipped',await page.evaluate(()=>{const d=document.documentElement,m=document.querySelector('#setM .dlg');return d.scrollWidth<=d.clientWidth&&m.scrollWidth<=m.clientWidth&&[...document.querySelectorAll('#sLook .lk')].every(b=>{const r=b.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth;});}));
+  ok('at 320 px the six cards fit: no sideways scroll, none clipped',await page.evaluate(()=>{const d=document.documentElement,m=document.querySelector('.set-body');return d.scrollWidth<=d.clientWidth&&m.scrollWidth<=m.clientWidth&&[...document.querySelectorAll('#sLook .lk')].every(b=>{const r=b.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth;});}));
   await closeSettings();await view(390);
 
   /* picking each */

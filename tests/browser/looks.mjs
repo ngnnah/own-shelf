@@ -103,7 +103,7 @@ await t.run(async()=>{
   ok('Classic\'s card draws paper, wood and ink of its own, with no leather band',own.classic[0]===rgb('#F3EAD7')&&own.classic[1]===rgb('#FBF6EA')&&own.classic[2]!==own.leather[2]&&own.classic[3]===rgb('#2E2119'));
   ok('every card\'s band is its own Look\'s chrome (leather navy, Ukiyo-e green, Scroll tan)',own.leather[1]===rgb('#1E2A3A')&&own.ukiyoe[1]===rgb('#203A3A')&&own.scroll[1]===rgb('#E2CB9C'));
   ok('every card\'s paper is its own Look\'s',own.leather[0]===rgb('#F1E3C4')&&own.ukiyoe[0]===rgb('#F2EDE1')&&own.scroll[0]===rgb('#EBDAB3'));
-  await page.focus('#sLook .lk[data-look=ukiyoe]');
+  await page.$eval('#sLooks',e=>{e.open=true;});await page.focus('#sLook .lk[data-look=ukiyoe]');
   const foc=()=>page.evaluate(()=>document.activeElement.dataset.look||'');
   await page.keyboard.press('ArrowRight');const f1=await foc();
   await page.keyboard.press('ArrowRight');const f2=await foc();
@@ -119,7 +119,7 @@ await t.run(async()=>{
   await pick('ukiyoe');
   await page.setViewport({width:320,height:640,deviceScaleFactor:2});
   await page.click('#setBtn');await page.waitForSelector('#setM:not(.hidden)');await settle();
-  ok('at 320 px the cards fit: no sideways scroll, none clipped',await page.evaluate(()=>{const d=document.documentElement,m=document.querySelector('#setM .dlg');return d.scrollWidth<=d.clientWidth&&m.scrollWidth<=m.clientWidth&&[...document.querySelectorAll('#sLook .lk')].every(b=>{const r=b.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth;});}));
+  ok('at 320 px the cards fit: no sideways scroll, none clipped',await page.evaluate(()=>{const d=document.documentElement,m=document.querySelector('.set-body');return d.scrollWidth<=d.clientWidth&&m.scrollWidth<=m.clientWidth&&[...document.querySelectorAll('#sLook .lk')].every(b=>{const r=b.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth;});}));
   await page.keyboard.press('Escape');await page.waitForSelector('#setM',{hidden:true}).catch(()=>{});
   await page.setViewport({width:390,height:844,deviceScaleFactor:2});
   await reload();
