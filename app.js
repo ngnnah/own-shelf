@@ -138,9 +138,9 @@ function bmCounts(){
 // reading every marked one at once ran the iPhone out of memory (2027-01-01). → the results in the list's order; a book that
 // can't be read is undefined.
 const BOOK_PAR=3;
-async function bookPool(list,fn){
+async function bookPool(list,fn,par=BOOK_PAR){
   const out=new Array(list.length);let i=0;
-  await Promise.all(Array.from({length:Math.min(BOOK_PAR,list.length)},async()=>{while(i<list.length){const k=i++;try{out[k]=await fn(list[k]);}catch(e){console.warn('Reading a book',e);}}}));
+  await Promise.all(Array.from({length:Math.min(par,list.length)},async()=>{while(i<list.length){const k=i++;try{out[k]=await fn(list[k]);}catch(e){console.warn('Reading a book',e);}}}));
   return out;
 }
 const hasMarks=m=>m.hl>0||m.bm>0;
@@ -377,7 +377,24 @@ function bookHTML(m){
       <span class="c-p"><i style="width:${pct}%"></i></span></button><span class="pages" aria-hidden="true"></span>
     <button class="c-more" data-edit="${m.id}" aria-label="Details for ${esc(m.title)}">⋯</button></div>`;
 }
+// A shelf draws only the covers near its left edge, and the List view its first LZ_ROWS rows; the rest (kept in LZ, by the box's data-lz) is
+// added as you scroll to it (Nhat, 2027-01-02: "try lazy loading for all book items and shelves"). The covers are plain CSS, so what this saves
+// is elements: a library of a thousand chapters had some fifteen thousand of them on the main page.
+const LZ=[],LZ_ROWS=60,lzN=()=>Math.max(24,Math.ceil(innerWidth/130)+6);
+function lazyHTML(l,html,n){const k=l.length>n+4?n:l.length;if(k===l.length) return {html:l.map(html).join(''),at:''};LZ.push({l:l.slice(k),html});return {html:l.slice(0,k).map(html).join(''),at:` data-lz="${LZ.length-1}"`};}
+const booksDiv=l=>{const z=lazyHTML(l,bookHTML,lzN());return `<div class="books"${z.at}>${z.html}</div>`;};
+function lzFill(box,n){
+  const z=LZ[box.dataset.lz];if(!z) return false;
+  box.insertAdjacentHTML('beforeend',z.l.splice(0,n).map(z.html).join(''));if(!z.l.length) box.removeAttribute('data-lz');
+  markDl();if(PICK) markPicks();return !!z.l.length;
+}
+const lzRest=sec=>[...sec.querySelectorAll('[data-lz]')].flatMap(b=>LZ[b.dataset.lz].l); // the books of a section not drawn yet
+function lzSide(box,x=box.scrollLeft){while(box.dataset.lz!==undefined&&x+box.clientWidth*2>box.scrollWidth) if(!lzFill(box,lzN())) break;}
+function lzDown(y=scrollY){const t=document.querySelector('#shelfBody tbody[data-lz]');if(t&&onShelf()) while(t.dataset.lz!==undefined&&t.getBoundingClientRect().bottom+scrollY<y+innerHeight*2) if(!lzFill(t,LZ_ROWS)) break;}
+$('#shelfBody').addEventListener('scroll',e=>{if(e.target.matches&&e.target.matches('.books[data-lz]')) lzSide(e.target);},{capture:true,passive:true});
+addEventListener('scroll',()=>lzDown(),{passive:true});
 function renderShelf(){
+  LZ.length=0;
   renderPlateFoot();
   const all=META;
   const shown=shelfOnly&&shelves().some(x=>x.id===shelfOnly)?all.filter(m=>shelfOf(m)===shelfOnly):all; // a shelf shown alone counts its own books
@@ -389,7 +406,8 @@ function renderShelf(){
   if(!$('#shelf').classList.contains('hidden')) document.title=so?so.name+' · own-shelf':'own-shelf';
   $('#stats').innerHTML=so?`<b>${plural(shown.length,'book')}</b> · <b>${fin}</b> finished`:all.length?`<b>${shown.length}</b> ${shown.length===1?'text':'texts'} · <b>${hl}</b> highlights · <b>${fin}</b> finished`:'Nothing here yet';
   const cont=[...all].filter(m=>!m.finished&&m.progress>0.01).sort((a,b)=>b.opened-a.opened)[0];
-  $('#contWrap').innerHTML=cont?`<div class="cont"><span class="cv" style="background:${cover(cont.id)[0]}"></span><div class="ct"><small>Continue reading</small><b>${esc(cont.title)}</b><span>${Math.round(cont.progress*100)}%${cont.words?` · about ${Math.max(1,Math.round(cont.words*(1-cont.progress)/230))} min left`:''}</span></div><button class="btn" data-open="${cont.id}">Continue</button></div>`:'';
+  const cpc=cont?Math.round(cont.progress*100):0,cmin=cont&&cont.words?Math.max(1,Math.round(cont.words*(1-cont.progress)/230)):0;
+  $('#contWrap').innerHTML=cont?`<button type="button" class="cont" data-open="${esc(cont.id)}" aria-label="Continue reading ${esc(cont.title)}, ${cpc}% read${cmin?`, about ${cmin} min left`:''}"><i style="background:${cover(cont.id)[0]}"></i><small>Continue</small><b>${esc(cont.title)}</b><span>${cpc}%${cmin?`<em> · ${fmtMins(cmin)} left</em>`:''}</span></button>`:'';
   const body=$('#shelfBody'),q=!!$('#q').value.trim();
   $('#shTools').classList.toggle('hidden',!dragOn()||q); // New shelf, Collapse all: not while searching
   $('#shNewest').classList.toggle('hidden',!dragOn()||q||newestFirst().every((s,i)=>s===shelves()[i])); // nothing to do when they already are
@@ -414,14 +432,14 @@ function renderShelf(){
     // by shelf: in shelf order, Unsorted last, each shelf in its reading order (shelfBooks)
     const rank=prefs.sort==='shelf'?new Map(['',...shelves().map(s=>s.id)].flatMap(id=>shelfBooks(id,list).map((m,i)=>[m.id,i]))):null;
     const rows=[...list].sort((a,b)=>{const A=val(a,prefs.sort),B=val(b,prefs.sort);return (A<B?-1:A>B?1:0)*prefs.dir||(rank?rank.get(a.id)-rank.get(b.id):0);});
-    body.innerHTML=`<table class="tbl${prefs.sort==='shelf'?' by-shelf':''}"><thead><tr>${cols.map(([c,l])=>`<th class="c-${c}"><button data-sort="${c}" aria-sort="${prefs.sort===c?(prefs.dir>0?'ascending':'descending'):'none'}">${l}${prefs.sort===c?(prefs.dir>0?' ↑':' ↓'):''}</button></th>`).join('')}</tr></thead><tbody>${
-      rows.map(m=>`<tr data-open="${m.id}" tabindex="0"><td><span class="tt">${isKindleId(m.id)?'<i class="nb"></i>':`<i style="background:${cover(m.id)[0]}"></i>`}${esc(m.title)}</span><span class="tt-a">${esc(m.author)}</span></td><td class="mut c-author">${esc(m.author||'—')}</td><td class="mut c-shelf">${esc(shelfName(shelfOf(m)))}</td><td class="mut c-written">${esc(m.written||'—')}</td><td class="mut c-words">${fmtWords(m.words)||'—'}</td><td class="mut c-added">${fmtDay(m.added)}</td><td>${m.finished?'Finished':`<span class="pbar"><i style="width:${Math.round(m.progress*100)}%"></i></span>${Math.round(m.progress*100)}%`}</td><td class="mut c-hl">${m.hl}</td><td class="c-score"${m.score?` aria-label="${scoreText(m.score)}"`:''}>${m.score?starsHTML(m.score,'c-s'):'<span class="mut">—</span>'}</td></tr>`).join('')}</tbody></table>`;
+    const z=lazyHTML(rows,m=>`<tr data-open="${m.id}" tabindex="0"><td><span class="tt">${isKindleId(m.id)?'<i class="nb"></i>':`<i style="background:${cover(m.id)[0]}"></i>`}${esc(m.title)}</span><span class="tt-a">${esc(m.author)}</span></td><td class="mut c-author">${esc(m.author||'—')}</td><td class="mut c-shelf">${esc(shelfName(shelfOf(m)))}</td><td class="mut c-written">${esc(m.written||'—')}</td><td class="mut c-words">${fmtWords(m.words)||'—'}</td><td class="mut c-added">${fmtDay(m.added)}</td><td>${m.finished?'Finished':`<span class="pbar"><i style="width:${Math.round(m.progress*100)}%"></i></span>${Math.round(m.progress*100)}%`}</td><td class="mut c-hl">${m.hl}</td><td class="c-score"${m.score?` aria-label="${scoreText(m.score)}"`:''}>${m.score?starsHTML(m.score,'c-s'):'<span class="mut">—</span>'}</td></tr>`,LZ_ROWS);
+    body.innerHTML=`<table class="tbl${prefs.sort==='shelf'?' by-shelf':''}"><thead><tr>${cols.map(([c,l])=>`<th class="c-${c}"><button data-sort="${c}" aria-sort="${prefs.sort===c?(prefs.dir>0?'ascending':'descending'):'none'}">${l}${prefs.sort===c?(prefs.dir>0?' ↑':' ↓'):''}</button></th>`).join('')}</tr></thead><tbody${z.at}>${z.html}</tbody></table>`;
     return;
   }
   if(prefs.view==='grid'){
     // the tray keeps its sideways scroll, so the next book is where the moved one was
     const x=body.querySelector('.g-tray .books')?.scrollLeft||0;
-    body.innerHTML=gridHTML(list);const row=body.querySelector('.g-tray .books');if(row&&x) row.scrollLeft=x;return;
+    body.innerHTML=gridHTML(list);const row=body.querySelector('.g-tray .books');if(row&&x){lzSide(row,x);row.scrollLeft=x;}return;
   }
   if(prefs.group==='shelf'){
     body.innerHTML=shelfRows(list);const rs=[...body.querySelectorAll('.shelf-row')];
@@ -431,7 +449,7 @@ function renderShelf(){
   list.forEach(m=>{const g=groupKey(m);if(!groups.has(g.label))groups.set(g.label,{k:g.k,items:[]});groups.get(g.label).items.push(m);});
   const ord=[...groups.entries()].sort((a,b)=>{const A=a[1].k,B=b[1].k;if(prefs.group==='author'||prefs.group==='title') return A<B?-1:A>B?1:0; return B-A;});
   const inner=m=>prefs.group==='added'?-m.added:prefs.group==='written'?-(+(m.writtenSort||'0').replace(/-/g,'')):-(+(m.writtenSort||'0').replace(/-/g,''));
-  body.innerHTML=ord.map(([label,g])=>`<section class="shelf-row"><h3 class="shelf-label">${esc(label)}<small>${g.items.length}</small></h3><div class="books">${g.items.sort(prefs.group==='title'||prefs.group==='score'?(a,b)=>sortTitle(a).localeCompare(sortTitle(b)):(a,b)=>inner(a)-inner(b)).map(bookHTML).join('')}</div><div class="plank"></div></section>`).join('');
+  body.innerHTML=ord.map(([label,g])=>`<section class="shelf-row"><h3 class="shelf-label">${esc(label)}<small>${g.items.length}</small></h3>${booksDiv(g.items.sort(prefs.group==='title'||prefs.group==='score'?(a,b)=>sortTitle(a).localeCompare(sortTitle(b)):(a,b)=>inner(a)-inner(b)))}<div class="plank"></div></section>`).join('');
 }
 // A shelf link (?shelf=): that shelf alone, with a way back to all shelves and a Contents | Grid | Covers switch
 // (Contents: the shelf's books in reading order, see contentsHTML; Grid: a numbered tile per book, see cgHTML; Covers:
@@ -455,7 +473,7 @@ function shelfOnlyHTML(list){
   const l=shelfBooks(shelfOnly,list);
   return top+sc+`<section class="shelf-row so" data-shelf="${esc(s.id)}"><h3 class="shelf-label">`+
     `<button class="sl-name" data-shelf-edit="${esc(s.id)}" aria-label="${esc(s.name)}${shScoreAria(s)}: rename, copy link or delete">${esc(s.name)}</button>${s.score?starsHTML(s.score,'c-s sl-s'):''}${l.length?`<small>${l.length}</small>`:''}</h3>`+
-    `<div class="books">${l.length?l.map(bookHTML).join(''):`<p class="sl-hint">${q?`Nothing on this shelf matches “${esc(q)}”.`:'No books on this shelf yet.'}</p>`}</div><div class="plank"></div></section>`;
+    (l.length?booksDiv(l):`<div class="books"><p class="sl-hint">${q?`Nothing on this shelf matches “${esc(q)}”.`:'No books on this shelf yet.'}</p></div>`)+`<div class="plank"></div></section>`;
 }
 // What a shelf's Contents and Grid share: its parts in reading order, the book last opened on it, Continue's book (the
 // book last opened if unfinished, else the next unfinished one after it in reading order, else the first) and titles
@@ -504,22 +522,21 @@ function recentHTML(s){
     return `<div class="ct-part rc-${k}"><h4 class="ct-h">${head}</h4>${l.length?`<ol class="ct-list">${l.map(m=>row(m,m[k])).join('')}</ol>`:`<p class="ct-sum">${none}</p>`}</div>`;};
   return `<section class="ct rc" data-shelf="${esc(s.id)}">`+shelfGoHTML(ss)+part('Read lately','opened','Nothing here opened yet.')+part('Added lately','added','')+`</section>`;
 }
-// The main page's Recent (Nhat, 2026-12-23: "can we also include Recent section in the main page"): the shelf page's two lists across every
-// shelf, RECENT_MAIN rows each, a row naming its shelf under its title unless the title starts with it. One row per novel or manga: a series
-// (the chapters of a shelf that share a title before their number, as shelfParts groups them) shows only its newest chapter; a book in no series
-// is a row of its own (Nhat, 2026-12-23: "main page Recent should only show one line for each novel/manga shelf", "same for `Added lately`"). A fold (details), shut or open per device (prefs.recentShut); two columns
-// from 760 px. Rows are data-open buttons, opened by #shelf's click handler like Continue reading's.
-const RECENT_MAIN=5;
+// The main page's Read lately (Nhat, 2026-12-23: "can we also include Recent section in the main page"; 2027-01-02: "remove added lately section on
+// homepage. also only show 3 entries in read lately section, which we could keep short in height"): the books last opened across every shelf,
+// RECENT_MAIN one-line rows, the shelf's name after a title that doesn't start with it. One row per novel or manga: a series (the chapters of a shelf
+// that share a title before their number, as shelfParts groups them) shows only its newest chapter; a book in no series is a row of its own.
+// A fold (details), shut or open per device (prefs.recentShut). Rows are data-open buttons, opened by #shelf's click handler.
+const RECENT_MAIN=3;
 function recentMainHTML(all){
-  const now=Date.now();
-  const row=(m,t)=>{const sh=shelfName(shelfOf(m)),w=agoLabel(t,now),tag=String(m.title||'').toLowerCase().startsWith(sh.toLowerCase())?'':sh; // "Saga · 21. …" names its shelf already
+  const now=Date.now(),seen=new Set(),l=[];
+  const key=m=>{const sh=shelfOf(m),c=sh&&chapNum(m.title);return c?sh+'|'+c.pre:'b:'+m.id;};
+  for(const m of all.filter(m=>m.opened).sort((a,b)=>b.opened-a.opened)){const y=key(m);if(seen.has(y)) continue;seen.add(y);l.push(m);if(l.length===RECENT_MAIN) break;}
+  if(!l.length) return '';
+  const row=m=>{const sh=shelfName(shelfOf(m)),w=agoLabel(m.opened,now),tag=String(m.title||'').toLowerCase().startsWith(sh.toLowerCase())?'':sh; // "Saga · 21. …" names its shelf already
     return `<li><button class="ct-row${m.finished?' done':''}" data-open="${esc(m.id)}" aria-label="${esc(m.title)}, ${esc(sh)}, ${esc(w)}${m.finished?', finished':m.progress>=.01?', '+pcOf(m)+'% read':''}">`+
       `<span class="ct-t">${esc(m.title)}${tag?`<small>${esc(tag)}</small>`:''}</span><span class="ct-m">${esc(w)}</span><span class="ct-s">${m.finished?'✓':m.progress>=.01?pcOf(m)+'%':''}</span></button></li>`;};
-  const key=m=>{const sh=shelfOf(m),c=sh&&chapNum(m.title);return c?sh+'|'+c.pre:'b:'+m.id;};
-  const part=(head,k)=>{const seen=new Set(),l=[];
-    for(const m of all.filter(m=>m[k]).sort((a,b)=>b[k]-a[k])){const y=key(m);if(seen.has(y)) continue;seen.add(y);l.push(m);if(l.length===RECENT_MAIN) break;}
-    return l.length?`<div class="ct-part rc-${k}"><h4 class="ct-h">${head}</h4><ol class="ct-list">${l.map(m=>row(m,m[k])).join('')}</ol></div>`:'';};
-  return `<details class="rc-main"${prefs.recentShut?'':' open'}><summary>Recent</summary><div class="rc-cols">${part('Read lately','opened')}${part('Added lately','added')}</div></details>`;
+  return `<details class="rc-main"${prefs.recentShut?'':' open'}><summary>Read lately</summary><ol class="ct-list">${l.map(row).join('')}</ol></details>`;
 }
 $('#recentWrap')?.addEventListener('toggle',e=>{const d=e.target;if(!d.matches||!d.matches('.rc-main')) return;if(!!prefs.recentShut===!d.open) return;prefs.recentShut=!d.open;savePrefs();},true);
 // A shelf's Grid, from Juice's design for a long series (Nhat, 2026-12-08: "a grid/cleaner view of all chapters in
@@ -572,7 +589,7 @@ function shelfRows(list){
     return `<section class="shelf-row${fold?' shut':l.length?'':' bare'}" data-shelf="${esc(s.id)}"><h3 class="shelf-label">`+
       `<button class="sl-fold" data-fold="${esc(s.id)}" aria-label="${fold?'Expand':'Collapse'} ${esc(s.name)}" title="${fold?'Expand':'Collapse'}">${fold?'▸':'▾'}</button>`+
       `${s.id?`<button class="sl-name" data-shelf-edit="${esc(s.id)}" aria-label="${esc(s.name)}${shScoreAria(s)}: rename, move or delete">${esc(s.name)}</button>${s.score?starsHTML(s.score,'c-s sl-s'):''}`:'<span>Unsorted</span>'}${l.length?`<small>${l.length}</small>`:''}${s.id&&parts.some(p=>p.series)?`<a class="sl-ct" href="${esc(appUrl('shelf',s.id))}" data-contents="${esc(s.id)}">${ICO_LIST}Contents</a>`:''}${s.id?'<span class="sl-grip" aria-hidden="true" title="Drag to move this shelf"><i></i></span>':''}</h3>`+
-      (fold?'':`<div class="books">${l.length?l.map(bookHTML).join(''):'<p class="sl-hint">Drag books here</p>'}</div>`)+'<div class="plank"></div></section>';}).join('');
+      (fold?'':l.length?booksDiv(l):'<div class="books"><p class="sl-hint">Drag books here</p></div>')+'<div class="plank"></div></section>';}).join('');
 }
 // The Grid view, by shelf whatever Arrange by says: a tray of Unsorted's books, newest first, over a tile per shelf with
 // its name, count and first four covers in its reading order (shelfBooks). A tap on a tile opens that shelf's page
@@ -583,7 +600,7 @@ function gridHTML(list){
   const l=by.get(''),name=shelfName('');
   const mini=m=>`<i class="g-mini${isKindleId(m.id)?' nb':''}" style="height:${Math.round((186+parseInt(hash(m.id+'h'),36)%34)*.2)}px${isKindleId(m.id)?'':';background:'+coverOf(m)[0]}"></i>`;
   return `<section class="g-tray" data-pick="" aria-label="${esc(name)}"><h3 class="shelf-label"><span>${esc(name)}</span>${l.length?`<small>${l.length}</small>`:''}</h3>`+
-    (l.length?`<div class="books">${l.map(bookHTML).join('')}</div>`:`<p class="sl-hint g-hint">Every book is on a shelf. Tap one to open it.</p>`)+
+    (l.length?booksDiv(l):`<p class="sl-hint g-hint">Every book is on a shelf. Tap one to open it.</p>`)+
     `<div class="plank"></div></section><div class="g-tiles">${shelves().map(s=>{const b=by.get(s.id);
       return `<div class="g-cell"><button class="g-tile" data-tile="${esc(s.id)}" data-shelf="${esc(s.id)}" aria-label="${esc(s.name)}${shScoreAria(s)}, ${b.length?plural(b.length,'book'):'empty'}"><span class="g-name">${esc(s.name)}</span>${b.length?`<small>${b.length}</small>`:''}${s.score?starsHTML(s.score,'c-s sl-s'):''}`+
         `<span class="g-minis">${b.length?b.slice(0,4).map(mini).join(''):'<span class="sl-hint">Drag books here</span>'}</span></button>`+
@@ -652,7 +669,7 @@ function searchEnded(){ // the box is empty again: drop its history entry, if we
 function clearSearch(){
   const had=!!$('#q').value;$('#q').value='';syncClear();clearTimeout(LIB.t);
   searchEnded();LIB.ix.forEach((x,id)=>{if(x.err) LIB.ix.delete(id);});
-  if(had){renderShelf();scrollTo(0,SRCH.y);}
+  if(had){renderShelf();lzDown(SRCH.y);scrollTo(0,SRCH.y);}
 }
 $('#q').oninput=()=>{clearTimeout(LIB.t);syncClear();
   if($('#q').value.trim()){
@@ -1096,7 +1113,7 @@ $('#shelf').addEventListener('click',e=>{
   }
   else{
     const sec=h.closest('.shelf-row,.g-tray'),sh=sec&&(sec.dataset.shelf??sec.dataset.pick);if(!sec) return;
-    const l=sh!=null?META.filter(m=>shelfOf(m)===sh).map(m=>m.id):[...sec.querySelectorAll('[data-open]')].map(x=>x.dataset.open),all=l.every(id=>PICK.has(id));
+    const l=sh!=null?META.filter(m=>shelfOf(m)===sh).map(m=>m.id):[...[...sec.querySelectorAll('[data-open]')].map(x=>x.dataset.open),...lzRest(sec).map(m=>m.id)],all=l.every(id=>PICK.has(id));
     l.forEach(id=>all?PICK.delete(id):PICK.add(id));
   }
   pickChanged();
@@ -1755,7 +1772,7 @@ const bmIcon=()=>`<svg class="bmi" viewBox="0 0 24 24" width="14" height="14" ar
 const bmTag=()=>`<span class="bmtag">${bmIcon()}Bookmark</span>`;
 const bmHead=n=>`<h3 class="cgh bmhd">${bmIcon()}Bookmarks<small>${n}</small></h3>`;
 // [[colour, items]] groups of highlights, then a Bookmarks group last; card(item) draws each
-const groupedList=(list,card)=>byColor(list.filter(x=>!x.bm)).map(([c,l])=>colorHead(c,l.length)+l.map(card).join('')).join('')+(list.some(x=>x.bm)?bmHead(list.filter(x=>x.bm).length)+list.filter(x=>x.bm).map(card).join(''):'');
+const groupedList=(list,card,n=(c,l)=>l)=>byColor(list.filter(x=>!x.bm)).map(([c,l])=>colorHead(c,n(c,l.length))+l.map(card).join('')).join('')+(list.some(x=>x.bm)?bmHead(n('bm',list.filter(x=>x.bm).length))+list.filter(x=>x.bm).map(card).join(''):'');
 const bmSec=pid=>{const i=secOf[pid];return i===-1?'Notes':i!=null&&DOC.sections[i]?(DOC.sections.length>1?`${i+1}. `:'')+DOC.sections[i].title:'';};
 function bmGroup(){
   const l=bmSorted();if(!l.length) return '';
@@ -3198,7 +3215,9 @@ $('#linkPaste').onclick=()=>readClip().then(c=>{
 /* ================= notebook ================= */
 // Every highlight on the shelf, newest first. Read-only; the books are reloaded each time it opens.
 // got: what this opening has read, 0 nothing, 1 the coral highlights (To sort), 2 every mark; wait: that read
-let NB={items:[],f:'all',book:'',run:0,got:0,wait:null};
+const NB_PAGE=20,NB_PAR=2;
+// items: an entry per mark, newest first, drawn NB_PAGE at a time (n shown); wait on one means its book hasn't been read, so its words aren't known
+let NB={items:[],f:'all',book:'',run:0,n:NB_PAGE,rank:new Map(),state:new Map(),want:[],wip:new Set(),busy:0,t:0,drawn:false,hl:null,wd:null,first:null};
 const nbCount=(n,w)=>`<b>${n}</b> ${w}${n===1?'':'s'}`;
 // The Notebook's address: ?view=notebook, plus tab=words|commonplace (Highlights is the default and has none), filter=
 // (Highlights: note, bm or a colour key; Words: words, facts or sort), inbook=<book id> (Highlights and Words) and
@@ -3231,46 +3250,90 @@ async function openNotebook(o={}){
   const tabP=nbTab(r.tab,true,r);
   $('#nbQ').value='';$('#nbStats').innerHTML='';$('#nbCtrl').classList.add('hidden');
   $('#nbList').innerHTML='<div class="empty">Gathering your highlights…</div>';
-  NB.items=[];NB.got=0;NB.wait=null;
+  clearTimeout(NB.t);Object.assign(NB,{items:[],state:new Map(),want:[],wip:new Set(),t:0,drawn:false,hl:null,wd:null});if(!o.y) NB.n=NB_PAGE;$('#nbMore').classList.add('hidden');
   await nbGather(prefs.nbTab);await tabP;if(run!==NB.run) return;
-  nbSync();if(o.y) window.scrollTo(0,o.y);
+  nbSync();
+  if(o.y){while(prefs.nbTab==='hl'&&NB.n<nbView().list.length&&document.documentElement.scrollHeight<o.y+innerHeight){NB.n+=NB_PAGE;renderNotebook();}window.scrollTo(0,o.y);}
 }
-// Reads the books a tab needs, once per opening: Highlights every book with a mark, Words the ones with coral highlights (To
-// sort), Commonplace none.
-function nbGather(tab){
-  const want=tab==='hl'?2:tab==='wd'?1:0;
-  if(want>NB.got){NB.got=want;NB.wait=nbRead(want===2,NB.run);}
-  return NB.wait;
+// What a tab needs, once per opening: Highlights the marks of every book, and the books of the cards on screen; Words the books with coral
+// highlights (To sort); Commonplace nothing.
+function nbGather(tab){return tab==='hl'?NB.hl=NB.hl||nbReadHl(NB.run):tab==='wd'?NB.wd=NB.wd||nbReadSort(NB.run):null;}
+const nbLive=run=>run===NB.run&&nbShown();
+// A book's marks from its reading state (small: no text, no pictures), once per opening
+function nbState(m){
+  if(!NB.state.has(m.id)) NB.state.set(m.id,DB.get('state:'+m.id).then(s=>({m,hl:(s&&s.hl)||[],bm:(s&&s.bm)||[]})));
+  return NB.state.get(m.id);
 }
-async function nbRead(all,run){
-  const live=()=>run===NB.run&&nbShown();
-  if(all){await bmCounts();if(!live()) return;}
-  const got=(await bookPool(META.filter(all?hasMarks:m=>m.hl>0),m=>live()?nbBook(m,all):null)).filter(Boolean);
-  if(!live()) return;
-  if(!SORT.items) sortLoaded(got); // once read for Words, a visit to To sort goes on
-  if(!all) return;
-  NB.items=got.flatMap(c=>c.items).sort((a,b)=>(b.at||0)-(a.at||0));
-  const bk=[...new Map(NB.items.map(e=>[e.book,e.title]))].sort((a,b)=>a[1].localeCompare(b[1]));
-  $('#nbBook').innerHTML='<option value="">All books</option>'+bk.map(([id,t])=>`<option value="${id}">${esc(t)}</option>`).join('');
-  $('#nbBook').value=NB.book;NB.book=$('#nbBook').value; // an unknown book is All books
+async function nbReadSort(run){
+  const got=(await bookPool(META.filter(m=>m.hl>0),async m=>{if(!nbLive(run)) return null;const st=await nbState(m);return st.hl.some(h=>h.color==='coral'&&!h.img)?nbBook(st):null;})).filter(Boolean);
+  if(nbLive(run)&&!SORT.items) sortLoaded(got);
+}
+// Highlights (Nhat, 2027-01-02: "gathering your highlights take forever. seem like it crashes and retries on repeat", "we should add pagination. and also
+// lazy loading"). The marks alone give the order, the counts and the book list, so a book is read only when one of its cards is within the NB.n shown
+// (or a search needs its words), newest first, NB_PAR at a time. What it gave is kept on the device (nbBook), so a reload starts from there.
+async function nbReadHl(run){
+  const sts=(await bookPool(META.filter(m=>hasMarks(m)||m.bm===undefined),m=>nbLive(run)?nbState(m):null,8)).filter(Boolean);
+  if(!nbLive(run)) return;
+  nbPrune();
+  for(const {m,bm} of sts) if(m.bm===undefined&&!bm.length){m.bm=0;DB.put('meta:'+m.id,m);} // from before bookmarks: see bmCounts
+  NB.rank=new Map(sts.map((x,i)=>[x.m.id,i]));
+  NB.items=sts.flatMap(st=>{const c=nbHave(st);return c?c.items:[...st.hl.map(h=>({id:h.id,at:h.at,note:h.note||'',color:h.color})),...st.bm.map(b=>({id:b.id,at:b.at,bm:true,pid:b.pid,note:'',color:''}))].map((e,i)=>({...e,i,wait:true,book:st.m.id,title:st.m.title}));});
+  nbSort();nbTally();
+  const first=new Promise(res=>{NB.first=res;});
+  nbSoon();return first;
+}
+const nbSort=()=>NB.items.sort((a,b)=>(b.at||0)-(a.at||0)||NB.rank.get(a.book)-NB.rank.get(b.book)||a.i-b.i);
+function nbTally(){
+  const bk=[...new Map(NB.items.map(e=>[e.book,e.title]))].sort((a,b)=>a[1].localeCompare(b[1])),html='<option value="">All books</option>'+bk.map(([id,t])=>`<option value="${esc(id)}">${esc(t)}</option>`).join('');
+  if(NB.opts!==html||!$('#nbBook').options.length){NB.opts=html;$('#nbBook').innerHTML=html;} // unchanged: an open picker stays open
+  $('#nbBook').value=NB.book;if($('#nbBook').value!==NB.book) $('#nbBook').value='';NB.book=$('#nbBook').value; // an unknown book is All books
   const nm=NB.items.filter(e=>e.bm).length,n=NB.items.length-nm;
   $('#nbStats').innerHTML=n||nm?`${nbCount(n,'highlight')} · ${nbCount(NB.items.filter(e=>e.note).length,'note')} · ${nbCount(bk.length,'book')}${nm?` · ${nbCount(nm,'bookmark')}`:''}`:'';
   $('#nbCtrl').classList.toggle('hidden',!NB.items.length);
-  renderNotebook();
 }
-// What the Notebook shows of one book: its entries (items) and its coral highlights (sort), never the book itself. Kept while
-// the app is open, so the next opening reads only the marks, and the book again when they changed.
-const NBC=new Map();
-async function nbBook(m,all){
-  const db=DB,s=await db.get('state:'+m.id);if(!s) return null;
-  const hl=s.hl||[],bm=s.bm||[];
-  if(!all&&!hl.some(h=>h.color==='coral'&&!h.img)) return null;
-  const sig=JSON.stringify([libSig(m),m.title,m.author,hl,bm]),was=NBC.get(m.id);
-  if(was&&was.db===db&&was.sig===sig) return was;
-  const doc=await db.get('doc:'+m.id,{keep:false});if(!doc) return null;
-  const items=entriesFor(doc,hl,bm).map(e=>Object.assign(e,{book:doc.id,title:doc.title,hay:nbFold([...(e.bm?[e.full]:e.text),e.pic?picWords(e.pic):'',noteText(e.note),doc.title,doc.author].join(' '))}));
-  for(const e of items) for(const k of ['pic','pagePic']) if(e[k]) e[k]=await nbThumb(e[k]);
-  const c={db,sig,id:m.id,items,sort:sortItems(doc,hl)};NBC.set(m.id,c);return c;
+// Reads the books wanted, the first first; leaving the Notebook stops it after those under way
+function nbPump(){
+  while(NB.busy<NB_PAR&&nbShown()){
+    const id=NB.want.find(x=>!NB.wip.has(x));if(!id) return;
+    const run=NB.run;NB.wip.add(id);NB.busy++;
+    nbState(META.find(m=>m.id===id)||{id}).then(nbBook).catch(e=>{console.warn('Reading a book',e);return null;}).then(c=>{NB.busy--;if(run===NB.run) nbGot(id,c);nbPump();});
+  }
+}
+// A book that can't be read (offline, never opened here) leaves the list, as its words aren't known
+function nbGot(id,c){
+  NB.items=NB.items.filter(e=>e.book!==id).concat(c?c.items:[]);nbSort();nbTally();
+  const m=META.find(x=>x.id===id);if(c&&m&&m.bm===undefined){m.bm=c.items.filter(e=>e.bm).length;DB.put('meta:'+id,m);}
+  nbSoon();
+}
+// Draws at once when everything on the page is known; else what there is, at most a few times a second
+function nbSoon(){
+  const v=nbView();nbLoad(v);
+  if(!v.wait){clearTimeout(NB.t);NB.t=0;renderNotebook();}
+  else if(!NB.t) NB.t=setTimeout(()=>{NB.t=0;if(nbShown()) renderNotebook();},NB.drawn?250:600);
+}
+function nbLoad(v){NB.want=[...new Set([...v.top.filter(e=>e.wait),...v.rest].map(e=>e.book))];nbPump();}
+// What the Notebook shows of one book: its entries (items) and its coral highlights (sort), never the book itself. Kept while the app is open (NBC)
+// and on this device, beside the library's index (LIX, key "nb:<account>|<book id>"), so a book is read again only when its marks or text changed.
+const NBC=new Map(),NBX='nb:',nbKey=id=>NBX+lixNs()+'|'+id;
+const nbSig=({m,hl,bm})=>{const t=JSON.stringify([1,libSig(m),m.title,m.author,hl,bm]);return hash(t)+'.'+t.length;};
+const nbHave=st=>{const c=NBC.get(st.m.id);return c&&c.db===DB&&c.sig===nbSig(st)?c:null;};
+async function nbBook(st){
+  const have=nbHave(st);if(have) return have;
+  const db=DB,{m,hl,bm}=st,sig=nbSig(st),kept=await lixDo('readonly',s=>s.get(nbKey(m.id)));
+  let c=kept&&kept.sig===sig?kept:null;
+  if(!c){
+    const doc=await db.get('doc:'+m.id,{keep:false});if(!doc) return null;
+    const items=entriesFor(doc,hl,bm).map((e,i)=>Object.assign(e,{i,book:doc.id,title:doc.title,hay:nbFold([...(e.bm?[e.full]:e.text),e.pic?picWords(e.pic):'',noteText(e.note),doc.title,doc.author].join(' '))}));
+    for(const e of items) for(const k of ['pic','pagePic']) if(e[k]) e[k]=await nbThumb(e[k]);
+    c={sig,id:m.id,items,sort:sortItems(doc,hl)};
+    if(db===DB) await lixDo('readwrite',s=>s.put(c,nbKey(m.id)));
+  }
+  c={...c,db};NBC.set(m.id,c);return c;
+}
+// Books no longer on the shelf leave the device copy
+async function nbPrune(){
+  const ns=nbKey(''),ids=new Set(META.map(m=>m.id));
+  for(const k of await lixDo('readonly',s=>s.getAllKeys(IDBKeyRange.bound(ns,ns+'\uffff')))||[]) if(!ids.has(k.slice(ns.length))) lixDo('readwrite',s=>s.delete(k));
 }
 // A page's picture is drawn at 88 px in the list: keep a small copy of a big one, not the page
 async function nbThumb(p){
@@ -3283,25 +3346,55 @@ async function nbThumb(p){
     return {...p,src};
   }catch(e){return p;}
 }
-function renderNotebook(){
-  if(!NB.items.length){$('#nbList').innerHTML='<div class="empty">No highlights yet.<br>Select any passage while reading and pick a color.</div>';return;}
+// What the filters let through: list in the order shown, top its first NB.n, wait how many of those aren't read yet, rest the entries a search
+// still has to read
+function nbView(){
   const terms=nbFold($('#nbQ').value).split(/\s+/).filter(Boolean),book=$('#nbBook').value;
-  const base=NB.items.filter(e=>(!book||e.book===book)&&terms.every(t=>e.hay.includes(t)));
+  const mine=NB.items.filter(e=>!book||e.book===book),rest=terms.length?mine.filter(e=>e.wait):[];
+  const base=mine.filter(e=>!terms.length||(!e.wait&&terms.every(t=>e.hay.includes(t))));
+  let list=base.filter(e=>NB.f==='all'||(NB.f==='note'?e.note:NB.f==='bm'?e.bm:!e.bm&&e.color===NB.f));
+  if(prefs.hlGroup==='color') list=[...byColor(list.filter(e=>!e.bm)).flatMap(([,l])=>l),...list.filter(e=>e.bm)];
+  const top=list.slice(0,NB.n);return {base,list,top,rest,wait:top.filter(e=>e.wait).length};
+}
+// Chips redrawn while books load keep their elements, so a tap in progress lands
+function chipsDraw(box,html){
+  const t=document.createElement('template');t.innerHTML=html;const now=[...t.content.children],was=[...box.children];
+  if(now.length!==was.length||now.some((c,i)=>c.dataset.f!==was[i].dataset.f)){box.replaceChildren(...now);return;}
+  now.forEach((c,i)=>{const w=was[i];w.setAttribute('aria-pressed',c.getAttribute('aria-pressed'));if(w.innerHTML!==c.innerHTML) w.innerHTML=c.innerHTML;});
+}
+function renderNotebook(){
+  const box=$('#nbList'),more=$('#nbMore');NB.drawn=true;NB.first&&NB.first();
+  if(!NB.items.length){more.classList.add('hidden');box.innerHTML='<div class="empty">No highlights yet.<br>Select any passage while reading and pick a color.</div>';return;}
+  const v=nbView(),{base,list,top,rest}=v;nbLoad(v);
   const counts={note:base.filter(e=>e.note).length,bm:base.filter(e=>e.bm).length};base.forEach(e=>{if(!e.bm) counts[e.color]=(counts[e.color]||0)+1;});
   const chip=(f,label,sw)=>counts[f]||NB.f===f?`<button class="chip" aria-pressed="${NB.f===f}" data-f="${f}">${sw===2?bmIcon():sw?`<i style="background:var(--${f}S)"></i>`:''}${label} ${counts[f]||0}</button>`:'';
-  $('#nbChips').innerHTML=`<button class="chip" aria-pressed="${NB.f==='all'}" data-f="all">All ${base.length}</button>`+chip('note','With note')+BY_MEANING.map(c=>chip(c,esc(meaning(c)),true)).join('')+chip('bm','Bookmarks',2);
-  const list=base.filter(e=>NB.f==='all'||(NB.f==='note'?e.note:NB.f==='bm'?e.bm:!e.bm&&e.color===NB.f));
-  const card=e=>e.bm?`<div class="hcard bmcard" tabindex="0" data-book="${e.book}" data-bmk="${esc(e.id)}" data-pid="${esc(e.pid)}"><div class="sec">${bmTag()} · <b>${esc(e.title)}</b>${e.section?` · ${esc(e.section)}`:''}</div><p class="q">${e.pagePic?pagePic(e.pagePic,e.full):esc(wordsOf(e.full,12))}</p></div>`
+  chipsDraw($('#nbChips'),`<button class="chip" aria-pressed="${NB.f==='all'}" data-f="all">All ${base.length}</button>`+chip('note','With note')+BY_MEANING.map(c=>chip(c,esc(meaning(c)),true)).join('')+chip('bm','Bookmarks',2));
+  const card=e=>e.wait?`<div class="hwait" aria-hidden="true"><b>${esc(e.title)}</b><i></i></div>`
+    :e.bm?`<div class="hcard bmcard" tabindex="0" data-book="${e.book}" data-bmk="${esc(e.id)}" data-pid="${esc(e.pid)}"><div class="sec">${bmTag()} · <b>${esc(e.title)}</b>${e.section?` · ${esc(e.section)}`:''}</div><p class="q">${e.pagePic?pagePic(e.pagePic,e.full):esc(wordsOf(e.full,12))}</p></div>`
     :`<div class="hcard" style="border-left-color:var(--${e.color}S)" tabindex="0" data-book="${e.book}" data-hl="${e.id}"><div class="sec"><b>${esc(e.title)}</b>${e.section?` · ${esc(e.section)}`:''}</div><p class="q">${e.pic?picCard(e.pic):e.text.map(esc).join(' <span style="color:var(--muted)">¶</span> ')}</p>${e.note?`<div class="nt">${noteHTML(e.note)}</div>`:''}</div>`;
-  $('#nbList').innerHTML=!list.length?'<div class="empty">Nothing matches.</div>'
-    :prefs.hlGroup==='color'?groupedList(list,card):list.map(card).join('');
+  const left=new Set(rest.map(e=>e.book)).size,busy=left?`<p class="nb-busy" role="status">Searching ${nbCount(left,'more book')}…</p>`:'';
+  nbDraw(!list.length?busy||'<div class="empty">Nothing matches.</div>':busy+(prefs.hlGroup==='color'?groupedList(top,card,c=>list.filter(e=>c==='bm'?e.bm:!e.bm&&e.color===c).length):top.map(card).join('')));
+  more.classList.toggle('hidden',list.length<=top.length);more.textContent=`Show more · ${top.length} of ${list.length}`;
+  if(nbSeen){nbSeen.unobserve(more);if(!v.wait) nbSeen.observe(more);}
 }
+// A card that hasn't changed keeps its element, so its picture isn't decoded again and a tap in progress lands
+function nbDraw(html){
+  const box=$('#nbList'),t=document.createElement('template');t.innerHTML=html;
+  const was=new Map([...box.children].map(c=>[c.outerHTML,c])),now=[...t.content.children].map(c=>was.get(c.outerHTML)||c);
+  if(now.length!==box.children.length||now.some((c,i)=>c!==box.children[i])) box.replaceChildren(...now);
+}
+// The next NB_PAGE come when Show more nears the screen; a tap on it does the same
+const nbMoreNow=()=>{NB.n+=NB_PAGE;renderNotebook();};
+const nbSeen=typeof IntersectionObserver==='function'?new IntersectionObserver(es=>{if(es.some(e=>e.isIntersecting)&&nbShown()) nbMoreNow();},{rootMargin:'500px 0px'}):null;
+$('#nbMore').onclick=nbMoreNow;
+// a new search or filter starts from the first page
+const nbFilter=()=>{NB.n=NB_PAGE;renderNotebook();};
 const nbOpen=c=>{if(c&&getSelection().isCollapsed) openBook(c.dataset.book,c.dataset.bmk?{pid:c.dataset.pid}:{hl:c.dataset.hl});};
 $('#nbBack').onclick=()=>{if(history.state&&history.state.own==='notebook') history.back(); else goShelf();};
-$('#nbQ').oninput=renderNotebook;
-$('#nbBook').onchange=()=>{NB.book=$('#nbBook').value;renderNotebook();nbSync();};
-$('#nbChips').onclick=e=>{const b=e.target.closest('[data-f]');if(!b)return;NB.f=b.dataset.f;renderNotebook();nbSync();};
-$('#nbGroup').onclick=e=>groupBy(e,renderNotebook);
+$('#nbQ').oninput=nbFilter;
+$('#nbBook').onchange=()=>{NB.book=$('#nbBook').value;nbFilter();nbSync();};
+$('#nbChips').onclick=e=>{const b=e.target.closest('[data-f]');if(!b)return;NB.f=b.dataset.f;nbFilter();nbSync();};
+$('#nbGroup').onclick=e=>groupBy(e,nbFilter);
 $('#nbExp').onclick=()=>{const b=$('#nbBook').value;if(b) openExport('pick',[b]);else openExport('shelf');}; // a book filter carries into the export as a pick
 $('#nbList').onclick=e=>nbOpen(e.target.closest('[data-hl],[data-bmk]'));
 $('#nbList').onkeydown=e=>{if(e.key==='Enter') nbOpen(e.target.closest('[data-hl],[data-bmk]'));};
@@ -3990,7 +4083,7 @@ function wdChips(){
   wdProgress(); // To sort's Fact and Undo change the cards too
   const n=SORT.items?sortBase().filter(it=>!it.h.study).length:null;
   $('#wdCtrl').classList.toggle('hidden',!(WORDS&&WORDS.size)&&!(SORT.items&&SORT.items.length));
-  $('#wdChips').innerHTML=WD_CHIPS.map(([f,l])=>`<button class="chip" aria-pressed="${WD.f===f}" data-f="${f}">${l}${f==='sort'&&n!==null?` (${n})`:''}</button>`).join('');
+  chipsDraw($('#wdChips'),WD_CHIPS.map(([f,l])=>`<button class="chip" aria-pressed="${WD.f===f}" data-f="${f}">${l}${f==='sort'&&n!==null?` (${n})`:''}</button>`).join(''));
 }
 // The Progress panel at the top of the tab, over every card whatever the chips, search and book filter show: the
 // counts line under the title, the figures (vocab.js progress(), which says what each counts), the streak, Study, and
@@ -5122,7 +5215,7 @@ addEventListener('popstate',async()=>{
   const left=SRCH.on&&!(history.state&&history.state.own==='search'); // Back from the results: the box clears
   if(left){SRCH.on=false;$('#q').value='';syncClear();}
   await applyRoute();
-  if(left&&onShelf()) scrollTo(0,SRCH.y);
+  if(left&&onShelf()){lzDown(SRCH.y);scrollTo(0,SRCH.y);}
 });
 
 /* ================= keep changes when the tab is hidden or closed ================= */
