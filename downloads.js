@@ -46,10 +46,10 @@ export const AHEAD_PAGES = 3;
 export function aheadWanted({ pageView, online, saveData, n, at, next }) {
   return !!pageView && !!online && !saveData && !!next && next.words === 0 && n > 0 && at >= n - AHEAD_PAGES;
 }
-// "Last chapter: 0.4 s, from this device" (Settings → Downloads on this device); '' when there is none yet. last: { ms, from }
+// "Last chapter: 0.4 s, from this device" (Settings → Downloads on this device); '' when there is none yet. last: { ms, from, mb }
 export function lastChapterLine(last) {
   if (!last || !(last.ms >= 0)) return '';
-  return `Last chapter: ${(last.ms / 1000).toFixed(1)} s, from ${last.from === 'device' ? 'this device' : 'the server'}`;
+  return `Last chapter: ${(last.ms / 1000).toFixed(1)} s, from ${last.from === 'device' ? 'this device' : 'the server'}${last.mb > 0 ? ` · ${last.mb} MB` : ''}`;
 }
 
 /* ---- a shelf's downloads (the shelf settings sheet, Settings → Downloads on this device) ---- */

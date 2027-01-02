@@ -336,10 +336,16 @@ body.dragging,body.dragging *{cursor:grabbing!important;-webkit-user-select:none
 #dropAll.on{opacity:1}
 #busy{position:fixed;inset:0;z-index:130;display:grid;place-items:center;background:rgba(30,20,12,.4);font:italic 500 1.5rem var(--display);color:#FBF6EA}
 #busy>div{display:grid;justify-items:center;gap:1.1rem}
-#peek{position:fixed;inset:0;z-index:129;background:var(--paper);pointer-events:none}
-#peek img{position:absolute;top:0;left:env(safe-area-inset-left,0px);width:calc(100% - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px));height:100%;object-fit:contain} /* as the pager shows a page */
-#busy.peeking{background:none;align-content:end;padding-bottom:calc(env(safe-area-inset-bottom,0px) + 1.2rem);font-size:1.05rem}
-#busy.peeking>div{grid-auto-flow:column;align-items:center;padding:.5rem 1.1rem;border-radius:999px;background:rgba(30,20,12,.82)}
+#peek{position:fixed;inset:0;z-index:129;background:var(--paper);display:flex;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;overscroll-behavior:none;scrollbar-width:none;touch-action:pan-x pinch-zoom} /* as the pager shows its pages */
+#peek.hidden{display:none}
+#peek.alone,#peek.done{pointer-events:none}
+#peek::-webkit-scrollbar{display:none}
+#peek .pks{flex:0 0 100%;height:100%;position:relative;box-sizing:border-box;scroll-snap-align:start;scroll-snap-stop:always;direction:ltr;user-select:none;-webkit-user-select:none}
+#peek .pks>img{position:absolute;top:0;left:env(safe-area-inset-left,0px);width:calc(100% - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px));height:100%;object-fit:contain;-webkit-user-drag:none;-webkit-touch-callout:none}
+#peek .txt{padding:calc(env(safe-area-inset-top,0px) + 48px) 10px calc(env(safe-area-inset-bottom,0px) + 10px)}
+#peek .pkcard{box-sizing:border-box;height:100%;max-width:40rem;margin:0 auto;overflow-y:auto;touch-action:pan-x pan-y;padding:1.1rem 1.1rem 4rem;border:1px solid var(--rule);border-radius:14px}
+#busy.peeking{background:none;pointer-events:none;align-content:end;padding-bottom:calc(env(safe-area-inset-bottom,0px) + 1.2rem);font-size:1.05rem}
+#busy.peeking>div{pointer-events:auto;grid-auto-flow:column;align-items:center;padding:.5rem 1.1rem;border-radius:999px;background:rgba(30,20,12,.82)}
 #busyOut{min-height:44px;background:#FBF6EA;color:#1E140C;font-style:normal}
 
 /* ================= READER BAR ================= */
