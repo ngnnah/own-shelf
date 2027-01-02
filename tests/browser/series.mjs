@@ -56,7 +56,7 @@ await t.run(async()=>{
   ok('the address bar follows the last book',!!(await bookParam()));
   // middle book: both links, shortened
   await home();await open(P+'2. The Letter');await toEnd();
-  ok('a middle chapter has both links, shortened',JSON.stringify(await links())==='["← 1. First Meeting","3. A Wager →"]');
+  ok('a middle chapter has both links, shortened',JSON.stringify(await links())==='["3. A Wager →","← 1. First Meeting"]');
   ok('the top line shows its place with arrows',(await top())==='‹Fantasy · 3 of 7›');
   ok('the top arrows link to the same books',await page.$$eval('.seriesline a[data-seq]',as=>as.map(a=>a.getAttribute('aria-label')).join('|'))==='Previous: 1. First Meeting|Next: 3. A Wager');
   const thisId=await bookParam();
@@ -75,6 +75,27 @@ await t.run(async()=>{
   await toEnd();await page.click('#land .seq a.prev');await t.reader();await sleep(300);
   ok('Previous reopens a chapter at its saved position (as from the shelf)',y>300&&Math.abs((await page.evaluate(()=>scrollY))-y)<60);
 
+  // the end: Next leads, filled and as wide as the card's text; no highlight buttons while nothing is marked
+  await open(P+'2. The Letter');await toEnd();
+  const shown=()=>page.$$eval('#land .acts .btn:not(.hidden)',b=>b.map(x=>x.textContent).join('|'));
+  const end=await page.evaluate(()=>{const q=s=>document.querySelector('#land '+s),r=s=>q(s).getBoundingClientRect(),bg=s=>getComputedStyle(q(s)).backgroundColor;
+    return {wide:Math.abs(r('a.next').width-r('.seq').width)<2,above:r('a.next').bottom<=r('a.prev').top,row:Math.abs(r('a.prev').top-r('.ct-link').top)<2,filled:bg('a.next')!=='rgba(0, 0, 0, 0)'&&bg('a.prev')==='rgba(0, 0, 0, 0)',h:['a.next','a.prev','.ct-link'].every(s=>r(s).height>=44)};});
+  ok('Next is a filled, full-width button over Previous and Contents, which share a row',end.wide&&end.above&&end.row&&end.filled&&end.h);
+  ok('nothing marked: no Copy, Review or Export at the end',(await shown())==='Back to shelf');
+  // the opening: the novel's name over the chapter's title, and how to highlight until the first highlight
+  ok('the chapter title stands on its own line under the novel\'s name',await page.$$eval('.hero h1.part .ln',l=>l.map(x=>x.innerText.trim()).join('|'))==='Love Unseen|2. The Letter');
+  ok('before any highlight the how-to line shows',!!(await page.$('.howto')));
+  await t.select('#col p.hp');await page.click('#tool [data-c="sky"]');await until(()=>document.querySelector('#hlCount').textContent==='1');
+  ok('once something is marked, Copy, Review and Export show after Next',(await shown())==='Copy all highlights|Review them|Export|Back to shelf'&&await page.$eval('#landCopy',b=>b.classList.contains('ghost')));
+  await page.click('#land .seq a.next');await t.reader();
+  ok('after the first highlight the how-to line is gone, in other books too',!(await page.$('.howto')));
+  await home();await addMarkdown(t,'parts.md',`# Love Unseen · 12. In Parts\n\n${'Plain words for a plain opening. '.repeat(12)}\n\n## One\n\n${'More plain words. '.repeat(40)}\n\n## Two\n\n${'More plain words. '.repeat(40)}`,'12. In Parts');
+  ok('a book on its own opens with its section list',await page.$eval('.toc-inline',d=>d.open));
+  await shelve('fantasy');await home();await open(P+'12. In Parts');await page.evaluate(()=>scrollTo(0,0));
+  ok('a chapter of a series opens with it folded, its first line in the upper two thirds of a phone',!(await page.$eval('.toc-inline',d=>d.open))&&await page.$eval('#col p.hp',e=>e.getBoundingClientRect().top<innerHeight*.66));
+  await page.click('.toc-inline summary');
+  ok('a tap unfolds it',await page.$eval('.toc-inline',d=>d.open));
+
   // screenshots: the end of a chapter and the top, 390 px, day and night
   await open(P+'2. The Letter');
   for(const s of ['light','dark']){await scheme(s);await page.evaluate(()=>scrollTo(0,0));await sleep(150);await t.shot(`top-${s}`);await toEnd();await sleep(150);await t.shot(`end-${s}`);}
@@ -85,7 +106,7 @@ await t.run(async()=>{
 
   // two novels on one shelf: each book reads in its own series, its words kept ("Chapter 2: …")
   await open('Pride · Chapter 2: The Visit');await toEnd();
-  ok('two novels on one shelf: a Pride chapter links to Pride\'s, in number order',JSON.stringify(await links())==='["← Chapter 1: Netherfield","Chapter 3: The Ball →"]');
+  ok('two novels on one shelf: a Pride chapter links to Pride\'s, in number order',JSON.stringify(await links())==='["Chapter 3: The Ball →","← Chapter 1: Netherfield"]');
   ok('…and counts only Pride\'s',(await top())==='‹History · 2 of 3›');
   await open('Alice · 1. Down the Rabbit-Hole');await toEnd();
   ok('an Alice chapter links to Alice\'s',JSON.stringify(await links())==='["2. The Pool of Tears →"]');
@@ -97,7 +118,7 @@ await t.run(async()=>{
   for(let i=0;i<4;i++){await toEnd();await page.click('#land .seq a.next');await t.reader();half.push(await h1());}
   ok('Next reads 3, 12.25, 46, 46.5, 47',JSON.stringify(half)===JSON.stringify(['Hero · 12.25. Quarter','Hero · 46. Fight','Hero · 46.5. Extra','Hero · 47. Last']));
   await open('Hero · 46.5. Extra');await toEnd();
-  ok('the half chapter has 46 before and 47 after, and counts 4 of 5',JSON.stringify(await links())==='["← 46. Fight","47. Last →"]'&&(await top())==='‹History · 4 of 5›');
+  ok('the half chapter has 46 before and 47 after, and counts 4 of 5',JSON.stringify(await links())==='["47. Last →","← 46. Fight"]'&&(await top())==='‹History · 4 of 5›');
   await page.click('#land .ct-link');await page.waitForSelector('#shelfBody .so-seg');await page.$$eval('#shelfBody .so-seg button',b=>b.find(x=>x.textContent==='Grid').click());await page.waitForSelector('#shelfBody .cg-t');
   ok('Contents numbers the tile 46.5 (not 5)',await page.$$eval('#shelfBody .cg-t .cg-n',b=>b.some(x=>x.textContent.trim()==='46.5')&&!b.some(x=>x.textContent.trim()==='5')));
   await page.evaluate(()=>{const p=JSON.parse(localStorage.getItem('upwind:prefs')||'{}');delete p.shelfPage;localStorage.setItem('upwind:prefs',JSON.stringify(p));});await sleep(300);await page.goto(t.base,{waitUntil:'networkidle0'});await page.waitForSelector('#shelf:not(.hidden)');
