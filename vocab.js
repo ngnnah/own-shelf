@@ -60,6 +60,14 @@ export function rubyBlock(b) {
   }
   return ruby.length ? { ...b, text: out + b.text.slice(last), ruby } : b;
 }
+// The readings to draw over a block. furi (a book's state.furi, { block id: its text written with {漢字|かんじ} }, from a readings
+// file, see importShelf) holds them beside the book, whose stored text is never touched. They count only while their own base
+// text is exactly the block's, so none can land on the wrong characters; else the block's own are drawn.
+export function rubyOf(b, furi) {
+  const text = b && furi && Object.hasOwn(furi, b.id) ? furi[b.id] : null;
+  const f = typeof text === 'string' ? rubyBlock({ t: 'p', text }) : null;
+  return f && f.ruby && f.text === b.text ? f.ruby : (b && b.ruby) || [];
+}
 // Japanese has no spaces between words, so a selection in it is not stretched to "whole words".
 export const isJapanese = c => /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]/u.test(c || '');
 

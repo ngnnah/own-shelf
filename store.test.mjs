@@ -174,6 +174,25 @@ const errs=[];
   const backup=JSON.parse(JSON.stringify(await exportShelf(A)));
   ok('backup: format',backup.app==='upwind'&&backup.version===1&&backup.books.length===2&&backup.books[0].meta&&backup.books[0].doc&&backup.books[0].state);
 
+  {
+    const D=makeLocal({marks:2});await D.open();
+    const les=(id,title)=>({doc:{id,title,layout:'pages',sections:[],blocks:[{t:'p',les:'jp',id:'b1',text:'猫と水'},{t:'p',les:'words',id:'b2',text:'猫 cat'},{t:'p',id:'b3',text:'水'}]},state:{hl:[{id:'h1',color:'sky',segs:[{pid:'b1',s:2,e:3}]}],pos:0,pg:4,maxP:0,done:[]}});
+    await importShelf(D,{app:'upwind',version:1,books:[les('l1','Lab · 1. Cat'),les('l2','Lab · 2. Cat'),les('l3','Lab! · 3. Cat')]},[],metaFor);
+    const doc0=JSON.stringify(await D.get('doc:l1')),file={app:'upwind',version:1,books:[],furigana:[
+      {id:'l1',title:'x',blocks:{b1:'{猫|ねこ}と{水|みず}',b2:'{猫|ねこ} dog',b3:'no reading'}},
+      {id:'other',title:'Lab · 2. Cat',blocks:{z9:'{水|みず}'}},{id:'old3',title:'Lab! (Japanese) · 3. Kat',blocks:{b1:'{猫|ねこ}と{水|みず}'}},{id:'gone',title:'Not here',blocks:{b1:'{猫|ねこ}'}}]};
+    const all=await D.all('meta:'),a=await importShelf(D,file,all,metaFor),s1=await D.get('state:l1'),s2=await D.get('state:l2');
+    ok('readings file: lines that match go into the state, by id, title or chapter number and by text; the rest are counted',a.furi===3&&a.furiLines===3&&a.furiLeft===2&&a.furiNot.join()==='Not here'&&JSON.stringify(s1.furi)===JSON.stringify({b1:'{猫|ねこ}と{水|みず}'})&&JSON.stringify(s2.furi)===JSON.stringify({b3:'{水|みず}'}));
+    ok('readings file: the book, its highlights and the place are as they were',JSON.stringify(await D.get('doc:l1'))===doc0&&s1.hl.length===1&&s1.hl[0].segs[0].s===2&&s1.pg===4);
+    const again=await importShelf(D,file,all,metaFor);ok('readings file: a second time changes nothing',again.furi===0&&again.furiLines===0);
+    await importShelf(D,{app:'upwind',version:1,books:[les('lab-c004-2','Renamed')]},[],metaFor);
+    const re=await importShelf(D,{...file,furigana:[{id:'lab-c004-3',title:'Lab · 4. Cat',blocks:{b3:'{水|みず}'}}]},await D.all('meta:'),metaFor);ok('readings file: another build of the same chapter, renamed, is found',re.furi===1);
+    await importShelf(D,{...file,furigana:[{id:'l1',title:'',blocks:{b2:'{猫|ねこ} cat'}}]},all,metaFor);
+    ok('readings file: a later one adds to the first',Object.keys((await D.get('state:l1')).furi).join()==='b1,b2');
+    const bk=JSON.parse(JSON.stringify(await exportShelf(D))),E=makeLocal({marks:2});await E.open();await importShelf(E,bk,[],metaFor);
+    ok('readings are in a backup, and come back with the book',Object.keys((await E.get('state:l1')).furi).length===2);
+  }
+
   const B=makeLocal({marks:2});await B.open();
   const r1=await importShelf(B,backup,[],metaFor);
   ok('restore: adds every book',r1.added===2&&(await B.get('doc:x')).title==='Book x'&&(await B.get('state:x')).hl.length===2);
