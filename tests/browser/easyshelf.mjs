@@ -2,7 +2,7 @@
 // All shelves and the view switch, in all four views; Continue goes past a chapter read to 100% but not finished; in the
 // Shelves view a series' row opens at the chapter to read next and keeps the place it is scrolled to; a search starts right
 // under the search box; on a phone the bin steps aside on the way down the page and List has no Written column; the cover's
-// ⋯ is clear of the title. Local mode; the books come from a made-up backup. Usage: node tests/browser/easyshelf.mjs [repo dir]
+// ⋯ is clear of the title; a shelf's name row fits in every Look. Local mode; the books come from a made-up backup. Usage: node tests/browser/easyshelf.mjs [repo dir]
 import {writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {start,enterLocalMode} from './lib.mjs';
@@ -16,7 +16,7 @@ const tap=s=>page.$eval(s,e=>e.click());
 const backup=()=>page.evaluate(()=>{
   const book=(id,title,i,shelf,st={})=>{const d=finalize(mdToBlocks(`# ${title}\n\n${'Plain words for a plain test chapter on the shelf. '.repeat(8)}`),{title});d.id=id;d.added=17e11+i*6e4;d.color=i%8;
     return {meta:{id},doc:d,state:{hl:[],pos:0,maxP:0,done:[],shelf,...st}};};
-  return {app:'upwind',version:1,exported:new Date().toISOString(),words:[],entries:[],shelves:[{id:'saga',name:'Saga'},{id:'travel',name:'Travel'}],books:[
+  return {app:'upwind',version:1,exported:new Date().toISOString(),words:[],entries:[],shelves:[{id:'saga',name:'Lantern Tide'},{id:'travel',name:'Travel'}],books:[
     ...Array.from({length:40},(_,i)=>book('s'+(i+1),`Saga · ${i+1}. Chapter number ${i+1}`,i,'saga',i<9?{finished:true,maxP:1,opened:1e12+i}:i===9?{maxP:1,opened:1e12+99}:i===10?{maxP:1,opened:1e12+50}:{})),
     book('h','Harbour Notes',60,'travel',{maxP:1,opened:1e12+20}),
     ...Array.from({length:12},(_,i)=>book('t'+i,`Plain travel book ${String.fromCharCode(65+i)}`,70+i,'travel'))]};
@@ -51,6 +51,20 @@ await t.run(async()=>{
 
   ok('the ⋯ of a cover is clear of its title and author',await page.$$eval('#shelfBody .book',bs=>bs.every(b=>{const m=b.querySelector('.c-more').getBoundingClientRect();
     return [...b.querySelectorAll('.c-t,.c-a')].every(e=>e.getBoundingClientRect().bottom<=m.top+1);})));
+
+  // a series shelf's name row in each Look (v96): the count and Contents are never broken, the name never inside a word
+  for(const look of ['classic','leather','ukiyoe','scroll','lotus','river']){
+    await page.evaluate(l=>{const k='upwind:prefs',o=JSON.parse(localStorage.getItem(k)||'{}');o.look=l;localStorage.setItem(k,JSON.stringify(o));},look);
+    await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('.shelf-row[data-shelf="saga"] .cover');
+    for(const w of [390,320]){
+      await page.setViewport({...PHONE,width:w});await frames();
+      ok(`${look}, ${w} px: no word of a series shelf's name, count or Contents is broken, no sideways scroll`,await page.evaluate(()=>{
+        const l=document.querySelector('.shelf-row[data-shelf="saga"] .shelf-label'),w=document.createTreeWalker(l,NodeFilter.SHOW_TEXT),r=document.createRange();let whole=true,n;
+        while((n=w.nextNode())) for(const m of n.data.matchAll(/\S+/g)){r.setStart(n,m.index);r.setEnd(n,m.index+m[0].length);whole=whole&&new Set([...r.getClientRects()].map(x=>Math.round(x.top))).size===1;}
+        return whole&&document.documentElement.scrollWidth<=innerWidth;}));
+    }
+    await page.setViewport(PHONE);
+  }
 
   // the bin
   ok('the bin shows at the top of the page',!(await away()));
