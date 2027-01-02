@@ -1,4 +1,4 @@
-// Downloads on this device: the app's own copy of the books of pages (manga chapters) a signed-in device has opened.
+// Space on this device: the app's own copy of the books of pages (manga chapters) a signed-in device has opened.
 // Firebase's offline store can only be emptied whole, so a book of pages is read around it (app.js `pagesFetch`) and kept
 // here, in an IndexedDB database of its own, where one chapter can go on its own. Signed in only; the account is never touched.
 // Two object stores keyed by "<uid>/<book id>": `info` (small: id, title, bytes, saved, opened) and `books` ({ doc }, the
@@ -48,13 +48,13 @@ export const AHEAD_PAGES = 3;
 export function aheadWanted({ pageView, online, saveData, n, at, next }) {
   return !!pageView && !!online && !saveData && !!next && next.words === 0 && n > 0 && at >= n - AHEAD_PAGES;
 }
-// "Last chapter: 0.4 s, from this device" (Settings → Downloads on this device); '' when there is none yet. last: { ms, from, mb }
+// "Last chapter: 0.4 s, from this device" (Settings → Space on this device); '' when there is none yet. last: { ms, from, mb }
 export function lastChapterLine(last) {
   if (!last || !(last.ms >= 0)) return '';
   return `Last chapter: ${(last.ms / 1000).toFixed(1)} s, from ${last.from === 'device' ? 'this device' : 'the server'}${last.mb > 0 ? ` · ${last.mb} MB` : ''}`;
 }
 
-/* ---- a shelf's downloads (the shelf settings sheet, Settings → Downloads on this device) ---- */
+/* ---- a shelf's downloads (the shelf settings sheet, Settings → Space on this device) ---- */
 export const FIRST_CHAPTERS = 3;
 export const BIG_DOWNLOAD = 200 * 1048576;   // Download all asks first above this many bytes
 export const CHUNK_MAX = 700 * 1024;          // a chunk of a book's blocks is at most this (store.js CHUNK_BYTES)
@@ -146,6 +146,14 @@ export function cloudEstimate(counts, books, samples = [], plates = 0) {
   return { ...size, total: size.books + size.moments + size.other };
 }
 
+/* ---- Settings → Space on this device ---- */
+// usage: what the browser says the whole site holds (null where it can't say, before iOS 17); downloads and app: bytes counted
+// here. rest: what is left, the library's own copy (Firestore's store) and the search index, null when it can't be told.
+export function deviceParts({ usage, downloads = 0, app = 0 }) {
+  const known = downloads + app, told = usage > 0;
+  return { total: told ? Math.max(usage, known) : known, downloads, app, rest: told ? Math.max(0, usage - known) : null, told };
+}
+
 const NAME = 'own-shelf-downloads';
 let shared = null;
 const open = () => shared || (shared = new Promise(res => {
@@ -172,7 +180,7 @@ async function run(names, mode, fn, bad = null) {
     } catch (e) { res(bad); }
   });
 }
-// every account's downloads: Remove downloaded books
+// every account's downloads: Clear this device’s copy
 export const clearDownloads = () => run(['info', 'books'], 'readwrite', (i, b) => { i.clear(); b.clear(); return true; }, false);
 
 // This account's downloads

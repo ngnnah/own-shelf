@@ -1094,17 +1094,16 @@ export const validMoment = m => !!m && typeof m.id === 'string' && !!m.id && !m.
 
 // Clears this device's downloaded copy of the account (Firestore's offline cache), never an unsynced change.
 // Needs a connection; the app's own queue is flushed, then Firestore's pending writes must reach the server within
-// `wait` ms. Then the instance is terminated and its IndexedDB cache cleared; `after` (device caches that rebuild
-// themselves) runs last. → {ok:true} or {ok:false, why}: 'offline', 'pending' (writes not confirmed in time),
+// `wait` ms. `reach` then asks the server for something: when it can't answer (Firebase's daily limit is used up), the shelf could
+// not load again, so nothing is cleared. Then the instance is terminated and its IndexedDB cache cleared; `after` (device caches that rebuild
+// themselves) runs last. → {ok:true} or {ok:false, why}: 'offline', 'pending' (writes not confirmed in time), 'server' (no answer to `reach`),
 // 'tabs' (another tab holds the cache: Firestore refuses with failed-precondition), 'error'. A failure after
 // 'terminate' leaves the instance dead (`dead: true`): the page must reload before it can write again.
-export async function clearDeviceCopy({ db, F, flush = async () => {}, online = () => true, wait = 15000, after = async () => {} }) {
+export async function clearDeviceCopy({ db, F, flush = async () => {}, online = () => true, reach = async () => {}, wait = 15000, after = async () => {} }) {
   if (!online()) return { ok: false, why: 'offline' };
-  let timer;
-  const synced = async () => { await flush(); await F.waitForPendingWrites(db); };
-  try { await Promise.race([synced(), new Promise((_, no) => { timer = setTimeout(() => no(new Error('timeout')), wait); })]); }
-  catch (e) { return { ok: false, why: 'pending' }; }
-  finally { clearTimeout(timer); }
+  const inTime = async f => { let timer; try { await Promise.race([f(), new Promise((_, no) => { timer = setTimeout(() => no(new Error('timeout')), wait); })]); return true; } catch (e) { return false; } finally { clearTimeout(timer); } };
+  if (!await inTime(async () => { await flush(); await F.waitForPendingWrites(db); })) return { ok: false, why: 'pending' };
+  if (!await inTime(reach)) return { ok: false, why: 'server' };
   try { await F.terminate(db); } catch (e) { return { ok: false, why: 'error', error: e }; }
   try { await F.clearIndexedDbPersistence(db); } catch (e) {
     return { ok: false, why: e && e.code === 'failed-precondition' ? 'tabs' : 'error', error: e, dead: true };

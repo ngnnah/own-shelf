@@ -160,11 +160,11 @@
 //                   book last read outlined, All / Unread / Last read and the key, a heading per series on a shelf of several
 //                   parts, a tap and Back keeping the scroll, select mode, five tiles across at 390 px and four at 320, no
 //                   sideways scroll in every Look, day and night (screenshots in out/shelfgrid/)
-//   downloads.mjs  Downloads on this device: a book of pages is read around Firebase's persistent store (a second Firestore that keeps
+//   downloads.mjs  Space on this device: a book of pages is read around Firebase's persistent store (a second Firestore that keeps
 //                   nothing) and kept in the app's own IndexedDB (downloads.js); opens again from there, also offline; Settings lists it
 //                   with size and last read, Remove, the "Remove read chapters after" choice (Never, 7, 30 days; per device); the cleanup
 //                   (start, back on screen, once an hour) removes a finished chapter not opened for the days, never an unfinished one;
-//                   offline after removal says so; local mode never removes; Remove downloaded books empties the store; 44 px, 320 and 390
+//                   offline after removal says so; local mode never removes; Clear this device’s copy empties the store; 44 px, 320 and 390
 //   shelfdownloads.mjs A shelf on this device: every book (text too) is read through the second Firestore and kept in the app's own store; the shelf's
 //                   sheet: "8 of 12 chapters on this device · size", Download all (progress, stops offline, keeps what came), Remove from this
 //                   device, a manga estimate and the question over 200 MB; a novel shelf's first three chapters on their own (once, never manga,
@@ -176,7 +176,7 @@
 //   chapterload.mjs Chapter to chapter, signed in: the second Firestore is signed in at start; it failing, answering empty, or a header read
 //                   failing once, still opens the chapter; no answer says so and never leaves "Loading…"; the next chapter is read ahead a few
 //                   pages from the end (not offline, not with the data saver on, books of pages only) and then opens from this device;
-//                   Settings, Downloads on this device: "Last chapter: 0.4 s, from this device"
+//                   Settings, Space on this device: "Last chapter: 0.4 s, from this device"
 //   loadstuck.mjs   A book that gets no answer at all, signed in: "Loading…" offers Cancel, which goes back to the page or the shelf (at launch too,
 //                   and the next launch starts on the shelf); a dead connection is made anew by itself; Back gives the book up; a broken book says so
 //   chapteropen.mjs a manga chapter opened on a slow connection, signed in: its page first, swiping while the rest loads, the reader taking
